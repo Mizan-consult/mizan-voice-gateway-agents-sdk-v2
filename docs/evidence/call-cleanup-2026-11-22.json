@@ -1,0 +1,124 @@
+{
+  "baseline": "7efb0bf63b0d3e40b5657c4e157ec8d4911dbe3b",
+  "commands": [
+    {
+      "command": "npm run test:call-cleanup",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/operations.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/voice-identity.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/tracing.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/elevenlabs-tts.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/clip-library.test.mjs",
+      "exit_code": 1
+    },
+    {
+      "command": "node tests/profile-contact.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/hardening.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/conversation-quality.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/voice-response-policy.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/staging-guard.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/telephony-lab.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/telephony-route.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/sip-seo.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/release-guard.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/local-load-smoke.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/operational-metrics.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/crm-workflow.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/billing-usage.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/deepgram-migration.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/conversation-manager.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/security-product.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node tests/acceptance.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run assets:check",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run bundle:check",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "known_failure": "Unmodified baseline clip-library.test.mjs, fixed in PR #37",
+  "remote_migrations": false,
+  "deployment": false,
+  "live_provider_calls": false,
+  "combined_zoho_38": {
+    "source_commit": "f386d0ebb6f9bd703c58163edc88cd66a48e4e3d",
+    "new_cleanup_code_applied_in_temporary_checkout": true,
+    "zoho_test_groups": 10,
+    "exit_code": 0,
+    "extra_assertion": "Expired session status updated while actual migration-008 foreign-key Zoho export receipts remain byte-for-byte unchanged"
+  }
+}

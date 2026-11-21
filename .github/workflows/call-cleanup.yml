@@ -1,0 +1,31 @@
+name: Call lifecycle checks
+on:
+  pull_request:
+    paths:
+      - 'src/agent.ts'
+      - 'src/index.ts'
+      - 'src/lib/voice-access.ts'
+      - 'src/lib/background.ts'
+      - 'src/lib/billing.ts'
+      - 'tests/call-cleanup.test.mjs'
+      - 'tests/browser.test.mjs'
+      - '.github/workflows/call-cleanup.yml'
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run test:call-cleanup
+      - run: npm run test:hardening
+      - run: npm run assets:check
+      - run: npm run bundle:check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

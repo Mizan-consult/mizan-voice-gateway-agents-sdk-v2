@@ -142,13 +142,17 @@ try {
   assert.equal(await page.evaluate(()=>stream.getAudioTracks()[0].enabled),false);
   await page.getByRole('button',{name:'إلغاء واستكمال الاستفسارات'}).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
+  const endedSession=await page.evaluate(()=>new URL(window.__voiceSockets[0].url).searchParams.get('session_id'));
   await page.locator('#callBtn').click();
+  await expect.poll(async()=> (await db.prepare('SELECT state FROM voice_admissions WHERE session_id=?').bind(endedSession).first())?.state).toBe('closed');
   await page.goto(base+'/host');await page.getByRole('button',{name:'فتح نافذة المكالمة'}).click();
   await expect(page.locator('iframe')).toBeVisible();const frame=page.frameLocator('iframe');
   await expect(frame.locator('#voice-privacy-ack')).toBeVisible();
   await frame.locator('#voice-privacy-ack').check();await frame.locator('#callBtn').click();await expect(frame.locator('#callBtn')).toHaveClass(/active/);
   await frame.locator('#open-contact').click();await expect(frame.getByRole('dialog')).toBeVisible();
+  const embeddedSession=await frame.locator('body').evaluate(()=>new URL(window.__voiceSockets[0].url).searchParams.get('session_id'));
   await page.getByRole('button',{name:'إغلاق المكالمة'}).click();await expect(page.locator('iframe')).toHaveCount(0);
+  await expect.poll(async()=> (await db.prepare('SELECT state FROM voice_admissions WHERE session_id=?').bind(embeddedSession).first())?.state).toBe('closed');
   await page.getByRole('button',{name:'فتح نافذة المكالمة'}).click();await expect(page.frameLocator('iframe').locator('#private-contact')).not.toBeVisible();
   assert.deepEqual(errors,[]);
   console.log('PASS real microphone/worklet production, warning, pause/no-frame leakage, clean resume, cancel/mute preservation and embedded-call lifecycle');

@@ -1,5 +1,5 @@
 /** Public voice admission: signed single-use tickets plus atomic D1 capacity/budgets. */
-import {settleCallUsage} from './billing';
+import {usageSettlementStatement} from './billing';
 export const MAX_CALL_SECONDS = 25 * 60;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const enc = new TextEncoder();
@@ -29,6 +29,21 @@ export async function verifyCallTicket(token: string, secret: string, slug: stri
     return t.slug === slug && t.sessionId === sessionId && t.origin === origin && t.exp > now && t.exp <= now + 60;
   } catch { return false; }
 }
+/** Separate-purpose token: closing a call must not authorize opening one. */
+async function signEndTicket(ticket:CallTicket,secret:string):Promise<string> {
+ const payload=b64(enc.encode(JSON.stringify(ticket)));
+ const signature=await crypto.subtle.sign('HMAC',await key(secret),enc.encode(`voice-end:v1:${payload}`));
+ return `${payload}.${b64(new Uint8Array(signature))}`;
+}
+export async function verifyEndTicket(token:string,secret:string,slug:string,sessionId:string,origin:string):Promise<boolean> {
+ try {
+  if(token.length>2048)return false;
+  const parts=token.split('.');if(parts.length!==2)return false;
+  if(!await crypto.subtle.verify('HMAC',await key(secret),unb64(parts[1]),enc.encode(`voice-end:v1:${parts[0]}`)))return false;
+  const t:CallTicket=JSON.parse(new TextDecoder().decode(unb64(parts[0]))),now=Math.floor(Date.now()/1000);
+  return t.slug===slug && t.sessionId===sessionId && t.origin===origin && Number.isSafeInteger(t.exp) && t.exp>now && t.exp<=now+MAX_CALL_SECONDS+120;
+ }catch{return false;}
+}
 export async function reserveVoiceCall(db: D1Database, slug: string, ipKey: string, max: number, origin: string, secret: string) {
   const now = Math.floor(Date.now()/1000), sessionId = crypto.randomUUID();
   // One SQLite statement serializes concurrent requests. Reservations count before DO creation.
@@ -51,7 +66,8 @@ export async function reserveVoiceCall(db: D1Database, slug: string, ipKey: stri
       FROM voice_admissions WHERE session_id=? AND tenant_slug=? AND state='reserved'`)
       .bind(period,slug,slug,sessionId,slug)]);
   if (results[0].meta.changes !== 1) return null;
-  return { sessionId, token: await signCallTicket({slug,sessionId,origin,exp:now+60},secret), expiresIn:60 };
+  return { sessionId, token: await signCallTicket({slug,sessionId,origin,exp:now+60},secret), expiresIn:60,
+    endToken:await signEndTicket({slug,sessionId,origin,exp:now+MAX_CALL_SECONDS+120},secret) };
 }
 export async function claimVoiceCall(db: D1Database, slug: string, sessionId: string): Promise<boolean> {
   const now = Math.floor(Date.now()/1000);
@@ -65,8 +81,30 @@ export async function claimVoiceCall(db: D1Database, slug: string, sessionId: st
       .bind(now,sessionId,slug,sessionId,slug,sessionId,slug)]);
   return results[0].meta.changes === 1;
 }
-export async function releaseVoiceCall(db: D1Database, slug: string, sessionId: string) {
-  await db.prepare(`UPDATE voice_admissions SET state = 'closed', expires_at = MIN(expires_at, unixepoch())
-    WHERE session_id = ? AND tenant_slug = ?`).bind(sessionId,slug).run();
-  await settleCallUsage(db,slug,sessionId);
+export async function releaseVoiceCall(db: D1Database, slug: string, sessionId: string, endedAt=Math.floor(Date.now()/1000)) {
+  await db.batch([
+    db.prepare(`UPDATE voice_admissions SET state='closed',expires_at=MIN(expires_at,?) WHERE session_id=? AND tenant_slug=?`).bind(endedAt,sessionId,slug),
+    db.prepare(`UPDATE call_sessions SET call_status='completed',ended_at=MAX(started_at,?) WHERE id=? AND tenant_slug=? AND ended_at IS NULL`).bind(endedAt,sessionId,slug),
+    usageSettlementStatement(db,slug,sessionId,endedAt)
+  ]);
+}
+/** Recover lost closes without deleting call history or reconciliation ledgers. */
+export async function cleanupVoiceCalls(db:D1Database) {
+ return db.batch([
+  db.prepare(`UPDATE call_sessions SET call_status='abandoned',ended_at=MAX(started_at,MIN(unixepoch(),
+    COALESCE((SELECT a.expires_at FROM voice_admissions a WHERE a.session_id=call_sessions.id AND a.tenant_slug=call_sessions.tenant_slug),started_at+1800)))
+    WHERE call_status='active' AND ended_at IS NULL AND (
+      EXISTS(SELECT 1 FROM voice_admissions a WHERE a.session_id=call_sessions.id AND a.tenant_slug=call_sessions.tenant_slug AND (a.state='closed' OR a.expires_at<=unixepoch()))
+      OR (started_at<=unixepoch()-1800 AND NOT EXISTS(SELECT 1 FROM voice_admissions a WHERE a.session_id=call_sessions.id AND a.tenant_slug=call_sessions.tenant_slug AND a.state='connected' AND a.expires_at>unixepoch())))`),
+  db.prepare(`UPDATE voice_admissions SET state='closed',expires_at=MIN(expires_at,unixepoch()) WHERE state!='closed' AND
+    (expires_at<=unixepoch() OR EXISTS(SELECT 1 FROM call_sessions s WHERE s.id=voice_admissions.session_id AND s.tenant_slug=voice_admissions.tenant_slug AND s.ended_at IS NOT NULL))`),
+  db.prepare(`UPDATE usage_reservations SET used_seconds=CASE
+    WHEN started_at IS NULL OR NOT EXISTS(SELECT 1 FROM call_sessions s WHERE s.id=usage_reservations.session_id AND s.tenant_slug=usage_reservations.tenant_slug) THEN 0
+    ELSE MIN(reserved_seconds,MAX(0,COALESCE((SELECT s.ended_at FROM call_sessions s WHERE s.id=usage_reservations.session_id AND s.tenant_slug=usage_reservations.tenant_slug),expires_at)-started_at)) END,
+    settled_at=MIN(unixepoch(),COALESCE((SELECT s.ended_at FROM call_sessions s WHERE s.id=usage_reservations.session_id AND s.tenant_slug=usage_reservations.tenant_slug),expires_at))
+    WHERE settled_at IS NULL AND (expires_at<=unixepoch()
+      OR EXISTS(SELECT 1 FROM voice_admissions a WHERE a.session_id=usage_reservations.session_id AND a.tenant_slug=usage_reservations.tenant_slug AND a.state='closed')
+      OR EXISTS(SELECT 1 FROM call_sessions s WHERE s.id=usage_reservations.session_id AND s.tenant_slug=usage_reservations.tenant_slug AND s.ended_at IS NOT NULL))`),
+  db.prepare("DELETE FROM voice_admissions WHERE state='closed' AND created_at<unixepoch()-86400")
+ ]);
 }
