@@ -163,9 +163,27 @@ try {
   agents.push(hq);
   Object.assign(hq,{tenantSlug:'mizan-hq',sessionId:crypto.randomUUID(),initialized:true,elevenLabsConfig:{voice_id:'SavedVoice12345',model_id:'eleven_v4_turbo',stability:.4,similarity_boost:.9,speed:.9}});
   const count=modelRequests.length;
-  await hq.respondToTranscript(connection,'بكام الاشتراك والسعر؟');assert.equal(modelRequests.length,count);
-  assert.match(ttsRequests.at(-1).text,/عرض السعر مجاني/);assert.match(ttsRequests.at(-1).text,/info@mizanconsult.com/);
-  console.log('PASS HQ free quotation response has no invented pricing and preserves approved public contact information');
+  const priceQuestion='باقة بداية بكام؟';
+  const priceReply='سعر باقة بداية مش منشور، وبيتحدد حسب احتياجات المحل.';
+  const billingQuestion='طب السعر ده شهري؟';
+  const billingReply='لو تقصد هتدفع كل شهر، نظام الدفع لباقة بداية مش مؤكد عندي.';
+  globalThis.__mizanGenerate=async options=>{
+    modelRequests.push(structuredClone(options));
+    return {text:options.messages.at(-1).content===priceQuestion?priceReply:billingReply,finishReason:'stop'};
+  };
+  await hq.respondToTranscript(connection,priceQuestion);
+  await hq.respondToTranscript(connection,billingQuestion);
+  assert.equal(modelRequests.length,count+2,'price keywords must not bypass conversational generation');
+  const billingTurn=modelRequests.at(-1);
+  assert.deepEqual(billingTurn.messages.slice(-3),[
+    {role:'user',content:priceQuestion}, {role:'assistant',content:priceReply}, {role:'user',content:billingQuestion}
+  ]);
+  assert.match(billingTurn.system,/لوحة متابعة أساسية/);
+  assert.match(billingTurn.system,/طلب عرض السعر|عرض السعر مجاني/);
+  assert.match(billingTurn.system,/billing frequency/);
+  assert.doesNotMatch(billingTurn.system,/بيفهم عربي وإنجليزي|اسمك ورقمك معانا/);
+  assert.equal(ttsRequests.at(-1).text,billingReply);
+  console.log('PASS HQ price and billing follow-up reach the model with call history and approved package facts');
 } finally {
   for(const agent of agents){try{await agent.onClose(agent.activeConnection,1000,'cleanup',true);}catch{}}
   globalThis.fetch=originalFetch;delete globalThis.__mizanGenerate;fs.rmSync(temp,{recursive:true,force:true});

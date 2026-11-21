@@ -647,11 +647,9 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (this.cmSession.emergencyDetected) {
       const escalationHint = this.escalationPhone ? ` أو تواصل فوراً مع طوارئ المكان على ${this.escalationPhone}` : "";
       reply = `سلامتك، الأعراض دي محتاجة تدخل طبي فوري. من فضلك اتصل بالإسعاف حالاً على رقم 123 أو توجه لأقرب مستشفى طوارئ${escalationHint}.`;
-    } else if(this.tenantSlug === "mizan-hq" && /(?:السعر|أسعار|اسعار|التكلفة|تكلفه|بكام|كام الاشتراك|التسعير|pricing|price)/iu.test(transcript)) {
-      reply="عرض السعر مجاني، والسعر بيتحدد حسب احتياجات منشأتك والتخصيص والتكاملات والدعم. ابعت طلبك من قسم التواصل في mizanconsult.com أو راسل info@mizanconsult.com؛ هنراجع الطلب ونرد في أسرع وقت ممكن، من غير التزام بالتعاقد بمجرد الطلب.";
     } else if(needsContact) {
       if (!this.contactDeclined) this.requestContact(connection);
-      reply=this.contactDeclined ? "نقدر نكمل الاستفسارات، لكن تنفيذ الطلب محتاج بيانات من النموذج الآمن. تقدر تفتحه من زر إدخال البيانات كتابة." : "لاستكمال طلبك، اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون متوقف مؤقتًا؛ ميزان مش هيسمعك وإنت بتملا الاستمارة. بعد الإرسال وكملان الاتصال، قولّي نكمل الطلب.";
+      reply=this.contactDeclined ? "نقدر نكمل كلامنا عادي. لو حبيت تكمل الطلب، افتح الاستمارة من زر إدخال البيانات كتابة." : "اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها. بعد ما تبعتها والميكروفون يشتغل تاني، قولي نكمّل.";
     } else {
       const buildPrompt = () => this.buildSystemPrompt(this.responseLanguage);
 
@@ -719,7 +717,7 @@ export class MizanVoiceAgent extends Agent<Env> {
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
             if (!this.privateContact && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
               this.requestContact(connection);
-              reply="لاستكمال طلبك، اكتب بياناتك في النموذج الآمن. الميكروفون متوقف أثناء الاستمارة.";
+              reply="اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها.";
               break;
             }
             messages.push(

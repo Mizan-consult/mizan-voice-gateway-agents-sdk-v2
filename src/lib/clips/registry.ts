@@ -117,11 +117,12 @@ export function pickClipVariant(slug: string, sessionId: string, played: Readonl
   return null;
 }
 
-/** بلوك تعليمات البرومبت (mizan-hq فقط): الجمل المعتمدة اللي لازم تتقال بنصها حرفيًا. */
-const stockLines = [...new Map(CLIP_TEXTS.map(([slug, text]) => [text, slug])).keys()];
+/** Show the model lines that can be used without promising an unverified action or capability. */
+const conditionalLines = new Set(["q13", "q16", "q17", "q22", "q26", "q30", "s04", "s09", "s10", "s13", "s18", "s20", "c02"]);
+const stockLines = [...new Set(Object.entries(BASE).filter(([slug]) => !conditionalLines.has(slug)).map(([, text]) => text))];
 export const STOCK_VOICE_LINES_BLOCK = [
   "<stock_voice_lines>",
-  "عندك جمل معتمدة مسجّلة بصوت ميزان الرسمي. لما تكون إجابتك هي بالظبط واحدة منهم، رد بنص الجملة نفسها حرفيًا من غير أي إضافة قبلها أو بعدها ولا تحية افتتاحية — عشان التسجيل المعتمد يتشغّل.",
+  "الجمل المسجّلة أمثلة في الصياغة. استخدم الجملة بحروفها لما تجاوب السؤال الحالي بالكامل وتطابق معلومات النشاط المؤكدة، عشان التسجيل يشتغل.",
   "لو محتاج حاجة مختلفة أو تفاصيل زيادة، اتكلم حر عادي والنظام هولّد الصوت زي العادة.",
   "الجمل المعتمدة:",
   ...stockLines.map((text) => "- " + text),
