@@ -23,11 +23,15 @@ function stateFor(sessionId: string): ClipCallState {
 /** صوت جاهز لو النص جملة معتمدة، أو null عشان التوليد الحي يكمّل عادي. */
 export async function libraryClipForSpeech(
   env: { ASSETS?: Fetcher },
+  tenantSlug: string,
   sessionId: string,
   text: string
 ): Promise<TtsResult | null> {
+  // These recordings describe Mizan's own business, not a customer's business.
+  // Use this deployment's assets only; preview must not fetch production clips.
+  if (tenantSlug !== "mizan-hq" || !sessionId || !env.ASSETS) return null;
   const slug = matchClipSlug(text);
-  if (!slug || !sessionId) return null;
+  if (!slug) return null;
   const state = stateFor(sessionId);
   const variant = pickClipVariant(slug, sessionId, state.played);
   if (!variant) return null;
@@ -35,7 +39,7 @@ export async function libraryClipForSpeech(
   if (!wav) {
     try {
       const request = new Request(CLIPS_URL + variant + ".wav");
-      const response = env.ASSETS ? await env.ASSETS.fetch(request) : await fetch(request);
+      const response = await env.ASSETS.fetch(request);
       if (!response.ok) return null;
       wav = await response.arrayBuffer();
       if (wav.byteLength < 1000) return null;

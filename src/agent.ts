@@ -893,7 +893,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private async synthesizeAgentSpeech(text: string) {
-    const libraryClip = await libraryClipForSpeech(this.env, this.sessionId ?? "", text);
+    const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text);
     if (libraryClip) {
       console.info("TTS provider result", {
         provider: libraryClip.provider,
