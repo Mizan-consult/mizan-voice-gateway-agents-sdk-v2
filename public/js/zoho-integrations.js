@@ -54,7 +54,7 @@
   function clearSecrets() { secrets.forEach(id => $(id).value = ''); }
   const messages = {zoho_not_connected:'الخدمة مش مربوطة.',zoho_auth_rejected:'Zoho رفض صلاحية الاتصال. راجع الربط.',zoho_token_rejected:'تعذر تجديد الصلاحية. راجع بيانات OAuth.',zoho_rate_limited:'وصلت لحد طلبات Zoho. حاول لاحقًا.',zoho_export_connection_changed:'الربط اتغير بعد التصدير. راجع السجل في حساب Zoho السابق.',zoho_remote_record_scope_mismatch:'السجل مش مطابق لمرجع المكالمة.',zoho_unavailable_check_configuration_and_migration:'تعذر فتح التكامل. راجع تهيئة الخدمة وترقية قاعدة البيانات.'};
   async function api(path, method = 'GET', body) {
-    const response = await fetch('/api/client/' + path, {method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},...(body === undefined ? {} : {body:JSON.stringify(body)})});
+    const response = await fetch('/api/client/' + path, {method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},...(method === 'GET' ? {} : {body:JSON.stringify(body ?? {})})});
     const data = await response.json();
     if (!response.ok) throw new Error(messages[data.error] || 'العملية ما اكتملتش. راجع الإعدادات والصلاحيات وحاول تاني.');
     return data;
@@ -70,6 +70,7 @@
   async function load() {
     const product = $('service').value, current = ++generation;
     clearSecrets();$('share').checked = false;
+    $('export-confirm').checked = false;$('export-status').textContent = '';
     root.querySelectorAll('[data-zoho-service]').forEach(el => el.hidden = el.dataset.zohoService !== product);
     // Clear previous service values before any asynchronous request completes.
     for (const id of ['external-field','org','department','booking-service','staff']) $(id).value = '';
@@ -96,6 +97,7 @@
     } catch { $('history').textContent = 'تعذر تحميل سجل التصدير.'; }
   }
   $('service').addEventListener('change', load);
+  $('session').addEventListener('input',()=>{$('export-confirm').checked=false;$('export-status').textContent='';});
   $('config-form').addEventListener('submit', event => {event.preventDefault();action($('status'),async()=>{
     if (!$('share').checked) throw new Error('أكد موافقتك على مشاركة بيانات الطلبات.');
     const product = $('service').value;

@@ -71,6 +71,7 @@ try {
  await expect(page.locator('#zoho-history')).toContainText('مؤكد');
  await page.locator('#zoho-service').selectOption('desk');await expect(page.locator('#zoho-status')).toContainText('الخدمة غير مفعلة');
  await page.locator('#zoho-org').fill('111111');await page.locator('#zoho-department').fill('222222');await credentials('desk');
+ await expect(page.locator('#zoho-export-confirm')).not.toBeChecked();await page.locator('#zoho-export-confirm').check();
  await page.locator('#zoho-export').click();await expect(page.locator('#zoho-export-status')).toContainText('2345678');assert.equal(writes,2);
  await page.locator('#zoho-service').selectOption('bookings');await expect(page.locator('#zoho-status')).toContainText('الخدمة غير مفعلة');
  await page.locator('#zoho-booking-service').fill('333333');await page.locator('#zoho-staff').fill('444444');await credentials('bookings');

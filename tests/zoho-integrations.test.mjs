@@ -184,6 +184,11 @@ await test('actual Worker requires signed session, rejects cross-tenant admin UR
  const admin=(await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'tenant-a'},env)).split(';')[0];
  const adminResponse=await worker.fetch(new Request('https://mizanconsult.com/api/admin/tenants/tenant-a/integrations/zoho/crm',{headers:{Cookie:admin}}),env,{waitUntil(){}});
  assert.equal(adminResponse.status,200);assert.doesNotMatch(await adminResponse.text(),/secret-test|refresh-test|access-token/);
+ const previousFetch=globalThis.fetch;globalThis.fetch=fakeFetch;
+ try {
+  const verified=await worker.fetch(new Request('https://mizanconsult.com/api/client/integrations/zoho/crm/verify',{method:'POST',headers:{Cookie:admin,Origin:'https://mizanconsult.com','Content-Type':'application/json'},body:'{}'}),env,{waitUntil(){}});
+  assert.equal(verified.status,200,'actual Worker mutation guard accepts the portal JSON envelope');
+ }finally{globalThis.fetch=previousFetch;}
  const history=await (await api('integrations/zoho/exports','GET',undefined,'tenant-b')).json();assert.equal(history.results.length,0);
  db.prepare("DELETE FROM call_sessions WHERE id='crm-success'").run();
  assert.equal(db.prepare("SELECT * FROM zoho_exports WHERE session_id='crm-success'").get(),undefined,'session retention also removes its Zoho export ledger');

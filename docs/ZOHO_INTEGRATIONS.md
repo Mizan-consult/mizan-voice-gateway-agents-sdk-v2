@@ -105,6 +105,8 @@ IDs must be strings to avoid rounding large provider IDs.
 
 Export body: `{"confirm":true}`. Reconcile body:
 `{"confirm":true,"external_id":"<existing-provider-record-id>"}`.
+Send the JSON body `{}` for verify and disconnect too: the existing Worker API
+requires a JSON object on all mutations.
 The CRM or Desk record must contain the exact hashed call reference created by
 Mizan; a record from another call cannot be attached by supplying its ID.
 
