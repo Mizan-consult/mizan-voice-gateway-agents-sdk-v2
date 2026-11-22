@@ -1,12 +1,15 @@
 # COPY to wrangler.staging.toml (gitignored) only after provisioning separate resources.
 # This template MUST NOT be used to deploy. No production domain routes are declared.
 name = "mizan-voice-gateway-staging"
-main = "src/index.ts"
+main = "src/company-worker.ts"
 compatibility_date = "2026-11-08"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [vars]
+COMPANY_OPERATIONS = "enabled"
+COMPANY_MODEL = "@cf/zai-org/glm-5.3-flash"
+META_GRAPH_VERSION = "v27.0"
 ENVIRONMENT = "staging"
 MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
 TTS_PROVIDER = "library"
@@ -59,3 +62,20 @@ crons = ["*/5 * * * *"]
 [observability]
 enabled = true
 head_sampling_rate = 1
+
+[[durable_objects.bindings]]
+name = "COMPANY_THINK"
+class_name = "CompanyThink"
+
+[[durable_objects.bindings]]
+name = "COMPANY_PI"
+class_name = "CompanyPi"
+
+[[durable_objects.bindings]]
+name = "COMPANY_CODE"
+class_name = "OpenCodeAgent"
+script_name = "opencode-harness-example"
+
+[[migrations]]
+tag = "company-v1"
+new_sqlite_classes = ["CompanyThink","CompanyPi"]
