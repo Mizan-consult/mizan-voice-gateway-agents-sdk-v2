@@ -1,4 +1,4 @@
-// المكتبة الصوتية المعتمدة لميزان: 71 مقطعًا (55 جملة فريدة + 16 بديلًا بنفس النص) من توليد كاجل v7 المعتمد بالسماع.
+// مكتبة ميزان الصوتية: 70 ملف WAV من توليد كاجل v7 المعتمد بالسماع.
 // المطابقة بعد توحيد الحروف والعلامات؛ مجموعات البدائل تتبادل بين المكالمات ولا تتكرر داخل المكالمة الواحدة.
 
 const BASE: Record<string, string> = {
@@ -51,7 +51,6 @@ s16:"بص، الخدمة اسمها ميزان فويس، مساعد بيرد ع
 s17:"معلش على الانتظار، ثانية وأجيبلك الجواب.",
 s18:"تحب نكلمك، ولا تبعتلنا إيميل؟",
 s19:"بنبدأ بفهم الشغل، وبعدين نتفق، وبعدين ننفّذ ونختبر ونسلّم.",
-s20:"تمام، اسمك ورقمك معانا، وهنكلمك في أقرب وقت.",
 c01:"ثانية واحدة.",
 c02:"تمام، سجلت.",
 c03:"تمام، أيوه.",
@@ -89,13 +88,14 @@ const normalize = (t: string): string =>
     .trim();
 
 const TEXT_TO_SLUG = new Map<string, string>();
-for (const [slug, text] of CLIP_TEXTS) TEXT_TO_SLUG.set(normalize(text), slug);
+for (const [slug, text] of Object.entries(BASE)) TEXT_TO_SLUG.set(normalize(text), slug);
 
-export function matchClipSlug(text: string): string | null {
+export function matchClipSlug(text: string, allowGreetingPrefix = true): string | null {
   const value = String(text ?? "").trim();
   if (!value) return null;
   const direct = TEXT_TO_SLUG.get(normalize(value));
   if (direct) return direct;
+  if (!allowGreetingPrefix) return null;
   const stripped = value.replace(GREETING_LEAD, "");
   return stripped && stripped !== value ? TEXT_TO_SLUG.get(normalize(stripped)) ?? null : null;
 }
@@ -118,7 +118,7 @@ export function pickClipVariant(slug: string, sessionId: string, played: Readonl
 }
 
 /** Show the model lines that can be used without promising an unverified action or capability. */
-const conditionalLines = new Set(["q13", "q16", "q17", "q22", "q26", "q30", "s04", "s09", "s10", "s13", "s18", "s20", "c02"]);
+const conditionalLines = new Set(["q13", "q16", "q17", "q22", "q26", "q30", "s04", "s09", "s10", "s13", "s18", "c02"]);
 const stockLines = [...new Set(Object.entries(BASE).filter(([slug]) => !conditionalLines.has(slug)).map(([, text]) => text))];
 export const STOCK_VOICE_LINES_BLOCK = [
   "<stock_voice_lines>",

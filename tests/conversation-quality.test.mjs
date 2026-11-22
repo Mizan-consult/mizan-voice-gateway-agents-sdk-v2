@@ -184,6 +184,15 @@ await test('actual agent retains early turns and identity without a response tok
     assert.equal(fallbackCalls[1].model.modelId,env.FALLBACK_LLM);
     assert.ok(fallbackCalls.every(x=>x.maxOutputTokens===undefined));
     assert.match(fallbackCalls[1].system,/caller_first_name: unknown/);
+    const focusedReply='فيها مساعد صوتي بيرد من معرفة منشأتك، وبيستقبل طلبات، ومعاه لوحة متابعة.';
+    let assetReads=0;
+    env.ASSETS={fetch:async()=>{assetReads++;return new Response(new Uint8Array(2048));}};
+    globalThis.__mizanTestGenerate=async()=>({text:'[delivery:focused] '+focusedReply,finishReason:'stop'});
+    await agent.respondToTranscript(connection,'طب بجد، باقة بداية فيها إيه؟');
+    assert.equal(assetReads,0,'a tone change should use the configured live voice even for a matching clip');
+    assert.equal(audioRequests.at(-1).body.text,focusedReply);
+    const spoken=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
+    assert.equal(spoken.text,focusedReply);
     for(const hallucination of ['صباح الخير يا معاك، أقدر أساعدك إزاي؟','أهلا يا أحمد، ميزان بيساعد في أتمتة الشغل.']){
       globalThis.__mizanTestGenerate=async()=>({text:hallucination,finishReason:'stop'});
       await agent.respondToTranscript(connection,'عايز أعرف أكتر عن خدماتكم');

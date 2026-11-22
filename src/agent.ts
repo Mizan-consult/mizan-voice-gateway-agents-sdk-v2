@@ -148,6 +148,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   private deepgramSession: DeepgramStreamingSession | null = null;
   private clientAudioFormat: "linear16" | "float32" = "linear16";
   private conversation: ChatMessage[] = [];
+  private readonly playedVoiceClips = new Set<string>();
   private processingTurn = false;
   private lastProcessedTranscript = "";
   private lastProcessedAt = 0;
@@ -172,6 +173,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   async onStart() {
     this.callStartTime = Date.now();
     this.sessionClosed = false;
+    this.playedVoiceClips.clear();
     const parts = this.name.split(":");
     this.tenantSlug = parts[0] || null;
     this.sessionId = parts[1] || crypto.randomUUID();
@@ -642,6 +644,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(actionSpec?.action && !this.privateContact && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
+    let preferLiveVoice = false;
 
     // 3. Hard emergency override (REG-06): immediate ambulance 123 directive without asking for booking slots
     if (this.cmSession.emergencyDetected) {
@@ -695,6 +698,11 @@ export class MizanVoiceAgent extends Agent<Env> {
                 : "عذراً، حصلت مشكلة تقنية مؤقتة. ممكن تحاول تاني؟";
           }
         }
+
+        // The delivery marker is internal and must never reach TTS or the caller.
+        const delivery = reply.match(/^\[delivery:\s*(light|focused|neutral)\s*\]\s*/i);
+        preferLiveVoice = Boolean(delivery && delivery[1].toLowerCase() !== "neutral");
+        if (delivery) reply = reply.slice(delivery[0].length).trim();
 
         // Support optional structured `<tool_call>{"name":...,"input":...}</tool_call>` blocks if emitted by the model
         const toolMatch = reply.match(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/u);
@@ -817,7 +825,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     connection.send(JSON.stringify({ type: "status", status: "speaking" }));
 
     try {
-      const speech = await voiceTrace.step("synthesize-speech", "span", () => this.synthesizeAgentSpeech(reply), {}, (result) => ({ "langfuse.observation.metadata.audio_bytes": result.audio.byteLength, "langfuse.observation.metadata.tts_provider": result.provider }));
+      const speech = await voiceTrace.step("synthesize-speech", "span", () => this.synthesizeAgentSpeech(reply, preferLiveVoice), {}, (result) => ({ "langfuse.observation.metadata.audio_bytes": result.audio.byteLength, "langfuse.observation.metadata.tts_provider": result.provider }));
       if(this.activeConnection)await this.syncOperations(connection);
       if (this.sessionClosed || this.aiPaused || operationsEpoch!==this.operationsEpoch) return;
       connection.send(speech.audio);
@@ -890,8 +898,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(!next && (!this.contactPaused || this.contactPending?.phase==='resuming'))this.startStt(connection);
   }
 
-  private async synthesizeAgentSpeech(text: string) {
-    const libraryClip = await libraryClipForSpeech(this.env, this.sessionId ?? "", text);
+  private async synthesizeAgentSpeech(text: string, preferLiveVoice = false) {
+    const libraryClip = preferLiveVoice ? null : await libraryClipForSpeech(this.env, this.sessionId ?? "", text, this.playedVoiceClips);
     if (libraryClip) {
       console.info("TTS provider result", {
         provider: libraryClip.provider,
