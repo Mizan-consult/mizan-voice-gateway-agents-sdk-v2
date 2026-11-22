@@ -35,41 +35,47 @@ assert.ok(starts.size >= 2, 'rotation across calls');
 for (const [filename, text] of CLIP_TEXTS) {
   const slug = matchClipSlug(text);
   assert.ok(slug && clipPool(slug).includes(filename), filename);
-  assert.ok(fs.existsSync(`public/clips/${filename}.wav`), filename);
+  const wav = fs.readFileSync(`public/clips/${filename}.wav`);
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF", filename);
+  assert.equal(wav.toString("ascii", 8, 12), "WAVE", filename);
 }
 
 // Exercise the actual loader: tenant isolation, deployed assets and exhaustion.
 const requests = [];
 const assets = {fetch: async request => {
   requests.push(new URL(request.url).pathname);
-  return new Response(new Uint8Array(1200));
+  return new Response(fs.readFileSync("public" + requests.at(-1)));
 }};
 const sentence = 'ثانية واحدة، خليني أشوف.';
-assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'salon-nour', 'same-id', sentence), null);
-assert.equal(await libraryClipForSpeech({ASSETS: assets}, '', 'same-id', sentence), null);
-assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', '', sentence), null);
-assert.equal(await libraryClipForSpeech({}, 'mizan-hq', 'same-id', sentence), null);
-assert.equal(requests.length, 0, 'ineligible calls do not read HQ assets');
+const playedAudio = new Set();
+assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'salon-nour', 'same-id', sentence, playedAudio), null);
+assert.equal(await libraryClipForSpeech({ASSETS: assets}, '', 'same-id', sentence, playedAudio), null);
+assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', '', sentence, playedAudio), null);
+assert.equal(await libraryClipForSpeech({}, 'mizan-hq', 'same-id', sentence, playedAudio), null);
+assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', 'same-id', 'صباح الخير. ' + sentence, playedAudio), null);
+assert.equal(requests.length, 0, 'ineligible calls and replies with extra words do not read HQ assets');
 for (let i = 0; i < 3; i++) {
-  const result = await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', 'same-id', sentence);
+  const result = await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', 'same-id', sentence, playedAudio);
   assert.equal(result?.provider, 'library');
   assert.equal(result?.mimeType, 'audio/wav');
 }
 assert.equal(new Set(requests).size, 3, 'each alternate recording is played once');
-assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', 'same-id', sentence), null);
+assert.equal(await libraryClipForSpeech({ASSETS: assets}, 'mizan-hq', 'same-id', sentence, playedAudio), null);
 assert.equal(requests.length, 3, 'exhaustion falls back to live synthesis');
 
 // Failed assets do not consume a take, and never fall back to a network URL.
+const retryPlayed = new Set();
 let fail = true;
 const retried = [];
 const recoveringAssets = {fetch: async request => {
   retried.push(new URL(request.url).pathname);
-  return fail ? new Response(null, {status: 404}) : new Response(new Uint8Array(1200));
+  return fail ? new Response(null, {status: 404}) : new Response(fs.readFileSync('public' + retried.at(-1)));
 }};
-assert.equal(await libraryClipForSpeech({ASSETS: recoveringAssets}, 'mizan-hq', 'retry-call', sentence), null);
+assert.equal(await libraryClipForSpeech({ASSETS: recoveringAssets}, 'mizan-hq', 'retry-call', sentence, retryPlayed), null);
 fail = false;
-assert.equal((await libraryClipForSpeech({ASSETS: recoveringAssets}, 'mizan-hq', 'retry-call', sentence))?.provider, 'library');
+assert.equal((await libraryClipForSpeech({ASSETS: recoveringAssets}, 'mizan-hq', 'retry-call', sentence, retryPlayed))?.provider, 'library');
 assert.equal(retried[0], retried[1]);
-assert.equal(await libraryClipForSpeech({ASSETS: {fetch: async () => {throw new Error('unavailable');}}}, 'mizan-hq', 'throw-call', sentence), null);
-assert.equal(await libraryClipForSpeech({ASSETS: {fetch: async () => new Response(new Uint8Array(20))}}, 'mizan-hq', 'small-call', sentence), null);
+assert.equal(await libraryClipForSpeech({ASSETS: {fetch: async () => {throw new Error('unavailable');}}}, 'mizan-hq', 'throw-call', sentence, new Set()), null);
+assert.equal(await libraryClipForSpeech({ASSETS: {fetch: async () => new Response(new Uint8Array(20))}}, 'mizan-hq', 'small-call', sentence, new Set()), null);
+assert.equal(await libraryClipForSpeech({ASSETS: {fetch: async () => new Response('<html>' + 'x'.repeat(1200))}}, 'mizan-hq', 'html-call', sentence, new Set()), null);
 console.log('PASS clip library: all 70 assets, canonical groups, rotation, tenant isolation, loader failures and live fallback');

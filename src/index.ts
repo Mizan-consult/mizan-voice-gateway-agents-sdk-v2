@@ -1119,6 +1119,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_sent'){
               console.info('Agent audio received:',m.bytes,'bytes');
             }
+            if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_unavailable'){
+              s.textContent='رد ميزان مكتوب في المحادثة. مفيش تسجيل مناسب للرد ده.';s.className='st';
+            }
           }catch(err){console.warn('Unrecognized voice message:',err)}
         };
         socket.onclose=()=>{if(attempt===callAttempt)endCall()};

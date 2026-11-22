@@ -4,50 +4,32 @@ import { matchClipSlug, pickClipVariant } from "./registry";
 
 const CLIPS_URL = "https://mizanconsult.com/clips/";
 
-interface ClipCallState { played: Set<string>; cache: Map<string, ArrayBuffer>; }
-const calls = new Map<string, ClipCallState>();
-
-function stateFor(sessionId: string): ClipCallState {
-  let state = calls.get(sessionId);
-  if (!state) {
-    if (calls.size > 8) {
-      const oldest = calls.keys().next().value;
-      if (oldest) calls.delete(oldest);
-    }
-    state = { played: new Set(), cache: new Map() };
-    calls.set(sessionId, state);
-  }
-  return state;
-}
-
 /** صوت جاهز لو النص جملة معتمدة، أو null عشان التوليد الحي يكمّل عادي. */
 export async function libraryClipForSpeech(
   env: { ASSETS?: Fetcher },
   tenantSlug: string,
   sessionId: string,
-  text: string
+  text: string,
+  played: Set<string>
 ): Promise<TtsResult | null> {
-  // These recordings describe Mizan's own business, not a customer's business.
-  // Use this deployment's assets only; preview must not fetch production clips.
+  // These recordings describe Mizan HQ and must come from this deployment.
   if (tenantSlug !== "mizan-hq" || !sessionId || !env.ASSETS) return null;
-  const slug = matchClipSlug(text);
+  const slug = matchClipSlug(text, false);
   if (!slug) return null;
-  const state = stateFor(sessionId);
-  const variant = pickClipVariant(slug, sessionId, state.played);
+  const variant = pickClipVariant(slug, sessionId, played);
   if (!variant) return null;
-  let wav = state.cache.get(variant);
-  if (!wav) {
-    try {
-      const request = new Request(CLIPS_URL + variant + ".wav");
-      const response = await env.ASSETS.fetch(request);
-      if (!response.ok) return null;
-      wav = await response.arrayBuffer();
-      if (wav.byteLength < 1000) return null;
-      state.cache.set(variant, wav);
-    } catch {
-      return null;
-    }
+  try {
+    const request = new Request(CLIPS_URL + variant + ".wav");
+    const response = await env.ASSETS.fetch(request);
+    if (!response.ok) return null;
+    const wav = await response.arrayBuffer();
+    if (wav.byteLength < 1000) return null;
+    const header = new DataView(wav);
+    if (header.getUint32(0) !== 0x52494646 || header.getUint32(8) !== 0x57415645) return null;
+    if (played.has(variant)) return null;
+    played.add(variant);
+    return { audio: wav, mimeType: "audio/wav", provider: "library", attempts: [{ provider: "library", ok: true }] };
+  } catch {
+    return null;
   }
-  state.played.add(variant);
-  return { audio: wav, mimeType: "audio/wav", provider: "library", attempts: [{ provider: "library", ok: true }] };
 }
