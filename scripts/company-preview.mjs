@@ -43,7 +43,7 @@ export async function startPreview(port=0) {
  const timer=setInterval(async()=>{if(ticking)return;ticking=true;try{await runCompany(env,new Date());}finally{ticking=false;}},1500);
  return {url:'http://127.0.0.1:'+server.address().port,async close(){clearInterval(timer);await new Promise(r=>server.close(r));while(ticking)await new Promise(r=>setTimeout(r,20));globalThis.fetch=originalFetch;rmSync(temporary,{recursive:true,force:true});}};
 }
-if(import.meta.url===pathToFileURL(process.argv[1]).href){
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
  const preview=await startPreview(8788);console.log('Local company preview:',preview.url);
  process.once('SIGINT',()=>preview.close().then(()=>process.exit()));
 }

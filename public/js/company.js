@@ -2,7 +2,7 @@
 const el=id=>document.getElementById(id);
 const roles={orchestrator:'تنسيق المهام',spec:'المواصفات',quality:'مراجعة الجودة',build:'تحضير التغييرات البرمجية',test:'تحضير الاختبارات',release:'تحضير الإصدار',reception:'الاستقبال',growth:'النمو والمبيعات',content:'المحتوى',billing:'تقرير الاستخدام'};
 const states={queued:'في الانتظار',running:'قيد التنفيذ',review:'محتاج مراجعة',approved:'تم الاعتماد',rejected:'مرفوض',failed:'تعذّر التنفيذ',publishing:'جارٍ النشر',published:'تم النشر',check_delivery:'راجع التسليم في فيسبوك'};
-let settings={},generation=0;
+let settings={},manuals=[],generation=0;
 for(const [key,name] of Object.entries(roles))el('role').add(new Option(name,key));
 async function api(url,body){
  const response=await fetch(url,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -29,9 +29,9 @@ function render(tasks){
 }
 async function load(){
  const slug=el('tenant').value,rev=++generation;
- el('workspace').disabled=true;el('jobs').replaceChildren();el('token').value='';el('pageid').value='';el('page').textContent='';el('brief').value='';settings={};
+ el('workspace').disabled=true;el('manualbody').value='';el('manuals').textContent='';manuals=[];el('jobs').replaceChildren();el('token').value='';el('pageid').value='';el('page').textContent='';el('brief').value='';settings={};
  if(!slug){el('status').textContent='اختار منشأة.';return;}
- try{const data=await api(endpoint(slug));if(rev!==generation)return;settings=data.settings||{};render(data.tasks);el('workspace').disabled=false;el('status').textContent='تم تحديث الحالة';}
+ try{const data=await api(endpoint(slug));if(rev!==generation)return;el('tick').hidden=!data.preview;settings=data.settings||{};manuals=data.manuals||[];el('manuals').textContent=manuals.map(m=>m.name+' · v'+m.revision).join('، ')||'مفيش مراجع معتمدة لسه.';render(data.tasks);el('workspace').disabled=false;el('status').textContent='تم تحديث الحالة';}
  catch(e){if(rev===generation)el('status').textContent=e.message;}
 }
 async function mutate(action,body){
@@ -48,3 +48,7 @@ el('connect').onsubmit=e=>{e.preventDefault();mutate('connect',{page_id:el('page
 el('disconnect').onclick=()=>mutate('disconnect',{});
 el('schedule').onclick=()=>mutate('schedule',{enabled:!settings.scheduled});
 api('/api/admin/tenants').then(({tenants})=>{for(const t of tenants)el('tenant').add(new Option(t.name,t.slug));}).catch(e=>el('status').textContent=e.message);
+
+el('manual').onsubmit=e=>{e.preventDefault();const name=el('manualname').value;mutate('manual',{name,body:el('manualbody').value,revision:manuals.find(m=>m.name===name)?.revision||0});};
+
+el('tick').onclick=()=>mutate('tick',{});

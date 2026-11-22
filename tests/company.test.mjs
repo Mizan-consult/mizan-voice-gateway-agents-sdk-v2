@@ -17,10 +17,13 @@ try {
  const post=(slug,action,data)=>companyApi(new Request('https://fixture.test',{method:'POST',body:JSON.stringify(data)}),env,slug,action,'owner');
  const list=async slug=>(await companyApi(new Request('https://fixture.test'),env,slug,'','owner')).json();
  const tick=new Date('2026-11-22T07:05:00Z');
+ assert.equal((await post('business-a','manual',{name:'decisions.md',body:'approved-specific-reference',revision:0})).status,200);
+ assert.equal((await post('business-a','manual',{name:'decisions.md',body:'obsolete update',revision:0})).status,409);
+ assert.deepEqual((await list('business-b')).manuals,[]);
  await post('business-a','schedule',{enabled:true});
  await Promise.all([runCompany(env,tick),runCompany(env,tick)]);
  const [job]=(await list('business-a')).tasks;
- assert.equal(job.state,'review');assert.equal(prompts.length,1);assert.equal((await list('business-b')).tasks.length,0);
+ assert.equal(job.state,'review');assert.equal(prompts.length,1);assert.ok(prompts[0].includes('approved-specific-reference'));assert.equal((await list('business-b')).tasks.length,0);
  assert.equal((await post('business-b','approve',{id:job.id})).status,409);
  assert.equal((await post('business-a','publish',{id:job.id,page_id:'123'})).status,409);
  let sends=0;

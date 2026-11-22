@@ -37,3 +37,12 @@ CREATE TRIGGER IF NOT EXISTS company_transition AFTER UPDATE OF state ON company
 END;
 CREATE TRIGGER IF NOT EXISTS company_audit_update BEFORE UPDATE ON company_audit BEGIN SELECT RAISE(ABORT,'append only'); END;
 CREATE TRIGGER IF NOT EXISTS company_audit_delete BEFORE DELETE ON company_audit BEGIN SELECT RAISE(ABORT,'append only'); END;
+CREATE TABLE IF NOT EXISTS company_manual_versions (
+ tenant_slug TEXT NOT NULL REFERENCES tenants(slug) ON DELETE CASCADE,
+ name TEXT NOT NULL,
+ revision INTEGER NOT NULL,
+ body TEXT NOT NULL,
+ author TEXT NOT NULL,
+ created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+ PRIMARY KEY(tenant_slug,name,revision)
+);

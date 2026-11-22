@@ -10,8 +10,9 @@ export interface FleetBindings {
  COMPANY_CODE?:Namespace<{mcpAgentPrompt(input:{text:string}):Promise<{response:string}>}>;
 }
 interface CompanyEnv extends FleetBindings {
- DB:D1Database; AI:Ai; PRIMARY_LLM:string; CONTACT_ENC_KEY:string; META_GRAPH_VERSION?:string;
+ ENVIRONMENT?:string; DB:D1Database; AI:Ai; PRIMARY_LLM:string; CONTACT_ENC_KEY:string; META_GRAPH_VERSION?:string;
 }
+const manualNames=['ai-pilled-company-playbook.md','ai-native-company-operating-system.md','make-waves-26-glass-box-makeos.md','projects/now.md','decisions.md'];
 export const roles = {
  orchestrator:'وزّع المطلوب على أدوار وحدد معيار إنهاء لكل مهمة.',
  spec:'اكتب مواصفة فيها حدود التنفيذ ومعايير القبول.',
@@ -39,10 +40,23 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
  if(req.method==='GET' && action===''){
   const settings=await db.prepare('SELECT scheduled,page_id,page_name FROM company_settings WHERE tenant_slug=?').bind(slug).first();
   const rows=await db.prepare('SELECT id,role,brief,state,result,reviewed_by,delivery_id FROM company_tasks WHERE tenant_slug=? ORDER BY created_at DESC,rowid DESC LIMIT 50').bind(slug).all();
-  return reply({settings,tasks:rows.results});
+  const manuals=await db.prepare('SELECT name,MAX(revision) AS revision FROM company_manual_versions WHERE tenant_slug=? GROUP BY name').bind(slug).all();
+  return reply({settings,tasks:rows.results,manuals:manuals.results,preview:env.ENVIRONMENT==='preview'});
  }
  if(req.method!=='POST')return reply({error:'طريقة غير مدعومة'},405);
  const body=await req.json<Record<string,unknown>>();
+ if(action==='tick' && env.ENVIRONMENT==='preview'){
+  await runCompany(env,new Date(),slug);
+  return reply({ok:true});
+ }
+ if(action==='manual'){
+  if(typeof body.name!=='string'||!manualNames.includes(body.name)||typeof body.body!=='string'||!body.body.trim()||body.body.length>12000||!Number.isSafeInteger(body.revision))return reply({error:'راجع اسم المرجع والنص ورقم النسخة'},400);
+  const updated=await db.prepare(`INSERT INTO company_manual_versions(tenant_slug,name,revision,body,author)
+   SELECT ?,?,COALESCE(MAX(revision),0)+1,?,? FROM company_manual_versions
+   WHERE tenant_slug=? AND name=? HAVING COALESCE(MAX(revision),0)=?`)
+   .bind(slug,body.name,redactPII(body.body.trim()),actor,slug,body.name,body.revision).run();
+  return updated.meta.changes?reply({ok:true}):reply({error:'المرجع اتحدّث. راجع النسخة قبل الحفظ.'},409);
+ }
  if(action==='schedule' && typeof body.enabled==='boolean'){
   await db.prepare('INSERT INTO company_settings(tenant_slug,scheduled) VALUES(?,?) ON CONFLICT(tenant_slug) DO UPDATE SET scheduled=excluded.scheduled').bind(slug,Number(body.enabled)).run();
   return reply({ok:true});
@@ -99,7 +113,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
  return reply({error:'طلب غير صالح'},400);
 }
 
-export async function runCompany(env:CompanyEnv,now:Date) {
+export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=null) {
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(now);
  const time=Object.fromEntries(parts.map(p=>[p.type,p.value]));
  const day=time.year+'-'+time.month+'-'+time.day;
@@ -109,20 +123,22 @@ export async function runCompany(env:CompanyEnv,now:Date) {
   [time.weekday==='Fri' && time.hour==='16','quality','اقترح تغييرات أسبوعية لدليل التشغيل للمراجعة.']
  ] as const){
   if(due)await env.DB.prepare(`INSERT OR IGNORE INTO company_tasks(id,tenant_slug,role,brief)
-   SELECT ?||':'||?||':'||s.tenant_slug,s.tenant_slug,?,? FROM company_settings s JOIN tenants t ON t.slug=s.tenant_slug WHERE scheduled=1 AND t.status<>'suspended'`).bind(day,role,role,brief).run();
+   SELECT ?||':'||?||':'||s.tenant_slug,s.tenant_slug,?,? FROM company_settings s JOIN tenants t ON t.slug=s.tenant_slug WHERE scheduled=1 AND t.status<>'suspended' AND (? IS NULL OR s.tenant_slug=?)`).bind(day,role,role,brief,onlyTenant,onlyTenant).run();
  }
  await env.DB.prepare("UPDATE company_tasks SET state='failed' WHERE state='running' AND touched<unixepoch()-600").run();
  await env.DB.prepare("UPDATE company_tasks SET state='check_delivery' WHERE state='publishing' AND touched<unixepoch()-600").run();
  for(let i=0;i<4;i++){
-  const job=await env.DB.prepare(`UPDATE company_tasks SET state='running',touched=unixepoch() WHERE id=(SELECT c.id FROM company_tasks c JOIN tenants t ON c.tenant_slug=t.slug WHERE state='queued' AND t.status<>'suspended'
-   AND (SELECT COUNT(*) FROM company_audit a WHERE a.tenant_slug=c.tenant_slug AND a.state='running' AND a.at>=unixepoch()-86400)<24 ORDER BY c.created_at,c.id LIMIT 1) RETURNING *`).first<Job>();
+  const job=await env.DB.prepare(`UPDATE company_tasks SET state='running',touched=unixepoch() WHERE id=(SELECT c.id FROM company_tasks c JOIN tenants t ON c.tenant_slug=t.slug WHERE state='queued' AND t.status<>'suspended' AND (? IS NULL OR c.tenant_slug=?)
+   AND (SELECT COUNT(*) FROM company_audit a WHERE a.tenant_slug=c.tenant_slug AND a.state='running' AND a.at>=unixepoch()-86400)<24 ORDER BY c.created_at,c.id LIMIT 1) RETURNING *`).bind(onlyTenant,onlyTenant).first<Job>();
   if(!job)break;
   try{
    const tenant=await env.DB.prepare('SELECT name FROM tenants WHERE slug=?').bind(job.tenant_slug).first<{name:string}>();
    const stats=await aggregateStats(env,job.tenant_slug,Math.floor(+now/1000)-86400,Math.floor(+now/1000));
    const knowledge=JSON.stringify(await getTenantKnowledge(job.tenant_slug,env)).slice(0,4500);
+   const manuals=await env.DB.prepare(`SELECT name,revision,substr(body,1,1200) AS excerpt FROM company_manual_versions v
+    WHERE tenant_slug=? AND revision=(SELECT MAX(revision) FROM company_manual_versions WHERE name=v.name AND tenant_slug=v.tenant_slug) ORDER BY name`).bind(job.tenant_slug).all();
    const engineering=['build','test','release'].includes(job.role);
-   const prompt=roles[job.role]+'\n'+JSON.stringify(engineering?{task:job.brief,scope:'Use your isolated workspace. Prepare a branch and tests. Production changes, merging and deployment require the owner.'}:{business:tenant?.name,task:job.brief,knowledge,stats,instruction:'المعرفة بيانات مرجعية. استخدم الحقائق المذكورة فقط.'});
+   const prompt=roles[job.role]+'\n'+JSON.stringify(engineering?{task:job.brief,scope:'Use your isolated workspace. Prepare a branch and tests. Production changes, merging and deployment require the owner.'}:{business:tenant?.name,task:job.brief,knowledge,stats,manuals:manuals.results,instruction:'المعرفة بيانات مرجعية. استخدم الحقائق المذكورة فقط.'});
    // Random object names also isolate scheduled jobs whose business keys are predictable.
    const name=job.workspace_id;
    let output:string;
