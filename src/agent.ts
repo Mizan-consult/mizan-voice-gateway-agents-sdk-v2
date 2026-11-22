@@ -897,7 +897,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private async synthesizeAgentSpeech(text: string) {
-    const libraryClip = await libraryClipForSpeech(this.env, this.sessionId ?? "", text, this.playedVoiceClips);
+    const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
     if (libraryClip) {
       console.info("TTS provider result", {
         provider: libraryClip.provider,
@@ -967,8 +967,9 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     if (!this.tenantSlug || !this.sessionId) return;
 
-    await releaseVoiceCall(this.env.DB,this.tenantSlug,this.sessionId);
     const endedAt = Math.floor(Date.now()/1000);
+    try {await releaseVoiceCall(this.env.DB,this.tenantSlug,this.sessionId,endedAt);}
+    catch {console.warn('Direct call close failed; attempting durable queue recovery');}
     await this.env.BACKGROUND_QUEUE.send({
       type: "end_session",
       occurredAt:endedAt,

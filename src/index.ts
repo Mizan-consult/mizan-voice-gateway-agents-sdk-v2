@@ -20,6 +20,7 @@ import { parseSearchInput, searchClientData, searchAdminData } from "./lib/searc
 import { loginRateKey, loginThrottleCheck, recordFailedLogin } from "./lib/login-throttle";
 import { summarizeLatency } from "./lib/operational-metrics";
 import {operationsApi,runOperationsCron} from './lib/operations';
+import {zohoApi} from './lib/zoho/api';
 import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "./lib/crm";
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
@@ -29,7 +30,7 @@ import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
-import { UUID, privateVoiceKey, reserveVoiceCall, verifyCallTicket, claimVoiceCall, releaseVoiceCall } from "./lib/voice-access";
+import { UUID, privateVoiceKey, reserveVoiceCall, verifyCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
@@ -172,11 +173,9 @@ export default {
 
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(Promise.all([
-      expireStaleSessions(env),
-      runOperationsCron(env,_event.cron === '0 6 * * 1'),
+      cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
       expirePilots(env),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
-      env.DB.prepare(`DELETE FROM voice_admissions WHERE created_at < unixepoch() - 86400`).run(),
     ]));
   },
 };
@@ -287,6 +286,13 @@ async function handleApi(
       const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,tenant.max_concurrent_sessions,url.origin,env.SESSION_SECRET);
       return ticket ? json(ticket) : json({error:"Call capacity or usage budget exceeded"},429,{"Retry-After":"60"});
     }
+    if(path==='/api/voice/end' && request.method==='POST') {
+      const body=await request.json<{slug?:unknown;sessionId?:unknown;endToken?:unknown}>();
+      if(typeof body.slug!=='string'||!/^[a-z0-9][a-z0-9-]{1,62}$/u.test(body.slug)||typeof body.sessionId!=='string'||!UUID.test(body.sessionId)||typeof body.endToken!=='string')return json({error:'Invalid call release'},400);
+      if(!await verifyEndTicket(body.endToken,env.SESSION_SECRET,body.slug,body.sessionId,url.origin))return json({error:'Invalid call release'},403);
+      await releaseVoiceCall(env.DB,body.slug,body.sessionId);
+      return json({ok:true});
+    }
     if (path === "/api/public/quote-requests" && request.method === "POST") {
       return json(await submitQuote(await request.json<Record<string,unknown>>(),request.headers.get("CF-Connecting-IP") || "unknown",env),202);
     }
@@ -381,6 +387,8 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
   const slug = user.tenantSlug;
   const path = url.pathname;
+  const zoho=await zohoApi(request,env,slug,user.role);
+  if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
 
@@ -624,6 +632,12 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
 
   const path = url.pathname;
   const opsMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(billing|usage|metrics|reports\/weekly)$/u);
+  const zohoMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(integrations\/zoho\/(?:crm|desk|bookings)(?:\/(?:verify|availability))?|integrations\/zoho\/exports|sessions\/[\w-]{1,128}\/zoho\/(?:crm|desk)(?:\/reconcile)?)$/u);
+  if(zohoMatch){
+    if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(zohoMatch[1]).first())return json({error:'Tenant not found'},404);
+    const mapped=new URL(request.url);mapped.pathname='/api/client/'+zohoMatch[2];
+    return await zohoApi(new Request(mapped,request),env,zohoMatch[1],user.role) ?? json({error:'Not found'},404);
+  }
   if(opsMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(opsMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+opsMatch[2];
@@ -849,16 +863,6 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
 // Scheduled Tasks
 // ---------------------------------------------------------------------------
 
-async function expireStaleSessions(env: Env): Promise<void> {
-  await env.DB.prepare(
-    `UPDATE call_sessions
-     SET call_status = 'abandoned', ended_at = unixepoch()
-     WHERE call_status = 'active' AND started_at < unixepoch() - 1800
-       AND NOT EXISTS (SELECT 1 FROM voice_admissions va WHERE va.session_id = call_sessions.id
-         AND va.tenant_slug = call_sessions.tenant_slug AND va.state = 'connected' AND va.expires_at > unixepoch())`
-  ).run();
-}
-
 async function expirePilots(env: Env): Promise<void> {
   // Suspend tenants whose 14-day pilot has expired
   await env.DB.prepare(
@@ -1018,7 +1022,14 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <script>
     const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)};
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0;
-    let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,playbackTime=0;
+    let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,playbackTime=0,endTicket=null;
+    function notifyCallEnd(ticket=endTicket){
+      if(!ticket)return;if(ticket===endTicket)endTicket=null;
+      const body=JSON.stringify(ticket);
+      try{if(navigator.sendBeacon&&navigator.sendBeacon('/api/voice/end',new Blob([body],{type:'application/json'})))return}catch{}
+      fetch('/api/voice/end',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body}).catch(()=>{});
+    }
+    window.addEventListener('pagehide',()=>endCall());
     const privateContact=MizanPrivateContact.mount({
       send:message=>{if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(message))},
       pause:pauseMicrophone,
@@ -1061,7 +1072,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         const ticketResponse=await fetch('/api/voice/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TENANT_SLUG})});
         if(!ticketResponse.ok)throw new Error(ticketResponse.status===429?'سعة المكالمات ممتلئة، حاول لاحقاً':'تعذر السماح بالمكالمة');
         const ticket=await ticketResponse.json();
-        if(attempt!==callAttempt)return;
+        const closeTicket={slug:TENANT_SLUG,sessionId:ticket.sessionId,endToken:ticket.endToken};
+        if(attempt!==callAttempt){if(ticket.endToken)notifyCallEnd(closeTicket);return;}
+        endTicket=ticket.endToken?closeTicket:null;
         const socket=new WebSocket(WS_BASE+'/agents/mizan-voice-agent/'+TENANT_SLUG+'?session_id='+encodeURIComponent(ticket.sessionId)+'&call_token='+encodeURIComponent(ticket.token));
         ws=socket;
         socket.binaryType='arraybuffer';
@@ -1118,7 +1131,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         if(attempt===callAttempt){endCall();s.textContent=err.name==='NotAllowedError'?'لم يتم السماح باستخدام الميكروفون':err.message||'تعذر تهيئة الصوت';s.className='st error'}
       }
     }
-    function endCall(errorText){humanPaused=false;stopPlayback();callAttempt++;calling=false;privateContact.end();document.getElementById('open-contact').hidden=true;const b=document.getElementById('callBtn'),ow=document.getElementById('orbWrapper'),s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
+    function endCall(errorText){notifyCallEnd();humanPaused=false;stopPlayback();callAttempt++;calling=false;privateContact.end();document.getElementById('open-contact').hidden=true;const b=document.getElementById('callBtn'),ow=document.getElementById('orbWrapper'),s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
       b.classList.remove('active','connecting');ow.classList.remove('active','connecting');s.textContent=errorText||'انتهت المكالمة — جاهز لاتصال جديد';s.className=errorText?'st error':'st';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});const b=document.getElementById('muteBtn'),l=document.getElementById('muteLabel');muted?(b.classList.add('muted'),l.textContent='مكتوم'):(b.classList.remove('muted'),l.textContent='كتم')}

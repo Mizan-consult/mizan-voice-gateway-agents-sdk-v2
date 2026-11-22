@@ -1,4 +1,5 @@
-// مكتبة ميزان الصوتية: 70 ملف WAV من توليد كاجل v7 المعتمد بالسماع.
+// المكتبة الصوتية المعتمدة لميزان: 70 مقطعًا (54 جملة أساسية + 16 بديلًا بنفس النص) من توليد كاجل v7 المعتمد بالسماع.
+// s20 غير موجود كملف؛ لا ندرجه كتسجيل جاهز حتى يُضاف الصوت المعتمد.
 // المطابقة بعد توحيد الحروف والعلامات؛ مجموعات البدائل تتبادل بين المكالمات ولا تتكرر داخل المكالمة الواحدة.
 
 const BASE: Record<string, string> = {
@@ -88,7 +89,13 @@ const normalize = (t: string): string =>
     .trim();
 
 const TEXT_TO_SLUG = new Map<string, string>();
-for (const [slug, text] of Object.entries(BASE)) TEXT_TO_SLUG.set(normalize(text), slug);
+// Match a sentence to its canonical group, never to the last identical take.
+// c05 and s15 deliberately share one pool; preserve c05 as its public key.
+for (const [slug, text] of Object.entries(BASE)) {
+  const key = normalize(text);
+  if (!TEXT_TO_SLUG.has(key)) TEXT_TO_SLUG.set(key, slug);
+}
+TEXT_TO_SLUG.set(normalize(BASE.c05), "c05");
 
 export function matchClipSlug(text: string, allowGreetingPrefix = true): string | null {
   const value = String(text ?? "").trim();
