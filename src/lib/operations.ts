@@ -4,6 +4,7 @@ import { calendarConfig, calendarRequest, confirmedBookingId } from "./calendar-
 import { encryptPII, decryptPII, redactPII } from './crypto';
 import { newSession, ingestCallerUtterance, snapshotSession, DEFAULT_INTENTS } from './conversation-manager/manager';
 import { buildClock } from './conversation-manager/prompt';
+import {accessToken,zohoRequest,type Access} from './zoho/connection';
 
 export interface OperationsEnv {
  DB: D1Database; CONTACT_ENC_KEY: string;
@@ -143,15 +144,31 @@ export async function calendarBooking(env: OperationsEnv, slug: string, session:
  if(pending)return {ok:false,detail:'An earlier booking is unresolved; request human reconciliation'};
  const config=JSON.parse(cfg.config_json);
  if(cfg.provider==='webhook')validateWebhook(config.url,env.INTEGRATION_ALLOWED_HOSTS||'');
- const secret=JSON.parse(await decryptPII(cfg.secret_enc,env));if(secret.tenant!==slug)throw new Error('Credential tenant mismatch');
+ let token:string,zohoAccess:Access|undefined;
+ if(cfg.provider==='zoho' && config.oauth_connection===true) {
+  try {
+   zohoAccess=await accessToken(env,slug,'bookings');
+   if(zohoAccess.row.revision!==config.connection_revision || new URL(zohoAccess.origin).hostname!==config.host)return {ok:false,detail:'Zoho booking connection changed; review configuration'};
+   token=zohoAccess.token;
+  }catch{return {ok:false,detail:'Zoho OAuth unavailable; reconnect the calendar'};}
+ }else {
+  const secret=JSON.parse(await decryptPII(cfg.secret_enc,env));if(secret.tenant!==slug)throw new Error('Credential tenant mismatch');
+  token=secret.key;
+ }
  let providerRequest;
- try { providerRequest=calendarRequest(cfg.provider,config,secret.key,slots,key,slug,session); } catch {return {ok:false,detail:'Calendar requires a valid date/time and attendee email where applicable'};}
+ try { providerRequest=calendarRequest(cfg.provider,config,token,slots,key,slug,session); } catch {return {ok:false,detail:'Calendar requires a valid date/time and attendee email where applicable'};}
  const claim=await env.DB.prepare(`INSERT OR IGNORE INTO booking_operations(tenant_slug,idempotency_key,session_id,status) VALUES(?,?,?,'pending')`).bind(slug,key,session).run();
  if(!claim.meta.changes)return {ok:false,detail:'Booking already in progress or pending reconciliation'};
  try {
-  const r=await fetch(providerRequest.url,providerRequest.init);
-  if(!r.ok)return {ok:false,detail:'Calendar did not confirm; manual reconciliation required'};
-  const result=await r.json<any>();
+  let result:any;
+  if(zohoAccess) {
+   const u=new URL(providerRequest.url);
+   result=await zohoRequest(env,zohoAccess,u.pathname+u.search,providerRequest.init);
+  }else {
+   const r=await fetch(providerRequest.url,providerRequest.init);
+   if(!r.ok)return {ok:false,detail:'Calendar did not confirm; manual reconciliation required'};
+   result=await r.json<any>();
+  }
   const bookingId=confirmedBookingId(cfg.provider,result);
   if(!bookingId)return {ok:false,detail:'Calendar confirmation missing; manual reconciliation required'};
   await env.DB.prepare(`UPDATE booking_operations SET status='confirmed',external_id=? WHERE tenant_slug=? AND idempotency_key=?`).bind(bookingId,slug,key).run();

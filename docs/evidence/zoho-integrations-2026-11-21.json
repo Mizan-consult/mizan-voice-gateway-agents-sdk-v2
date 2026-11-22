@@ -1,0 +1,29 @@
+{
+  "date": "2026-11-21",
+  "baseline": "7efb0bf63b0d3e40b5657c4e157ec8d4911dbe3b",
+  "checks": [
+    {"command": "npm run typecheck", "exit_code": 0},
+    {"command": "npm run test:zoho", "exit_code": 0, "groups": 10},
+    {"command": "npm run assets:check", "exit_code": 0},
+    {"command": "npm run bundle:check", "exit_code": 0},
+    {"command": "node --check public/js/zoho-integrations.js", "exit_code": 0},
+    {"command": "node --check tests/zoho-browser.test.mjs", "exit_code": 0},
+    {"command": "git diff --check", "exit_code": 0}
+  ],
+  "provider_calls": "Mocked only; no live Zoho or voice provider requests",
+  "remote_migrations": false,
+  "deployment": false,
+  "browser_acceptance": {
+    "local": "Blocked by missing Playwright browser; download returned HTTP 403 and system Chromium could not launch due to denied socket operation in the earlier environment check.",
+    "ci": "Dedicated Zoho integration checks workflow installs Chromium and runs the new browser acceptance suite; see the PR for the actual result."
+  },
+  "full_release_gate": {
+    "command": "env OTEL_TRACES_SAMPLER=always_on npm run release:gate",
+    "exit_code": 2,
+    "blocker": "Unmodified baseline clip test: s01_t3 !== s01; fixed separately in PR #37",
+    "passed_before_blocker": ["typecheck", "Zoho integration tests", "operations", "voice identity", "tracing", "ElevenLabs mocked protocol tests"],
+    "remaining_commands_after_clip_run_separately": 18,
+    "remaining_commands_exit_code": 0
+  },
+  "limitations": ["No live account or scope validation", "No live booking, CRM record or Desk ticket created", "No production deployment approval implied"]
+}
