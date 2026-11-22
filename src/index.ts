@@ -20,6 +20,7 @@ import { parseSearchInput, searchClientData, searchAdminData } from "./lib/searc
 import { loginRateKey, loginThrottleCheck, recordFailedLogin } from "./lib/login-throttle";
 import { summarizeLatency } from "./lib/operational-metrics";
 import {operationsApi,runOperationsCron} from './lib/operations';
+import {zohoApi} from './lib/zoho/api';
 import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "./lib/crm";
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
@@ -386,6 +387,8 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
   const slug = user.tenantSlug;
   const path = url.pathname;
+  const zoho=await zohoApi(request,env,slug,user.role);
+  if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
 
@@ -629,6 +632,12 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
 
   const path = url.pathname;
   const opsMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(billing|usage|metrics|reports\/weekly)$/u);
+  const zohoMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(integrations\/zoho\/(?:crm|desk|bookings)(?:\/(?:verify|availability))?|integrations\/zoho\/exports|sessions\/[\w-]{1,128}\/zoho\/(?:crm|desk)(?:\/reconcile)?)$/u);
+  if(zohoMatch){
+    if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(zohoMatch[1]).first())return json({error:'Tenant not found'},404);
+    const mapped=new URL(request.url);mapped.pathname='/api/client/'+zohoMatch[2];
+    return await zohoApi(new Request(mapped,request),env,zohoMatch[1],user.role) ?? json({error:'Not found'},404);
+  }
   if(opsMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(opsMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+opsMatch[2];

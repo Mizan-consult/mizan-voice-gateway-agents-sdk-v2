@@ -43,6 +43,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18M7 15h4"></path></svg>
         الفواتير
       </a>
+      <a class="nv" data-page="zoho" onclick="showPage('zoho', this)">تكاملات Zoho</a>
       <a class="nv" data-page="settings" onclick="showPage('settings', this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg>
         الإعدادات
@@ -326,6 +327,7 @@
       </div>
 
       <!-- 8. VOICE SETTINGS -->
+      <div id="page-zoho" class="page"><div class="hd"><div><h1>تكاملات Zoho</h1><p>اربط المتابعة والدعم والحجز بحساب منشأتك</p></div></div><div id="zoho-integrations"></div></div>
       <div id="page-settings" class="page">
         <div class="hd"><div><h1>إعدادات الصوت</h1><p>خصّص صوت المساعد وشخصيته وتعليمات منشأتك الإضافية</p></div><span class="bd wip">حالة الخدمة الصوتية تُفحص عند بدء الاتصال</span></div>
         <div class="g2" style="grid-template-columns:1.5fr 1fr">
@@ -471,6 +473,7 @@
 
 <script src="/js/onboarding.js"></script>
 <script src="/js/search-ui.js"></script>
+<script src="/js/zoho-integrations.js"></script>
 <script>
 let allSessions = [];
 let currentCallFilter = 'all';
@@ -496,6 +499,7 @@ function showPage(name, navEl) {
   if (name === 'billing') loadBillingUsage();
   if (name === 'knowledge') loadKnowledge();
   if (name === 'settings') loadSettings();
+  if (name === 'zoho') window.MizanZoho?.load();
   if (name === 'links') loadLinks();
 }
 
@@ -645,6 +649,8 @@ async function loadSessionDetail(sessionId) {
     if (!res.ok) return;
     const data = await res.json();
     const s = data.session || {};
+    document.getElementById('zoho-session').value = sessionId;
+    document.getElementById('zoho-export-confirm').checked = false;
     const turns = data.turns || [];
     document.getElementById('cd-turns').textContent = 'لا توجد تفاصيل محادثة متاحة.';
     document.getElementById('cd-meta').textContent = (s.caller_phone || s.caller_name || sessionId) + ' — ' + (s.selected_slot || 'مسجل');
