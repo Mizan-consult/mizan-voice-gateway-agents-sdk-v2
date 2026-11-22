@@ -7,7 +7,7 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { synthesizeSpeech } from "./lib/tts/index";
+import { isLibraryOnly, synthesizeSpeech } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import {
@@ -644,7 +644,6 @@ export class MizanVoiceAgent extends Agent<Env> {
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(actionSpec?.action && !this.privateContact && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
-    let preferLiveVoice = false;
 
     // 3. Hard emergency override (REG-06): immediate ambulance 123 directive without asking for booking slots
     if (this.cmSession.emergencyDetected) {
@@ -698,11 +697,6 @@ export class MizanVoiceAgent extends Agent<Env> {
                 : "عذراً، حصلت مشكلة تقنية مؤقتة. ممكن تحاول تاني؟";
           }
         }
-
-        // The delivery marker is internal and must never reach TTS or the caller.
-        const delivery = reply.match(/^\[delivery:\s*(light|focused|neutral)\s*\]\s*/i);
-        preferLiveVoice = Boolean(delivery && delivery[1].toLowerCase() !== "neutral");
-        if (delivery) reply = reply.slice(delivery[0].length).trim();
 
         // Support optional structured `<tool_call>{"name":...,"input":...}</tool_call>` blocks if emitted by the model
         const toolMatch = reply.match(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/u);
@@ -825,17 +819,21 @@ export class MizanVoiceAgent extends Agent<Env> {
     connection.send(JSON.stringify({ type: "status", status: "speaking" }));
 
     try {
-      const speech = await voiceTrace.step("synthesize-speech", "span", () => this.synthesizeAgentSpeech(reply, preferLiveVoice), {}, (result) => ({ "langfuse.observation.metadata.audio_bytes": result.audio.byteLength, "langfuse.observation.metadata.tts_provider": result.provider }));
+      const speech = await voiceTrace.step("synthesize-speech", "span", () => this.synthesizeAgentSpeech(reply), {}, (result) => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0, "langfuse.observation.metadata.tts_provider": result?.provider ?? "unavailable" }));
       if(this.activeConnection)await this.syncOperations(connection);
       if (this.sessionClosed || this.aiPaused || operationsEpoch!==this.operationsEpoch) return;
-      connection.send(speech.audio);
-      const timeToAudioMs = Date.now() - turnStart;
-      this.env.VOICE_METRICS?.writeDataPoint({
-        blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
-        doubles: [timeToAudioMs],
-        indexes: [this.tenantSlug]
-      });
-      connection.send(JSON.stringify({ type: "status", status: "audio_sent", bytes: speech.audio.byteLength, timeToAudioMs, ttsProvider: speech.provider }));
+      if (speech) {
+        connection.send(speech.audio);
+        const timeToAudioMs = Date.now() - turnStart;
+        this.env.VOICE_METRICS?.writeDataPoint({
+          blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
+          doubles: [timeToAudioMs],
+          indexes: [this.tenantSlug]
+        });
+        connection.send(JSON.stringify({ type: "status", status: "audio_sent", bytes: speech.audio.byteLength, timeToAudioMs, ttsProvider: speech.provider }));
+      } else {
+        connection.send(JSON.stringify({ type: "status", status: "audio_unavailable" }));
+      }
     } catch (ttsError) {
       console.error("ElevenLabs TTS failed");
       if (!this.sessionClosed) {
@@ -898,8 +896,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(!next && (!this.contactPaused || this.contactPending?.phase==='resuming'))this.startStt(connection);
   }
 
-  private async synthesizeAgentSpeech(text: string, preferLiveVoice = false) {
-    const libraryClip = preferLiveVoice ? null : await libraryClipForSpeech(this.env, this.sessionId ?? "", text, this.playedVoiceClips);
+  private async synthesizeAgentSpeech(text: string) {
+    const libraryClip = await libraryClipForSpeech(this.env, this.sessionId ?? "", text, this.playedVoiceClips);
     if (libraryClip) {
       console.info("TTS provider result", {
         provider: libraryClip.provider,
@@ -909,6 +907,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       });
       return libraryClip;
     }
+    if (isLibraryOnly(this.env)) return null;
     const config = this.elevenLabsConfig;
     if (!config?.voice_id) throw new Error("HQ voice config is unavailable");
     const result = await synthesizeSpeech(

@@ -37,6 +37,11 @@ function hasCredentials(provider: TtsProviderId, env: TtsEnv): boolean {
   return Boolean((env.GOOGLE_TTS_API_KEY || "").trim());
 }
 
+export function isLibraryOnly(env: TtsEnv): boolean {
+  return env.TTS_PROVIDER?.trim().toLowerCase() === "library" ||
+    !PROVIDERS.some(provider => hasCredentials(provider, env));
+}
+
 /**
  * The provider order for this environment. Exported so tests and diagnostics can
  * show what would be tried without making a request.

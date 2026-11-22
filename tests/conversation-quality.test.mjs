@@ -186,13 +186,22 @@ await test('actual agent retains early turns and identity without a response tok
     assert.match(fallbackCalls[1].system,/caller_first_name: unknown/);
     const focusedReply='فيها مساعد صوتي بيرد من معرفة منشأتك، وبيستقبل طلبات، ومعاه لوحة متابعة.';
     let assetReads=0;
-    env.ASSETS={fetch:async()=>{assetReads++;return new Response(new Uint8Array(2048));}};
-    globalThis.__mizanTestGenerate=async()=>({text:'[delivery:focused] '+focusedReply,finishReason:'stop'});
+    env.ASSETS={fetch:async()=>{assetReads++;return new Response(fs.readFileSync('public/clips/q05.wav'));}};
+    env.TTS_PROVIDER='library';
+    const providerCalls=audioRequests.length;
+    globalThis.__mizanTestGenerate=async()=>({text:focusedReply,finishReason:'stop'});
     await agent.respondToTranscript(connection,'طب بجد، باقة بداية فيها إيه؟');
-    assert.equal(assetReads,0,'a tone change should use the configured live voice even for a matching clip');
-    assert.equal(audioRequests.at(-1).body.text,focusedReply);
-    const spoken=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
-    assert.equal(spoken.text,focusedReply);
+    assert.equal(assetReads,1,'library-only playback uses the matched asset');
+    assert.ok(sends.at(-2) instanceof ArrayBuffer);
+    assert.equal(JSON.parse(sends.at(-1)).ttsProvider,'library');
+    const unrecorded='لو محتاج تفاصيل عن الباقة أقدر أوضحها.';
+    globalThis.__mizanTestGenerate=async()=>({text:unrecorded,finishReason:'stop'});
+    await agent.respondToTranscript(connection,'طب والتفاصيل؟');
+    assert.equal(audioRequests.length,providerCalls,'library-only mode skips live TTS even with a configured key');
+    assert.equal(JSON.parse(sends.at(-1)).status,'audio_unavailable');
+    const visible=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
+    assert.equal(visible.text,unrecorded);
+    delete env.TTS_PROVIDER;
     for(const hallucination of ['صباح الخير يا معاك، أقدر أساعدك إزاي؟','أهلا يا أحمد، ميزان بيساعد في أتمتة الشغل.']){
       globalThis.__mizanTestGenerate=async()=>({text:hallucination,finishReason:'stop'});
       await agent.respondToTranscript(connection,'عايز أعرف أكتر عن خدماتكم');
