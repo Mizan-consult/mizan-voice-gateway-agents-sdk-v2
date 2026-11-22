@@ -49,6 +49,10 @@ export async function synthesizeGoogleSpeech(
   const clean = text.trim();
   if (!clean) throw new Error("Google TTS received empty text");
 
+  const spokenPrompt = options.language === "ar"
+    ? "Read only the transcript below, verbatim, in a natural conversational Cairo Egyptian accent. Use Egyptian pronunciation and short natural pauses.\n\nTranscript:\n" + clean
+    : clean;
+
   const model = options.model || DEFAULT_GOOGLE_TTS_MODEL;
   const endpoint =
     "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -69,7 +73,7 @@ export async function synthesizeGoogleSpeech(
         },
         signal: controller.signal,
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: clean }] }],
+          contents: [{ role: "user", parts: [{ text: spokenPrompt }] }],
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
