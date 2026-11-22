@@ -36,6 +36,7 @@
         محرك البحث الداخلي
       </a>
       <a class="nv" data-page="quotes" onclick="showPage('quotes',this)">طلبات عروض الأسعار</a>
+      <a class="nv" href="/company.html">تشغيل الفريق وفيسبوك</a>
       <div class="nv-divider">بوابة المنشأة</div>
       <a class="nv" href="/client">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>
@@ -67,28 +68,24 @@
       <div id="page-overview" class="page active">
         <div class="hd">
           <div><h1>لوحة المدير العام</h1><p>إدارة المنشآت والشركات في مختلف المجالات والإحصائيات الشاملة للمنصة</p></div>
-          <span class="bd ok">سحابة Mizan Voice AI نشطة</span>
+          <span class="bd" role="status" id="overview-state">جاري تحميل البيانات…</span>
         </div>
         <div class="g4" id="kpi-grid">
           <div class="card">
             <div class="kh"><span class="kl">المنشآت النشطة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 21h18M5 21V7l7-4 7 4v14"></path></svg></span></div>
-            <div class="kv" id="adm-active">48</div>
-            <div class="kd"><span class="up">12%</span><span class="km">نمو المنشآت</span></div>
+            <div class="kv" id="adm-active">—</div>
           </div>
           <div class="card">
             <div class="kh"><span class="kl">إجمالي المكالمات</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></span></div>
-            <div class="kv" id="adm-calls">3,906</div>
-            <div class="kd"><span class="up">9.4%</span><span class="km">هذا الشهر</span></div>
+            <div class="kv" id="adm-calls">—</div>
           </div>
           <div class="card">
-            <div class="kh"><span class="kl">نسبة الرد الآلي</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4zM5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></span></div>
-            <div class="kv" id="adm-rate">96.1%</div>
-            <div class="kd"><span class="up">1.8%</span><span class="km">دقة الحل الآلي</span></div>
+            <div class="kh"><span class="kl">المكالمات المكتملة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4zM5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></span></div>
+            <div class="kv" id="adm-rate">—</div>
           </div>
           <div class="card">
             <div class="kh"><span class="kl">متوسط الاستجابة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path></svg></span></div>
-            <div class="kv" id="adm-lat">340 ms</div>
-            <div class="kd"><span class="up">Edge</span><span class="km">Cloudflare Workers AI</span></div>
+            <div class="kv" id="adm-lat">—</div>
           </div>
         </div>
 
@@ -101,13 +98,8 @@
             </table>
           </div>
           <div class="card">
-            <h3>توزيع المكالمات حسب الباقة</h3>
-            <p class="sub" style="margin-bottom:22px">من إجمالي المكالمات هذا الشهر</p>
-            <div style="margin-bottom:20px"><div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px;font-weight:600"><span>باقة الإنتاج والربط الكامل (production_pbx)</span><b style="color:#1BA6B8">68%</b></div><div class="tr"><div class="fl" style="width:68%"></div></div></div>
-            <div><div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px;font-weight:600"><span>الباقة التجريبية (pilot_14d)</span><b style="color:#0B2D4B">32%</b></div><div class="tr"><div class="fl" style="width:32%;background:linear-gradient(90deg,#2BB8C7,#7CE8F3)"></div></div></div>
-            <div id="status-card" style="margin-top:24px">
-              <div class="stt"><span class="dot"></span>نشط ويعمل بشكل طبيعي</div>
-            </div>
+            <h3>حالة المنصة</h3>
+            <p id="status-card" role="status">جاري التحقق…</p>
           </div>
         </div>
       </div>
@@ -245,21 +237,26 @@ function safeSlug(value) { return /^[a-zA-Z0-9_-]+$/.test(String(value)) ? value
 
 async function loadOverview() {
   try {
-    const [metrics, calls, status] = await Promise.all([
-      fetch('/api/admin/metrics', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({ metrics: [] })),
-      fetch('/api/admin/recent-calls', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({ calls: [] })),
-      fetch('/api/admin/assistant-status', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({})),
-    ]);
-    const mList = metrics.metrics || [];
-    if (mList.length) {
-      const totalCalls = mList.reduce((s, m) => s + (m.total_calls || 0), 0);
-      const activeTenants = mList.filter(m => m.status === 'active').length;
-      document.getElementById('adm-active').textContent = activeTenants;
-      document.getElementById('adm-calls').textContent = totalCalls.toLocaleString('en-US');
-    }
-    if (status.avg_latency) document.getElementById('adm-lat').textContent = status.avg_latency + ' ms';
-    renderCalls(calls.calls || []);
-  } catch (err) { console.error(err); }
+    const read=async path=>{
+      const response=await fetch('/api/admin/'+path,{credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)throw new Error('تعذّر تحميل بيانات الإدارة');
+      return response.json();
+    };
+    const [metrics,calls,status]=await Promise.all([read('metrics'),read('recent-calls'),read('assistant-status')]);
+    const rows=metrics.metrics;
+    const total=rows.reduce((sum,row)=>sum+row.total_calls,0);
+    const completed=rows.reduce((sum,row)=>sum+row.completed,0);
+    document.getElementById('adm-active').textContent=status.active_tenants;
+    document.getElementById('adm-calls').textContent=total.toLocaleString('ar-EG');
+    document.getElementById('adm-rate').textContent=total?Math.round(100*completed/total)+'٪':'—';
+    document.getElementById('adm-lat').textContent=status.avg_latency==null?'—':status.avg_latency+' ms';
+    document.getElementById('status-card').textContent=status.status;
+    document.getElementById('overview-state').textContent='آخر تحديث '+new Date().toLocaleTimeString('ar-EG');
+    renderCalls(calls.calls);
+  } catch {
+    document.getElementById('overview-state').textContent='تعذّر تحديث البيانات';
+    document.getElementById('status-card').textContent='راجع اتصالك وسجّل دخولك بحساب الإدارة.';
+  }
 }
 
 function renderCalls(calls) {

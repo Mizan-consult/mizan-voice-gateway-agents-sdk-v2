@@ -9,7 +9,7 @@ const temporary=mkdtempSync(join(tmpdir(),'mizan-bundle-check-'));
 const config=join(temporary,'wrangler.toml');
 const q=value=>JSON.stringify(value);
 writeFileSync(config,`name = "mizan-local-bundle-staging"
-main = ${q(join(root,'src/index.ts'))}
+main = ${q(join(root,'src/company-worker.ts'))}
 compatibility_date = "2026-11-08"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true

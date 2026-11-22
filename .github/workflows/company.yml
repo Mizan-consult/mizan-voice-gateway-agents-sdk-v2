@@ -1,0 +1,29 @@
+name: Company operations
+on:
+  pull_request:
+    paths:
+      - 'src/lib/company.ts'
+      - 'src/company-worker.ts'
+      - 'src/index.ts'
+      - 'public/company.html'
+      - 'public/js/company.js'
+      - 'migration-009.sql'
+      - 'tests/company*.mjs'
+      - 'scripts/company-preview.mjs'
+      - 'package*.json'
+      - '.github/workflows/company.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:company
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:company:browser
