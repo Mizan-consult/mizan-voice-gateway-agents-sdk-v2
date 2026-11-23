@@ -8,15 +8,15 @@
 :root {
   --primary: #0B2D4B;
   --primary-2: #0C355A;
-  --secondary: #1BA6B8;
-  --secondary-2: #2BB8C7;
+  --secondary: #087E8B;
+  --secondary-2: #7CE8F3;
   --bg: #F7F9FC;
   --card: #FFFFFF;
-  --border: #E6EDF5;
+  --border: #D1DFEE;
   --success: #24B26B;
   --danger: #E25555;
   --text-sec: #334E68;
-  --text-muted: #627D98;
+  --text-muted: #536B7C;
   --font: "IBM Plex Sans Arabic", Tahoma, sans-serif;
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -236,6 +236,13 @@ input:focus {
   .fm { padding: 36px 24px; }
   .pn { padding: 44px 24px; }
 }
+
+/* Acoustic Intelligence authentication theme; preserve existing login behavior. */
+:root { --primary:#0b2d4b;--primary-2:#071f35;--secondary:#006875;--secondary-2:#7ce8f3;--bg:#f7f9fc;--border:#d1dfee;--text-sec:#334e68;--text-muted:#536b7c;}
+body {background:#f7f9fc;color:#001d33;}
+.lm {background:linear-gradient(150deg,#0c355a,#071f35);}
+input:focus-visible,button:focus-visible,a:focus-visible {outline:3px solid #087e8b;outline-offset:3px;}
+@media(prefers-reduced-motion:reduce) {*,*::before,*::after {transition:none!important;animation:none!important;}}
 </style>
 </head>
 <body data-tour-context="login">
