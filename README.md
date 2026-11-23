@@ -37,7 +37,7 @@ MizanVoiceAgent  (Durable Object, one instance per call: "<slug>:<sessionId>")
    ├─ Deepgram nova-3 streaming STT   (ar, endpointing 300 ms, utterance end 1000 ms)
    ├─ Conversation Manager            (state machine, slot filling, confirmation guards)
    ├─ Workers AI LLM                  (primary + fallback, non-streaming generateText)
-   └─ ElevenLabs TTS                  (eleven_v4_turbo, text-to-dialogue WebSocket → MP3)
+   └─ Google TTS                      (streaming PCM → WAV packets, with buffered fallback)
    │
    ▼
 D1 (tenants, sessions, turns, CRM)  ·  KV (tenant config cache)
@@ -45,7 +45,7 @@ Queue (non-blocking turn writes)    ·  Analytics Engine (per-tenant latency)
 ```
 
 **Turn lifecycle:** audio → Deepgram final transcript → conversation manager ingestion →
-LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS → MP3 to client.
+LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS → browser playback.
 
 ---
 
@@ -68,13 +68,12 @@ LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS �
 | `CONTACT_ENC_KEY` | ✅ | AES-GCM encryption for caller PII |
 | `ADMIN_PASSKEY_HASH` | ✅ | Super-admin passkey (PBKDF2) |
 | `DEEPGRAM_API_KEY` | ✅ | Streaming speech recognition |
-| `ELEVENLABS_TTS_KEY` | ✅ | Speech synthesis |
+| `GOOGLE_TTS_API_KEY` | Google path | Gemini speech synthesis |
+| `ELEVENLABS_TTS_KEY` | ElevenLabs path | Alternative speech synthesis |
 | `LANGFUSE_PUBLIC_KEY` / `_SECRET_KEY` / `_BASE_URL` | optional | Turn tracing (disabled until all three are set) |
 
-**Two external provider keys are required.** Earlier revisions of this README claimed the whole
-pipeline ran on Workers AI with no external keys. That was never true of the shipped source —
-Deepgram handles recognition and ElevenLabs handles synthesis. The `DECISIONS.md` entry about
-this contradiction is now resolved by this file.
+Live voice requires Deepgram and a configured TTS provider. Set `TTS_PROVIDER` to select the
+primary provider explicitly. By default, Google is preferred when its key is present.
 
 ---
 
@@ -119,9 +118,8 @@ npm test             # 22 local test suites
 npm run bundle:check # Wrangler dry-run against an isolated fixture config
 ```
 
-`npm run build` is **not** a production bundle — it validates a real, isolated staging config and
-exits non-zero when that config is absent. Use `npm run bundle:check` for a dependency-and-bundle
-check without staging.
+`npm run build` and `npm run bundle:check` run a local Wrangler dry run with fixture bindings.
+Use `npm run staging:check` to validate a provisioned staging configuration.
 
 ### What the tests do and do not prove
 
@@ -161,8 +159,26 @@ test, and no per-tenant rate limit on the LLM path.
   trunk, and `release.config.json` keeps `sip: false`.
 - **Payments and invoicing.** `/api/client/billing/usage` reports estimated consumption only.
   `release.config.json` keeps `billing: false`; no charge is ever created.
-- **Streaming audio to the client.** TTS audio is delivered as one complete MP3 per turn. This is
-  the main contributor to perceived response latency and is the next planned change.
+
+## Voice latency
+
+- Open a call link with `?debug=latency` to see server time to first audio, total LLM generation
+  time, first Google audio, elapsed synthesis time, and estimated browser playback delay.
+  Server turn timing begins when the final transcript is handled. Browser delay starts
+  when the first binary packet arrives.
+- In Analytics Engine, `mizan_voice_latency` rows with `blob3 = 'turn_to_audio'` store milliseconds
+  in `double1` through `double5` in this order: server time to first audio, LLM generation, synthesis
+  including failover, first Google audio, and failed Google stream attempt. A value of `-1`
+  means the stage was absent. New rows include the successful provider in `blob4` and the
+  synthesis mode in `blob5` (`streaming`, `buffered`, or `library`).
+- The first Google audio deadline is 4 seconds. If streaming fails before any sound is sent,
+  a matching recording or a buffered provider can take over. Buffered providers share a
+  5.5-second budget. The text response remains visible if the audio is incomplete.
+- The production model default is `gemini-2.5-flash-preview-tts`. Set `GOOGLE_TTS_STREAM_MODEL`
+  in an isolated environment to compare `gemini-3.8-flash-lite-tts` or `gemini-3.8-flash-tts`
+  with the configured `GOOGLE_TTS_VOICE`. These two models use the stateless
+  [Google Interactions streaming API](https://aistudio.google.com/docs/speech-generation).
+  Check API access, first-audio timing, and Egyptian pronunciation before promoting an override.
 
 ---
 

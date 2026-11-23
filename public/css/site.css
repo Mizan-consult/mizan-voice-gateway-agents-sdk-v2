@@ -13,3 +13,8 @@ body {background:#f7f9fc;color:#001d33;}
 .card {background:#fff;border-color:#d1dfee;box-shadow:0 2px 6px rgba(11,45,75,.03),0 8px 24px rgba(11,45,75,.04);}
 a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible {outline:3px solid #087e8b;outline-offset:3px;}
 @media(prefers-reduced-motion:reduce) {*,*::before,*::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}}
+
+.hero .voice-call-button { flex: 0 0 auto; }
+@media (max-width: 580px) {
+  .hero .actions > a { flex: 1 1 100%; }
+}

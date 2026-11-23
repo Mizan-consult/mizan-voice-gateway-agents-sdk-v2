@@ -85,8 +85,7 @@ export class VoiceTrace {
 
   async finish(): Promise<void> {
     this.root?.end();
-    // Await from the DO event handler: no process-global timers or exporters,
-    // no cross-request I/O, and no dependency on a later WebSocket event.
+    // The caller awaits this export or attaches it to the Durable Object's lifetime.
     try { await this.provider?.shutdown(); }
     catch { console.warn("Langfuse trace export failed"); }
   }

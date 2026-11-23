@@ -224,34 +224,8 @@ body {
   50% { transform: scaleY(0.26); }
 }
 
-.mic {
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  background: linear-gradient(135deg, var(--mz-accent) 0%, var(--mz-accent-2) 100%);
-  color: #FFFFFF;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  box-shadow:
-    0 0 0 12px rgba(27, 166, 184, 0.16),
-    0 14px 32px rgba(27, 166, 184, 0.45);
-  margin: 22px 0 14px;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s, box-shadow 0.2s;
-  z-index: 2;
-}
 
-.mic:hover {
-  transform: scale(1.05);
-}
 
-.mic.active {
-  background: linear-gradient(135deg, var(--mz-danger) 0%, #C83E3E 100%);
-  box-shadow:
-    0 0 0 12px rgba(226, 85, 85, 0.2),
-    0 14px 32px rgba(226, 85, 85, 0.45);
-}
 
 .call-controls {
   display: none;
@@ -385,7 +359,6 @@ body {
   --acoustic-focus: rgba(27,166,184,.22);
 }
 .vp { box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 20px 48px -12px rgba(7,31,53,.5); }
-.mic { width: 88px; height: 88px; box-shadow: 0 0 0 8px rgba(27,166,184,.16), 0 0 0 16px rgba(43,184,199,.08); }
 .wave { height: 48px; gap: 4px; }
 .wave i { width: 4px; }
 .wave.idle i { transform: scaleY(.3); opacity: .4; }
@@ -399,7 +372,7 @@ body {
 .vp button:focus-visible,.vp a:focus-visible {outline: 3px solid var(--acoustic-focus);outline-offset: 3px;}
 @media (max-width:900px) { .vp {width:100%;} }
 @media (max-width:520px) { .vp {box-shadow:none;} }
-@media (prefers-reduced-motion:reduce) { .wave i {animation:none;} .mic {transition:none;} }
+@media (prefers-reduced-motion:reduce) { .wave i {animation:none;} }
 
 
 /* Acoustic Intelligence v2 — polished, high-contrast night-stage palette.
@@ -461,21 +434,6 @@ body {
 }
 .wave i:nth-child(2n) { background: #61d6e9; }
 .wave i:nth-child(3n) { background: #2bb8c7; }
-.mic {
-  color: #00182e;
-  background: linear-gradient(150deg, #9af0ff 0%, #61d6e9 52%, #2bb8c7 100%);
-  border: 2px solid rgba(255,255,255,.53);
-  box-shadow: 0 0 0 8px rgba(124,232,243,.11),
-              0 0 0 16px rgba(124,232,243,.045),
-              0 14px 32px rgba(0,162,176,.28);
-}
-.mic:hover { filter: brightness(1.065); }
-.mic.active {
-  color: #ffffff;
-  border-color: rgba(255,255,255,.42);
-  background: linear-gradient(145deg, #e25555, #ba1a1a);
-  box-shadow: 0 0 0 8px rgba(226,85,85,.16), 0 0 0 16px rgba(226,85,85,.06);
-}
 .call-timer,.runtime-telemetry {
   color: #d1e4ff;
   background: rgba(0,24,46,.53);
@@ -528,5 +486,48 @@ body {
 }
 @media(prefers-reduced-motion:reduce) {
   .wave i { animation:none; }
-  .mic { transition:none; }
+}
+
+.st.idle {
+  color: #d1e4ff;
+  background: rgba(172, 201, 238, .07);
+  border-color: rgba(172, 201, 238, .28);
+}
+.st.idle::before { background: #acc9ee; box-shadow: none; }
+
+.vp .call-action {
+  position: relative;
+  inline-size: min(100%, 220px);
+  min-block-size: 52px;
+  flex-shrink: 0;
+  margin: 8px 0 16px;
+  border-color: rgba(255, 255, 255, .3);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--mz-accent) 28%, transparent);
+}
+.vp .call-action.connecting { background: #483316; color: #ffda98; }
+.vp .call-action.active { background: #ad292e; box-shadow: none; }
+.vp .call-action.active:hover { background: #861d21; }
+.call-action svg:nth-child(2), .call-action.active svg:first-child, .call-action.connecting svg:first-child { display: none; }
+.call-action.active svg:nth-child(2), .call-action.connecting svg:nth-child(2) { display: block; }
+.call-controls { flex-wrap: wrap; gap: 8px; }
+.call-controls .mute-button, #open-contact { min-block-size: 44px; }
+#open-contact { margin-block-end: 12px; }
+.runtime-telemetry {
+  direction: rtl;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.7;
+  margin-block-end: 12px;
+}
+.privacy-disclosure label { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; }
+.privacy-disclosure input { flex: 0 0 18px; accent-color: #006875; }
+.privacy-disclosure :focus-visible { outline-color: #006875; }
+.top-row { gap: 12px; }
+.vp h1, .turn { overflow-wrap: anywhere; }
+
+@media (max-width: 520px) {
+  .vp { min-height: 100svh; padding: 16px 16px 20px; }
+  .av { margin-top: 14px; }
+  .st { margin: 8px 0 4px; }
+  .wave { height: 30px; }
 }

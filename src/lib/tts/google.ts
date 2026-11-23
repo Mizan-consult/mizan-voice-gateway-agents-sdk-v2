@@ -15,12 +15,15 @@ import { pcm16ToWav, parsePcmSampleRate } from "./wav";
 export const DEFAULT_GOOGLE_TTS_MODEL = "gemini-2.5-flash-preview-tts";
 export const DEFAULT_GOOGLE_TTS_VOICE = "Kore";
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+const INTERACTIONS_TTS_MODELS = new Set(["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]);
+const EGYPTIAN_STYLE = "Use a natural conversational Cairo Egyptian accent and short natural pauses.";
 
 export interface GoogleTtsOptions {
   language: "ar" | "en";
   voiceName?: string;
   model?: string;
   timeoutMs?: number;
+  firstAudioTimeoutMs?: number;
 }
 
 export interface GoogleTtsResult {
@@ -30,6 +33,13 @@ export interface GoogleTtsResult {
 
 interface InlineAudioPart {
   inlineData?: { data?: unknown; mimeType?: unknown };
+}
+
+interface GoogleSpeechEvent {
+  candidates?: Array<{ content?: { parts?: InlineAudioPart[] }; finishReason?: string }>;
+  event_type?: string;
+  delta?: { type?: string; data?: unknown; mime_type?: string };
+  interaction?: { status?: string };
 }
 
 /**
@@ -120,7 +130,7 @@ export async function synthesizeGoogleSpeech(
     if (pcm.byteLength > MAX_AUDIO_BYTES) throw new Error("Google TTS audio limit exceeded");
 
     // Raw PCM (or an unlabelled payload) gets a WAV header so decodeAudioData works.
-    if (!mimeType || /pcm|l16|wave|x-wav/i.test(mimeType)) {
+    if (!mimeType || /pcm|l16/i.test(mimeType)) {
       const sampleRate = parsePcmSampleRate(mimeType);
       return { audio: pcm16ToWav(pcm, sampleRate), mimeType: "audio/wav" };
     }
@@ -140,7 +150,8 @@ export async function synthesizeGoogleSpeech(
  * Deliver Gemini SSE audio chunks as independent, browser-decodable WAV packets.
  * No response.json()/arrayBuffer() on the full upstream response.
  * Each callback must finish sending before reading more data (backpressure).
- * The current Gemini TTS streaming endpoint is preview/subject to model support.
+ * Gemini 3.8 models use the stateless Interactions API. Earlier models keep
+ * their GenerateContent transport.
  */
 export async function streamGoogleSpeech(
   text: string,
@@ -151,14 +162,44 @@ export async function streamGoogleSpeech(
 ): Promise<{ bytes: number; chunks: number }> {
   const key = apiKey.trim();
   if (!key) throw new Error("GOOGLE_TTS_API_KEY is not configured");
-  if (!text.trim()) throw new Error("Google TTS received empty text");
-  const prompt = options.language === "ar"
-    ? "Read only the following transcript in a natural conversational Cairo Egyptian accent, without adding words.\\nTranscript:\\n".replace(/\\n/g, "\n") + text.trim()
-    : text.trim();
-  const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
-    encodeURIComponent(options.model || DEFAULT_GOOGLE_TTS_MODEL) + ":streamGenerateContent?alt=sse";
+  const transcript = text.trim();
+  if (!transcript) throw new Error("Google TTS received empty text");
+  const model = options.model?.trim() || DEFAULT_GOOGLE_TTS_MODEL;
+  const voice = options.voiceName || DEFAULT_GOOGLE_TTS_VOICE;
+  const style = options.language === "ar" ? EGYPTIAN_STYLE : "";
+  const usesInteractions = INTERACTIONS_TTS_MODELS.has(model);
+  const apiBase = "https://generativelanguage.googleapis.com/v1beta";
+  const url = usesInteractions
+    ? apiBase + "/interactions"
+    : apiBase + "/models/" + encodeURIComponent(model) + ":streamGenerateContent?alt=sse";
+  const request = usesInteractions
+    ? {
+        model,
+        input: [{ type: "user_input", content: [{
+          type: "text", text: transcript,
+          ...(style ? { annotations: [{ type: "speech_metadata", style }] } : {}),
+        }] }],
+        response_format: { type: "audio", mime_type: "audio/l16", sample_rate: 24000 },
+        generation_config: { speech_config: [{ voice }] },
+        stream: true,
+        store: false,
+      }
+    : {
+        contents: [{ role: "user", parts: [{
+          text: style ? "Read only the following transcript verbatim. " + style + "\nTranscript:\n" + transcript : transcript,
+        }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+        },
+      };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 30000);
+  let firstAudioTimedOut = false;
+  const firstAudioTimeout = options.firstAudioTimeoutMs === undefined ? undefined : setTimeout(() => {
+    firstAudioTimedOut = true;
+    controller.abort();
+  }, options.firstAudioTimeoutMs);
   let bytes = 0;
   let chunks = 0;
   let carried: number | null = null;
@@ -186,6 +227,7 @@ export async function streamGoogleSpeech(
       decoded = decoded.subarray(0, decoded.byteLength - 1);
     }
     if (decoded.byteLength === 0) return;
+    if (chunks === 0) clearTimeout(firstAudioTimeout);
     // Avoid allocating a single large response: dispatch no more than 200ms per packet.
     const packetBytes = Math.max(2, Math.floor(sampleRate / 5) * 2);
     for (let offset = 0; offset < decoded.byteLength; offset += packetBytes) {
@@ -199,15 +241,7 @@ export async function streamGoogleSpeech(
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       signal: controller.signal,
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: {
-            voiceName: options.voiceName || DEFAULT_GOOGLE_TTS_VOICE
-          } } }
-        }
-      })
+      body: JSON.stringify(request),
     });
     if (!response.ok || !response.body) {
       await response.body?.cancel();
@@ -217,15 +251,28 @@ export async function streamGoogleSpeech(
     const decoder = new TextDecoder();
     let buffer = "";
     let eventLines: string[] = [];
+    let eventLength = 0;
     const processEvent = async () => {
       const data = eventLines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
       eventLines = [];
+      eventLength = 0;
       if (!data || data === "[DONE]") return;
-      let payload: { candidates?: Array<{ content?: { parts?: InlineAudioPart[] } }> };
+      let payload: GoogleSpeechEvent;
       try { payload = JSON.parse(data); } catch { throw new Error("Google streaming TTS invalid SSE JSON"); }
-      for (const part of payload.candidates?.[0]?.content?.parts ?? []) {
+      if (payload.event_type === "error" || payload.interaction?.status === "failed") {
+        throw new Error("Google streaming TTS interaction failed");
+      }
+      const delta = payload.delta;
+      if (payload.event_type === "step.delta" && delta?.type === "audio" && typeof delta.data === "string") {
+        await emit(delta.data, delta.mime_type ?? "audio/l16");
+      }
+      const candidate = payload.candidates?.[0];
+      for (const part of candidate?.content?.parts ?? []) {
         const audio = part.inlineData;
         if (typeof audio?.data === "string") await emit(audio.data, String(audio.mimeType ?? ""));
+      }
+      if (candidate?.finishReason && candidate.finishReason !== "STOP") {
+        throw new Error("Google streaming TTS ended early");
       }
     };
     try {
@@ -237,10 +284,14 @@ export async function streamGoogleSpeech(
           const line = buffer.slice(0, end).replace(/\r$/, "");
           buffer = buffer.slice(end + 1);
           if (!line) await processEvent();
-          else if (!line.startsWith(":")) eventLines.push(line);
+          else if (line.startsWith("data:")) {
+            eventLength += line.length;
+            if (eventLength > 12 * 1024 * 1024) throw new Error("Google streaming TTS SSE event exceeded");
+            eventLines.push(line);
+          }
         }
         if (done) break;
-        if (buffer.length > 24 * 1024 * 1024) throw new Error("Google streaming TTS SSE buffer exceeded");
+        if (buffer.length > 12 * 1024 * 1024) throw new Error("Google streaming TTS SSE buffer exceeded");
       }
       if (buffer.trim()) eventLines.push(buffer.trim());
       await processEvent();
@@ -250,7 +301,16 @@ export async function streamGoogleSpeech(
     if (!chunks) throw new Error("Google streaming TTS returned no audio");
     if (carried !== null) throw new Error("Google streaming TTS incomplete PCM sample");
     return { bytes, chunks };
+  } catch (error) {
+    if (firstAudioTimedOut) throw new Error("Google streaming TTS timed out before first audio");
+    if (controller.signal.aborted) throw new Error("Google streaming TTS timed out");
+    if (!(error instanceof Error) || !error.message.startsWith("Google ")) {
+      throw new Error("Google streaming TTS interrupted");
+    }
+    throw error;
   } finally {
+    clearTimeout(firstAudioTimeout);
     clearTimeout(timeout);
+    controller.abort();
   }
 }

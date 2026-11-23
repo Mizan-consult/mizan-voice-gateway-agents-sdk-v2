@@ -12,6 +12,7 @@ const auth=await importTs('src/lib/auth.ts');
 for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql'])db.apply(file);
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,max_concurrent_sessions) VALUES ('hq','mizan-hq','Mizan Consult','general',3)`).run();
 await db.prepare(`INSERT INTO tenant_voice_config(tenant_slug,system_prompt) VALUES ('mizan-hq','legacy')`).run();
+await db.prepare(`INSERT INTO tenants(id,slug,name,industry,theme_color) VALUES ('tenant-b','tenant-b','المنشأة التجريبية','general','#cc9000')`).run();
 const env={DB:db,SESSION_SECRET:'browser-test-session-secret-with-more-than-32-characters',CONTACT_ENC_KEY:Buffer.alloc(32,23).toString('base64'),TENANT_CONFIG:{get:async()=>null,put:async()=>{},delete:async()=>{}},VOICE_WS_BASE:''};
 const adminCookie=await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'mizan-hq'},env);
 const server=http.createServer(async(req,res)=>{
@@ -34,6 +35,9 @@ try {
   const page=await context.newPage(),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);await expect(page.getByRole('heading',{name:/يتحوّل إلى عمل/})).toBeVisible();
+  const callLink=page.getByRole('link',{name:'جرّب مكالمة صوتية'});
+  await expect(callLink).toHaveAttribute('href','/c/mizan-hq');
+  assert.ok((await callLink.boundingBox()).height>=48);
   for(const label of ['Mizan Voice بداية','Mizan Voice نمو','Mizan Voice Private','Mizan Coding & AI Engineering'])await expect(page.getByRole('heading',{name:label,exact:true})).toBeVisible();
   const publicText=await page.locator('main').innerText();assert.ok(!/4,500|4500|12,500|12500|امتثال كامل/.test(publicText));
   await expect(page.getByRole('heading',{name:'خلّينا نفهم احتياجاتك'})).toBeVisible();
@@ -69,7 +73,11 @@ try {
   await context.addInitScript(()=>{
     window.__voiceSockets=[];window.__micCalls=0;
     const getMedia=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia=options=>{window.__micCalls++;return getMedia(options)};
+    navigator.mediaDevices.getUserMedia=options=>{
+      window.__micCalls++;
+      if(window.__holdMicrophone)return new Promise(resolve=>{window.__releaseMicrophone=()=>getMedia(options).then(resolve)});
+      return getMedia(options);
+    };
     class FakeSocket {
       static CONNECTING=0;static OPEN=1;static CLOSED=3;
       readyState=0;sent=[];frames=0;requestId='browser-contact-request';
@@ -84,12 +92,37 @@ try {
     }
     window.WebSocket=FakeSocket;
   });
-  await page.goto(base+'/c/mizan-hq');
+  await page.goto(base+'/c/tenant-b');
+  await expect(page.getByRole('heading',{name:'المنشأة التجريبية'})).toBeVisible();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await expect(page.getByRole('button',{name:'ابدأ المكالمة'})).toBeInViewport();
+  await page.screenshot({path:'artifacts/mizan-tenant-mobile.png',fullPage:true});
+  await page.setViewportSize({width:320,height:568});
+  await expect(page.getByRole('button',{name:'ابدأ المكالمة'})).toBeInViewport({ratio:1});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  const missingTenant=await page.goto(base+'/c/missing-fixture');
+  assert.equal(missingTenant.status(),404);
+  await expect(page.getByRole('heading',{name:'رابط المكالمة غير متاح'})).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base+'/c/mizan-hq?debug=latency');
   await page.getByRole('button',{name:'ابدأ المكالمة',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.__micCalls),0);
   await expect(page.locator('#status')).toContainText('اقرأ تنبيه الخصوصية');
-  await page.locator('#voice-privacy-ack').check();await page.locator('#callBtn').click();
+  await page.locator('#voice-privacy-ack').check();
+  await page.evaluate(()=>{window.__holdMicrophone=true});
+  const idleCallBounds=await page.locator('#callBtn').boundingBox();
+  await page.locator('#callBtn').click();
+  await expect(page.getByRole('button',{name:'إلغاء الاتصال'})).toBeVisible();
+  assert.equal(await page.evaluate(()=>window.__micCalls),1);
+  await page.getByRole('button',{name:'إلغاء الاتصال'}).click();
+  await page.evaluate(()=>{window.__holdMicrophone=false;window.__releaseMicrophone()});
+  await expect(page.getByRole('button',{name:'ابدأ المكالمة'})).toBeVisible();
+  assert.equal(await page.evaluate(()=>window.__voiceSockets.length),0);
+  await page.locator('#callBtn').click();
   await expect(page.locator('#callBtn')).toHaveClass(/active/);
+  await expect(page.getByRole('button',{name:'إنهاء المكالمة'})).toBeVisible();
+  assert.equal((await page.locator('#callBtn').boundingBox()).width,idleCallBounds.width);
+  assert.equal((await page.locator('#callBtn').boundingBox()).height,idleCallBounds.height);
   await page.waitForTimeout(500);
   const initialFrames=await page.evaluate(()=>window.__voiceSockets[0].frames);
   assert.ok(initialFrames>0,'real AudioWorklet must be producing PCM frames before the form');
@@ -101,7 +134,12 @@ try {
     for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.sin(i*2*Math.PI*440/16000)*2000,true);
     window.__voiceSockets[0].onmessage({data:buffer});
   });}
+  await page.evaluate(()=>window.__voiceSockets[0].emit({type:'status',status:'audio_first_chunk',
+    ttsProvider:'google', turnToFirstAudioMs:1400,llmMs:600,googleFirstAudioMs:650,ttsToFirstAudioMs:650}));
   await emitAudio();await expect.poll(()=>page.evaluate(()=>playbackSources.size)).toBe(1);
+  await expect(page.locator('#latencyMetric')).toContainText('توليد النص 600');
+  await expect(page.locator('#latencyMetric')).toContainText('أول صوت من Google 650');
+  await expect(page.locator('#latencyMetric')).toContainText('تشغيل المتصفح');
   const duringPlayback=await page.evaluate(()=>window.__voiceSockets[0].frames);
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'control',command:'barge_in'}));
   await page.waitForTimeout(350);
@@ -111,6 +149,8 @@ try {
   await expect.poll(()=>page.evaluate(count=>window.__voiceSockets[0].frames>count,duringPlayback)).toBe(true);
   await emitAudio();await expect.poll(()=>page.evaluate(()=>playbackSources.size)).toBe(1);
   await page.locator('#interruptBtn').click();assert.equal(await page.evaluate(()=>playbackSources.size),0);
+  await emitAudio();
+  assert.equal(await page.evaluate(()=>playbackPending),0,'late packets from an interrupted reply must be discarded');
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'handoff',status:'human_required'}));
   assert.equal(await page.evaluate(()=>stream.getAudioTracks()[0].enabled),false);
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'handoff',status:'resumed'}));

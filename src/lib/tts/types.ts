@@ -43,4 +43,5 @@ export interface TtsResult {
   mimeType: string;
   provider: TtsProviderId;
   attempts: TtsAttempt[];
+  providerMs?: number;
 }
