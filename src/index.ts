@@ -1013,7 +1013,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     <p class="tag" id="visualizer">دوس عشان تتكلم مع المساعد</p>
     <div class="call-controls" id="callControls">
       <button type="button" id="interruptBtn" onclick="interruptAssistant()" hidden>مقاطعة المساعد</button>
-      <div class="call-timer" id="timer">00:00</div>
+      <div class="call-timer" id="timer">00:00</div><output class="runtime-telemetry" id="latencyMetric" aria-label="زمن أول صوت" hidden></output>
       <button class="mute-button" id="muteBtn" onclick="toggleMute()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
         <span id="muteLabel">كتم</span>
@@ -1126,8 +1126,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               s.textContent='متصل — تحدث الآن';
               s.className='st';
             }
+            if(m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.timeToAudioMs)){const metric=document.getElementById('latencyMetric');metric.textContent='TTFA '+Math.round(m.timeToAudioMs)+' ms';metric.hidden=false;}
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_sent'){
-              console.info('Agent audio received:',m.bytes,'bytes');
+              console.info('Agent audio received:',m.bytes,'bytes');if(Number.isFinite(m.timeToAudioMs)){const metric=document.getElementById('latencyMetric');metric.textContent='TTFA '+Math.round(m.timeToAudioMs)+' ms';metric.hidden=false;}
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_unavailable'){
               s.textContent='رد ميزان مكتوب في المحادثة. مفيش تسجيل مناسب للرد ده.';s.className='st';
@@ -1142,7 +1143,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       }
     }
     function endCall(errorText){notifyCallEnd();humanPaused=false;stopPlayback();callAttempt++;calling=false;privateContact.end();document.getElementById('open-contact').hidden=true;const b=document.getElementById('callBtn'),ow=document.getElementById('orbWrapper'),s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
-      b.classList.remove('active','connecting');ow.classList.remove('active','connecting');s.textContent=errorText||'انتهت المكالمة — جاهز لاتصال جديد';s.className=errorText?'st error':'st';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteLabel').textContent='كتم';
+      b.classList.remove('active','connecting');ow.classList.remove('active','connecting');s.textContent=errorText||'انتهت المكالمة — جاهز لاتصال جديد';s.className=errorText?'st error':'st';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('latencyMetric').hidden=true;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});const b=document.getElementById('muteBtn'),l=document.getElementById('muteLabel');muted?(b.classList.add('muted'),l.textContent='مكتوم'):(b.classList.remove('muted'),l.textContent='كتم')}
     function addTurn(sp,txt){const t=document.getElementById('transcript'),d=document.createElement('div');d.className='turn '+sp;
