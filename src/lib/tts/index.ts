@@ -17,6 +17,7 @@
 
 import { synthesizeElevenLabsSpeech } from "./elevenlabs";
 import { synthesizeGoogleSpeech } from "./google";
+export { streamGoogleSpeech } from "./google";
 import type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult } from "./types";
 
 export type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult, TtsVoiceConfig } from "./types";
@@ -48,7 +49,7 @@ export function isLibraryOnly(env: TtsEnv): boolean {
  */
 export function resolveProviderOrder(env: TtsEnv): TtsProviderId[] {
   const forced = asProvider(env.TTS_PROVIDER);
-  const primary = forced ?? (hasCredentials("elevenlabs", env) ? "elevenlabs" : "google");
+  const primary = forced ?? (hasCredentials("google", env) ? "google" : "elevenlabs");
   const forcedFallback = asProvider(env.TTS_FALLBACK_PROVIDER);
   const secondary =
     forcedFallback ?? (primary === "elevenlabs" ? "google" : "elevenlabs");
