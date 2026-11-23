@@ -5,7 +5,10 @@ for(const field of ['canonical','og:title','og:url','name="description"']) asser
 const robots=readFileSync('public/robots.txt','utf8');
 assert.match(robots,/Disallow: \/api\//);
 assert.match(robots,/Disallow: \/c\//);
+assert.match(robots,/Sitemap: https:\/\/www\.mizanconsult\.com\/sitemap\.xml/);
 const sitemap=readFileSync('public/sitemap.xml','utf8');
 assert.ok(!sitemap.includes('/client')&&!sitemap.includes('/dashboard'));
-assert.match(sitemap,/https:\/\/mizanconsult\.com\//);
+const sitemapUrls=[...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([,url])=>new URL(url));
+assert.ok(sitemapUrls.length>0);
+assert.ok(sitemapUrls.every(url=>url.origin==='https://www.mizanconsult.com'));
 console.log('PASS public-only marketing sitemap, robots rules and homepage metadata');
