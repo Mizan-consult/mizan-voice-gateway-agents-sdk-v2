@@ -14,9 +14,9 @@
 
 :root {
   --primary: #0B2D4B;
-  --primary-hover: #0C355A;
+  --primary-hover: #071F35;
   --primary-deep: #071F35;
-  --secondary: #1BA6B8;
+  --secondary: #087E8B;
   --secondary-light: #2BB8C7;
   --secondary-tint: #E8F7F9;
   --secondary-border: #BCE7EE;
@@ -26,11 +26,11 @@
   --navy: #0B2D4B;
   --text: #0B2D4B;
   --text-sec: #334E68;
-  --text-muted: #627D98;
-  --accent: #1BA6B8;
+  --text-muted: #536B7C;
+  --accent: #087E8B;
   --accent-hover: #0C355A;
   --accent-tint: #E8F7F9;
-  --border: #E6EDF5;
+  --border: #DCE7F2;
   --border-strong: #D1DFEE;
   --green: #24B26B;
   --green-bg: #E9F9F1;
@@ -1229,3 +1229,28 @@ label.l {
   table { display: block; overflow-x: auto; width: 100%; -webkit-overflow-scrolling: touch; }
   input, textarea, select { max-width: 100%; }
 }
+
+/* Platform-wide Acoustic Intelligence theme: AA contrast-first semantics. */
+:root {
+  --ai-abyss:#071f35; --ai-navy:#0b2d4b; --ai-slate:#0c355a;
+  --ai-canvas:#f7f9fc; --ai-ice:#e8f7f9; --ai-aqua:#7ce8f3;
+  --ai-teal:#006875; --ai-border:#d1dfee; --ai-ink:#001d33;
+  --ai-success-text:#167447; --ai-alert-text:#a91c27;
+}
+body { background:var(--ai-canvas); color:var(--ai-ink); }
+.sb { background:linear-gradient(168deg,#0c355a 0%,#0b2d4b 48%,#071f35 100%); }
+.card { background:#fff; border-color:var(--ai-border); box-shadow:0 2px 6px rgba(11,45,75,.03),0 8px 24px rgba(11,45,75,.04); }
+.card:hover { border-color:#bce7ee; }
+.nv.on { border-color:rgba(124,232,243,.4); }
+.nv.on::before { background:var(--ai-aqua); }
+.btn.teal,.cta.teal { background:#006875; color:#fff; border-color:#006875; }
+.btn.teal:hover,.cta.teal:hover { background:#004f58; border-color:#004f58; }
+input:focus-visible,textarea:focus-visible,select:focus-visible,
+button:focus-visible,a:focus-visible,[role=button]:focus-visible {
+  outline:3px solid #087e8b; outline-offset:3px;
+}
+.tb { background:rgba(255,255,255,.91); border-color:var(--ai-border); }
+.chip.on { background:var(--ai-navy); color:#fff; }
+table { font-variant-numeric:tabular-nums; }
+th { color:#334e68; }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after {scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;} }
