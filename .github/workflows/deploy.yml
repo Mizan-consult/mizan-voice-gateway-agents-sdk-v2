@@ -36,6 +36,8 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Verify Wrangler build without staging credentials
+        run: npm run build
       - name: Run automated release gate
         run: npm run release:gate
       - name: Install Chromium for browser acceptance tests
