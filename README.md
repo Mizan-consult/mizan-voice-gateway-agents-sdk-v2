@@ -171,9 +171,10 @@ test, and no per-tenant rate limit on the LLM path.
   including failover, first Google audio, and failed Google stream attempt. A value of `-1`
   means the stage was absent. New rows include the successful provider in `blob4` and the
   synthesis mode in `blob5` (`streaming`, `buffered`, or `library`).
-- The first Google audio deadline is 4 seconds. If streaming fails before any sound is sent,
-  a matching recording or a buffered provider can take over. Buffered providers share a
-  5.5-second budget. The text response remains visible if the audio is incomplete.
+- Production sets `TTS_STREAM_ONLY = "true"`. Google audio starts playing from the first
+  WAV packet and the call page keeps routine activity in its microphone visualizer. If the
+  stream is unavailable or incomplete, the caller sees a retry message. Diagnostic deployments
+  may omit this flag to use the clip and buffered-provider fallbacks.
 - The production model default is `gemini-2.5-flash-preview-tts`. Set `GOOGLE_TTS_STREAM_MODEL`
   in an isolated environment to compare `gemini-3.8-flash-lite-tts` or `gemini-3.8-flash-tts`
   with the configured `GOOGLE_TTS_VOICE`. These two models use the stateless

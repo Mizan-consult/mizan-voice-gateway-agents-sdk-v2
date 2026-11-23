@@ -121,6 +121,15 @@ try {
   await page.locator('#callBtn').click();
   await expect(page.locator('#callBtn')).toHaveClass(/active/);
   await expect(page.getByRole('button',{name:'إنهاء المكالمة'})).toBeVisible();
+  await expect(page.getByRole('log')).toHaveCount(0);
+  const normalStatus=await page.locator('#status').evaluate(node=>getComputedStyle(node).clipPath);
+  assert.notEqual(normalStatus,'none','routine call status is available to assistive technology only');
+  await page.evaluate(()=>{
+    window.__voiceSockets[0].emit({type:'transcript',speaker:'agent',text:'private-voice-fixture'});
+    audioNode.port.onmessage({data:new Int16Array(1024).fill(2000).buffer});
+  });
+  await expect(page.locator('body')).not.toContainText('private-voice-fixture');
+  await expect(page.locator('#wave')).not.toHaveClass(/idle/);
   assert.equal((await page.locator('#callBtn').boundingBox()).width,idleCallBounds.width);
   assert.equal((await page.locator('#callBtn').boundingBox()).height,idleCallBounds.height);
   await page.waitForTimeout(500);
@@ -158,6 +167,7 @@ try {
   console.log('PASS real WAV full playback despite echo VAD, microphone echo gating, natural completion and explicit interruption');
   await page.locator('#open-contact').click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.locator('#wave')).toHaveClass(/idle/);
   assert.equal(await page.evaluate(()=>stream.getAudioTracks()[0].enabled),false);
   assert.equal(await page.evaluate(()=>audioNode),null);
   await expect(page.getByRole('dialog')).toContainText('ميزان مش هيسمعك');

@@ -93,6 +93,7 @@ export interface Env extends TracingEnv {
   GOOGLE_TTS_STREAM_MODEL?: string;
   TTS_PROVIDER?: string;
   TTS_FALLBACK_PROVIDER?: string;
+  TTS_STREAM_ONLY?: string;
   MIZAN_VOICE_ID?: string;
   ENVIRONMENT: string;
 }
@@ -527,7 +528,10 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     const voiceTrace = VoiceTrace.start(this.env, this.sessionId || "unknown", this.tenantSlug || "unknown");
     try {
-      connection.send(JSON.stringify({ type: "transcript", speaker: "caller", text: cleaned }));
+      connection.send(JSON.stringify({ type: "status", status: "processing" }));
+      if (this.env.TTS_STREAM_ONLY !== "true") {
+        connection.send(JSON.stringify({ type: "transcript", speaker: "caller", text: cleaned }));
+      }
       await this.respondToTranscript(connection, cleaned, voiceTrace, turnStart);
     } catch (error) {
       voiceTrace.fail();
@@ -816,14 +820,17 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     if (this.sessionClosed) return;
 
-    connection.send(JSON.stringify({ type: "transcript", speaker: "agent", text: reply }));
-    connection.send(
-      this.protect(JSON.stringify({
-        type: "conversation_state",
-        ...snapshotSession(this.cmSession, this.intents),
-        actionResult: this.cmSession.actionResult
-      }))
-    );
+    const streamOnly = this.env.TTS_STREAM_ONLY === "true";
+    if (!streamOnly) {
+      connection.send(JSON.stringify({ type: "transcript", speaker: "agent", text: reply }));
+      connection.send(
+        this.protect(JSON.stringify({
+          type: "conversation_state",
+          ...snapshotSession(this.cmSession, this.intents),
+          actionResult: this.cmSession.actionResult
+        }))
+      );
+    }
     connection.send(JSON.stringify({ type: "status", status: "speaking" }));
 
     const ttsStart = Date.now();
@@ -848,8 +855,8 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     try {
       // Stream each playable Google PCM frame immediately; do not buffer a full reply.
-      const googleFirst = !isLibraryOnly(this.env) && Boolean(this.env.GOOGLE_TTS_API_KEY?.trim()) &&
-        resolveProviderOrder(this.env)[0] === "google";
+      const googleFirst = Boolean(this.env.GOOGLE_TTS_API_KEY?.trim()) &&
+        (streamOnly || (!isLibraryOnly(this.env) && resolveProviderOrder(this.env)[0] === "google"));
       let sentChunks = 0;
       let streamed = false;
       if (googleFirst) {
@@ -893,7 +900,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           }
         }
       }
-      if (!streamed) {
+      if (!streamed && streamOnly && canSendAudio()) {
+        connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
+      } else if (!streamed && !streamOnly) {
         const speech = await voiceTrace.step("synthesize-speech", "span",
           () => this.synthesizeAgentSpeech(reply, googleFirst), {},
           result => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0,

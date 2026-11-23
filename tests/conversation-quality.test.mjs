@@ -223,6 +223,25 @@ await test('actual agent retains early turns and identity without a response tok
     await agent.respondToTranscript(connection,'طب والتفاصيل؟');
     assert.equal(audioRequests.length,providerCalls,'library-only mode skips live TTS even with a configured key');
     assert.equal(JSON.parse(sends.at(-1)).status,'audio_unavailable');
+
+    // Production stream-only mode keeps the voice page free of transcripts
+    // and does not try buffered audio or recordings when the stream fails.
+    const streamOnlyStart=sends.length;
+    env.TTS_STREAM_ONLY='true';
+    env.GOOGLE_TTS_API_KEY='fixture-google-key';
+    const requests=[];
+    globalThis.fetch=async (url)=>{
+      requests.push(String(url));
+      return new Response(null,{status:503});
+    };
+    globalThis.__mizanTestGenerate=async()=>({text:focusedReply,finishReason:'stop'});
+    await agent.respondToTranscript(connection,'عايز أعرف عن باقة بداية');
+    assert.equal(requests.length,1);
+    assert.match(requests[0],/:streamGenerateContent/);
+    assert.equal(assetReads,1);
+    const trial=sends.slice(streamOnlyStart).map(message=>JSON.parse(message));
+    assert.ok(trial.some(message=>message.status==='audio_unavailable'));
+    assert.ok(trial.every(message=>message.type!=='transcript'&&message.type!=='conversation_state'));
     const visible=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
     assert.equal(visible.text,unrecorded);
     delete env.TTS_PROVIDER;
