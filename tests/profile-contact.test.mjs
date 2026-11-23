@@ -47,6 +47,11 @@ try {
   assert.ok(!JSON.stringify(await db.prepare(`SELECT * FROM quote_intake_limits`).all()).includes('192.0.2.100'));
   const adminCookie=(await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'tenant-a'},env)).split(';')[0];
   const clientCookie=(await auth.createSessionResponse({id:'client',email:'client@example.test',role:'clinic_admin',tenantSlug:'tenant-a'},env)).split(';')[0];
+  const share=await worker.fetch(request('/api/client/share-links','GET',undefined,{Cookie:clientCookie}),env,ctx);
+  assert.equal(share.status,200);
+  const shareLinks=await share.json();
+  assert.equal(shareLinks.call_url,'https://www.mizanconsult.com/c/tenant-a');
+  assert.equal(shareLinks.embed_url,'https://www.mizanconsult.com/embed/tenant-a.js');
   assert.equal((await worker.fetch(request('/api/admin/quote-requests'),env,ctx)).status,401);
   assert.equal((await worker.fetch(request('/api/admin/quote-requests','GET',undefined,{Cookie:clientCookie}),env,ctx)).status,403);
   const listed=await worker.fetch(request('/api/admin/quote-requests','GET',undefined,{Cookie:adminCookie}),env,ctx);

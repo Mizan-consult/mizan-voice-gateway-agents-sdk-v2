@@ -8,4 +8,4 @@ Disallow: /search
 Disallow: /c/
 Disallow: /agents/
 Disallow: /embed/
-Sitemap: https://mizanconsult.com/sitemap.xml
+Sitemap: https://www.mizanconsult.com/sitemap.xml

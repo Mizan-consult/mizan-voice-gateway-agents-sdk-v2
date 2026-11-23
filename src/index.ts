@@ -601,8 +601,8 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
     if (!tenant) return json({ error: "Tenant not found" }, 404);
 
-    const callUrl = `https://mizanconsult.com/c/${tenant.slug}`;
-    const embedUrl = `https://mizanconsult.com/embed/${tenant.slug}.js`;
+    const callUrl = `${MIZAN_PROFILE.website}/c/${tenant.slug}`;
+    const embedUrl = `${MIZAN_PROFILE.website}/embed/${tenant.slug}.js`;
     const encodedUrl = encodeURIComponent(callUrl);
     const encodedText = encodeURIComponent(`تحدث مع المساعد الصوتي لـ ${tenant.name}`);
 
@@ -893,7 +893,7 @@ async function handleEmbedWidget(request: Request, env: Env, slug: string): Prom
   }
 
   const accent = safeAccent(tenant.theme_color);
-  const callUrl = `https://mizanconsult.com/c/${slug}`;
+  const callUrl = `${MIZAN_PROFILE.website}/c/${slug}`;
 
   const allowedOrigins=[new URL(request.url).origin];
   if(tenant.domain){try{const origin=new URL("https://"+tenant.domain);if(origin.hostname===tenant.domain)allowedOrigins.push(origin.origin);}catch{}}
@@ -982,7 +982,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <meta property="og:title" content="${safeName} — مساعد صوتي">
   <meta property="og:description" content="تحدث الآن مع المساعد الصوتي لـ ${safeName}. احجز موعدك أو استفسر عن خدماتنا فوراً.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://mizanconsult.com/c/${tenant.slug}">
+  <meta property="og:url" content="${MIZAN_PROFILE.website}/c/${tenant.slug}">
   <meta property="og:locale" content="ar_EG">
   <meta property="og:site_name" content="Mizan HQ">
   ${logoUrl ? `<meta property="og:image" content="${safeLogo}">` : ''}
@@ -1032,7 +1032,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت" hidden></output>
     <button type="button" class="mute-button" id="open-contact" hidden onclick="requestPrivateContact()">إدخال بيانات الطلب كتابة</button>
     <dialog id="private-contact" aria-labelledby="private-contact-title"><h2 id="private-contact-title">بيانات التواصل الآمنة</h2><p class="privacy-notice">الميكروفون متوقف مؤقتًا. ميزان مش هيسمعك وإنت بتملا الاستمارة.</p><form id="private-contact-form"><label>الاسم<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label><label>رقم الموبايل المصري<input name="phone" type="tel" autocomplete="tel" dir="ltr" required maxlength="30"></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email" dir="ltr" maxlength="254"></label><label class="privacy-confirm"><input name="confirmed" type="checkbox" required> راجعت البيانات وأؤكد استخدامها لاستكمال طلبي.</label><p>تُحفظ الحقول مشفّرة ولا تُرسل كنص إلى نموذج المحادثة أو مولّد الصوت. <a href="/privacy" target="_blank" rel="noopener">التفاصيل</a></p><p id="contact-feedback" role="status" aria-live="polite"></p><div class="privacy-actions"><button type="submit" id="contact-submit">حفظ واستكمال المكالمة</button><button type="button" id="contact-cancel">إلغاء واستكمال الاستفسارات</button></div></form></dialog>
-    <div class="ft">بدعم من <a href="https://mizanconsult.com">ميزان هيد كوارتر</a></div>
+    <div class="ft">بدعم من <a href="${MIZAN_PROFILE.website}">ميزان هيد كوارتر</a></div>
   </div>
   <script src="/js/onboarding.js"></script>
   <script src="/js/private-contact-ui.js"></script>

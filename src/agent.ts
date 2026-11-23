@@ -7,7 +7,7 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { isLibraryOnly, resolveProviderOrder, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
+import { DEFAULT_GOOGLE_TTS_MODEL, isLibraryOnly, resolveProviderOrder, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import {
@@ -114,6 +114,8 @@ type ChatMessage = { role: "user" | "assistant"; content: string };
 
 const MAX_TOOL_ROUNDS = 3;
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
+const GOOGLE_PRIMARY_STREAM_TIMEOUT_MS = 5_000;
+const GOOGLE_STREAM_RECOVERY_BUDGET_MS = 12_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
 
 export class MizanVoiceAgent extends Agent<Env> {
@@ -838,16 +840,16 @@ export class MizanVoiceAgent extends Agent<Env> {
       operationsEpoch === this.operationsEpoch;
     let googleAttemptMs: number | null = null;
     const sendFirstAudio = (audio: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
-      audioReadyAt: number, googleFirstAudioMs: number | null) => {
+      audioReadyAt: number, googleFirstAudioMs: number | null, model?: string) => {
       const turnToFirstAudioMs = Date.now() - turnStart;
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
       connection.send(JSON.stringify({
-        type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode,
+        type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode, ttsModel: model,
         turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs
       }));
       connection.send(audio);
       this.env.VOICE_METRICS?.writeDataPoint({
-        blobs: [this.tenantSlug, this.sessionId, "turn_to_audio", provider, mode],
+        blobs: [this.tenantSlug, this.sessionId, "turn_to_audio", provider, mode, model ?? ""],
         doubles: [turnToFirstAudioMs, llmMs ?? -1, ttsToFirstAudioMs, googleFirstAudioMs ?? -1, googleAttemptMs ?? -1],
         indexes: [this.tenantSlug]
       });
@@ -860,49 +862,65 @@ export class MizanVoiceAgent extends Agent<Env> {
       let sentChunks = 0;
       let streamed = false;
       if (googleFirst) {
-        const googleStart = Date.now();
-        try {
-          const stats = await voiceTrace.step("stream-google-speech", "span", () =>
-            streamGoogleSpeech(reply, this.env.GOOGLE_TTS_API_KEY || "", {
-              language: this.responseLanguage,
-              voiceName: this.env.GOOGLE_TTS_VOICE,
-              model: this.env.GOOGLE_TTS_STREAM_MODEL,
-              firstAudioTimeoutMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS,
-            }, (audio) => {
-              if (!canSendAudio() || this.activeConnection !== connection) throw new Error("Voice session no longer active");
-              if (sentChunks++ === 0) {
-                const audioReadyAt = Date.now();
-                sendFirstAudio(audio, "google", "streaming", audioReadyAt, audioReadyAt - googleStart);
-              } else {
-                connection.send(audio);
-              }
-            }), {}, result => ({
-              "langfuse.observation.metadata.audio_bytes": result?.bytes ?? 0,
-              "langfuse.observation.metadata.tts_provider": "google"
-            }));
-          if (sentChunks && !this.sessionClosed && operationsEpoch === this.operationsEpoch) {
-            connection.send(JSON.stringify({type: "status", status: "audio_sent",
-              bytes: stats.bytes, chunks: stats.chunks, ttsProvider: "google"}));
+        const preferredModel = this.env.GOOGLE_TTS_STREAM_MODEL?.trim() || DEFAULT_GOOGLE_TTS_MODEL;
+        const models = streamOnly && preferredModel !== DEFAULT_GOOGLE_TTS_MODEL
+          ? [preferredModel, DEFAULT_GOOGLE_TTS_MODEL]
+          : [preferredModel];
+        const deadline = Date.now() + GOOGLE_STREAM_RECOVERY_BUDGET_MS;
+        for (const model of models) {
+          const googleStart = Date.now();
+          const remaining = deadline - googleStart;
+          if (remaining <= 0 || !canSendAudio()) break;
+          let firstAudioTimeoutMs = GOOGLE_FIRST_AUDIO_TIMEOUT_MS;
+          if (streamOnly) {
+            firstAudioTimeoutMs = models.length > 1 && model === preferredModel
+              ? Math.min(remaining, GOOGLE_PRIMARY_STREAM_TIMEOUT_MS)
+              : remaining;
           }
-          streamed = true;
-        } catch (error) {
-          googleAttemptMs = Date.now() - googleStart;
-          console.warn("Google streaming unavailable", {
-            partial: sentChunks > 0,
-            reason: error instanceof Error ? error.message.slice(0, 100) : "unknown"
-          });
-          // Never replay a full reply after the first streamed frame: that repeats words.
-          if (sentChunks > 0 && canSendAudio()) {
-            connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
-          }
-          if (sentChunks > 0 || !canSendAudio()) {
+          try {
+            const stats = await voiceTrace.step("stream-google-speech", "span", () =>
+              streamGoogleSpeech(reply, this.env.GOOGLE_TTS_API_KEY || "", {
+                language: this.responseLanguage,
+                voiceName: this.env.GOOGLE_TTS_VOICE,
+                model,
+                firstAudioTimeoutMs,
+              }, (audio) => {
+                if (!canSendAudio() || this.activeConnection !== connection) throw new Error("Voice session no longer active");
+                if (sentChunks++ === 0) {
+                  const audioReadyAt = Date.now();
+                  sendFirstAudio(audio, "google", "streaming", audioReadyAt, audioReadyAt - googleStart, model);
+                } else {
+                  connection.send(audio);
+                }
+              }), {"langfuse.observation.metadata.tts_model": model}, result => ({
+                "langfuse.observation.metadata.audio_bytes": result?.bytes ?? 0,
+                "langfuse.observation.metadata.tts_provider": "google"
+              }));
+            if (canSendAudio()) {
+              connection.send(JSON.stringify({type: "status", status: "audio_sent",
+                bytes: stats.bytes, chunks: stats.chunks, ttsProvider: "google"}));
+            }
             streamed = true;
+            break;
+          } catch (error) {
+            googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - googleStart;
+            console.warn("Google streaming unavailable", {
+              model,
+              partial: sentChunks > 0,
+              reason: error instanceof Error ? error.message.slice(0, 100) : "unknown"
+            });
+            // After the first frame, a second request would repeat part of the reply.
+            if (sentChunks > 0) {
+              if (canSendAudio()) connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
+              streamed = true;
+              break;
+            }
           }
         }
       }
       if (!streamed && streamOnly && canSendAudio()) {
         connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
-      } else if (!streamed && !streamOnly) {
+      } else if (!streamed && !streamOnly && canSendAudio()) {
         const speech = await voiceTrace.step("synthesize-speech", "span",
           () => this.synthesizeAgentSpeech(reply, googleFirst), {},
           result => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0,
