@@ -6,12 +6,49 @@
 // for everything else, three retries on retryable status codes, and a hard
 // twelve second ceiling per attempt.
 
-import { synthesizeDialogueAudio } from "../elevenlabs-tts";
+import { receiveDialogueAudio, synthesizeDialogueAudio } from "../elevenlabs-tts";
 import type { TtsVoiceConfig } from "./types";
+import { pcm16ToWav } from "./wav";
 
 export interface ElevenLabsResult {
   audio: ArrayBuffer;
   mimeType: string;
+}
+
+export async function streamElevenLabsSpeech(
+  text: string,
+  apiKey: string,
+  config: TtsVoiceConfig,
+  language: "ar" | "en",
+  firstAudioTimeoutMs: number,
+  onAudio: (audio: ArrayBuffer) => void,
+  fetcher: typeof fetch = fetch,
+): Promise<{ bytes: number; chunks: number }> {
+  const sampleRate = 24_000;
+  const packetBytes = sampleRate * 2 / 5;
+  let chunks = 0;
+  let carry: number | undefined;
+  const bytes = await receiveDialogueAudio(text, apiKey, config, language, {
+    outputFormat: "pcm_24000",
+    timeoutMs: 30_000,
+    firstAudioTimeoutMs,
+    onChunk(pcm) {
+      if (carry !== undefined) {
+        const aligned = new Uint8Array(pcm.length + 1);
+        aligned[0] = carry;
+        aligned.set(pcm, 1);
+        pcm = aligned;
+      }
+      const alignedLength = pcm.length - pcm.length % 2;
+      carry = alignedLength === pcm.length ? undefined : pcm[alignedLength];
+      for (let offset = 0; offset < alignedLength; offset += packetBytes) {
+        onAudio(pcm16ToWav(pcm.subarray(offset, Math.min(offset + packetBytes, alignedLength)), sampleRate));
+        chunks++;
+      }
+    },
+  }, fetcher);
+  if (carry !== undefined) throw new Error("ElevenLabs stream ended with an incomplete PCM sample");
+  return { bytes, chunks };
 }
 
 export async function synthesizeElevenLabsSpeech(

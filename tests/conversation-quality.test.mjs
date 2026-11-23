@@ -237,9 +237,10 @@ await test('actual agent retains early turns and identity without a response tok
     };
     globalThis.__mizanTestGenerate=async()=>({text:focusedReply,finishReason:'stop'});
     await agent.respondToTranscript(connection,'عايز أعرف عن باقة بداية');
-    assert.equal(requests.length,2);
+    assert.equal(requests.length,3);
     assert.match(requests[0],/\/interactions$/);
-    assert.match(requests[1],/gemini-2\.5-flash-preview-tts:streamGenerateContent/);
+    assert.match(requests[1],/elevenlabs\.io\/v1\/text-to-dialogue\/stream-input\?.*output_format=pcm_24000/);
+    assert.match(requests[2],/gemini-2\.5-flash-preview-tts:streamGenerateContent/);
     assert.equal(assetReads,1);
     const trial=sends.slice(streamOnlyStart).map(message=>JSON.parse(message));
     assert.ok(trial.some(message=>message.status==='audio_unavailable'));

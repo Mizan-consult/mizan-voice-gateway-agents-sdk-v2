@@ -16,6 +16,7 @@
 // of application code.
 
 import { synthesizeElevenLabsSpeech } from "./elevenlabs";
+export { streamElevenLabsSpeech } from "./elevenlabs";
 import { synthesizeGoogleSpeech } from "./google";
 export { DEFAULT_GOOGLE_TTS_MODEL, streamGoogleSpeech } from "./google";
 import type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult } from "./types";
