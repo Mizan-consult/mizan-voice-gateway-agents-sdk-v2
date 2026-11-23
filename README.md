@@ -171,14 +171,14 @@ test, and no per-tenant rate limit on the LLM path.
   including failover, first Google audio, and failed Google stream attempt. A value of `-1`
   means the stage was absent. New rows include the successful provider in `blob4` and the
   synthesis mode in `blob5` (`streaming`, `buffered`, or `library`).
-- Production sets `TTS_STREAM_ONLY = "true"`. Google audio starts playing from the first
+- Production sets `TTS_STREAM_ONLY = "true"`. Streaming audio starts playing from the first
   WAV packet and the call page keeps routine activity in its microphone visualizer. If the
   stream is unavailable or incomplete, the caller sees a retry message. Diagnostic deployments
   may omit this flag to use the clip and buffered-provider fallbacks.
 - Production prefers `gemini-3.8-flash-lite-tts` through the stateless
   [Google Interactions streaming API](https://aistudio.google.com/docs/speech-generation).
-  When the preferred request fails before first audio, `gemini-2.5-flash-preview-tts` can stream
-  the same approved text using the configured voice. The attempts share a 12-second first-audio
+  If the stream fails before audio begins, the configured ElevenLabs voice and then the legacy
+  Google model are eligible to stream the approved reply. Startup attempts share a 12-second
   budget. An interrupted stream retains the audio already delivered and shows a retry message.
 
 ---

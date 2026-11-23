@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
+import { importTs } from "./helpers/runtime.mjs";
 const code = ts.transpile(fs.readFileSync(new URL("../src/lib/elevenlabs-tts.ts", import.meta.url), "utf8"),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext});
 const { synthesizeDialogueAudio } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const config = { voice_id: "2DkHmQavK9V2UzTYrMYT", model_id: "eleven_v4_turbo", stability: 0.5, speed: 1.0, similarity_boost: 0.75 };
@@ -52,4 +53,32 @@ await assert.rejects(synthesizeDialogueAudio("test", "test-key", config, "ar", a
 assert.ok(timeoutSocket.closed);
 await assert.rejects(synthesizeDialogueAudio("test", "test-key", config, "ar", async () => ({ status: 401 })), /HTTP 401/);
 await assert.rejects(synthesizeDialogueAudio("test", "", config, "ar", fetcher), /not configured/);
+const { streamElevenLabsSpeech } = await importTs("src/lib/tts/elevenlabs.ts");
+const pcm = Buffer.alloc(150, 3);
+const pcmSocket = new Socket([]);
+let emitFinal;
+let firstFrame;
+const gotFrame = new Promise(resolve => { firstFrame = resolve; });
+const packets = [];
+const promise = streamElevenLabsSpeech("أهلاً", "test-key", config, "ar", 500, wav => {
+  packets.push(Buffer.from(wav).subarray(44));
+  firstFrame();
+}, async url => {
+  assert.equal(new URL(url).searchParams.get('output_format'), 'pcm_24000');
+  pcmSocket.events = [{audio:pcm.subarray(0,71).toString("base64")}];
+  emitFinal = () => {
+    pcmSocket.listeners.get('message')({data:JSON.stringify({audio:pcm.subarray(71).toString("base64")})});
+    pcmSocket.listeners.get('message')({data:JSON.stringify({is_final:true})});
+  };
+  return {status:101,webSocket:pcmSocket};
+});
+await Promise.race([gotFrame,promise]);
+assert.equal(packets.length,1,'the first PCM frame must arrive before final audio');
+emitFinal();
+assert.deepEqual(await promise,{bytes:150,chunks:2});
+assert.deepEqual(Buffer.concat(packets),pcm);
+const quietSocket=new Socket();
+await assert.rejects(streamElevenLabsSpeech("أهلاً","test-key",config,"ar",10,()=>{},
+  async()=>({status:101,webSocket:quietSocket})),/timed out before first audio/);
+assert.ok(quietSocket.closed);
 console.log("[PASS] ElevenLabs v4 Turbo: dialogue protocol, voice/language, audio assembly, timeout/error cleanup and secret handling");
