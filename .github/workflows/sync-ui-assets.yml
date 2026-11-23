@@ -1,0 +1,34 @@
+name: Synchronize embedded UI assets
+on:
+  push:
+    branches:
+      - "feat/**"
+    paths:
+      - "public/**"
+      - ".github/workflows/sync-ui-assets.yml"
+permissions:
+  contents: write
+jobs:
+  synchronize:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ui-asset-sync-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Regenerate exact embedded UI bundle
+        run: node scripts/sync-ui-assets.mjs
+      - name: Commit only changed generated UI asset
+        run: |
+          if ! git diff --quiet -- src/lib/ui-assets.ts; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/lib/ui-assets.ts
+            git commit -m "build: sync embedded UI assets with public theme"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
