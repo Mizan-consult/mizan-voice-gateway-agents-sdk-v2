@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
+import { importTs } from "./helpers/runtime.mjs";
 const compile = source => ts.transpile(source, {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext
 });
@@ -42,4 +43,55 @@ assert.equal(stats.bytes,pcm.length);
 assert.deepEqual(Buffer.concat(packets.map(packet=>Buffer.from(packet.subarray(44)))),pcm);
 assert.equal(Buffer.from(packets[0].subarray(0,4)).toString(),"RIFF");
 await assert.rejects(streamGoogleSpeech("hi","",{language:"en"},()=>{}),/not configured/);
-console.log("PASS: Google audio frames arrive before SSE completion; PCM preserved; no credential leakage");
+
+const delta = Buffer.alloc(240, 4);
+const interactionsPackets = [];
+await streamGoogleSpeech("مساء الخير", "test-secret", { language: "ar", model: "gemini-3.8-flash-lite-tts" },
+  wav => interactionsPackets.push(Buffer.from(wav).subarray(44)),
+  async (url, options) => {
+    assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+    const request = JSON.parse(options.body);
+    assert.equal(request.store, false);
+    assert.equal(request.stream, true);
+    assert.equal(request.response_format.mime_type, "audio/l16");
+    assert.equal(request.generation_config.speech_config[0].voice, "Kore");
+    assert.equal(request.input[0].content[0].text, "مساء الخير");
+    assert.match(request.input[0].content[0].annotations[0].style, /Cairo Egyptian/);
+    return new Response("data: " + JSON.stringify({
+      event_type: "step.delta", delta: { type: "audio", data: delta.toString("base64") }
+    }) + "\n\n");
+  });
+assert.deepEqual(Buffer.concat(interactionsPackets), delta);
+
+// Response headers and SSE keepalives must not satisfy the first-audio deadline.
+await assert.rejects(
+  streamGoogleSpeech("hi", "test-secret", { language: "en", firstAudioTimeoutMs: 15 }, () => {
+    assert.fail("no audio was produced");
+  }, async (_url, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(": keepalive\n\n"));
+      signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+    }
+  }))),
+  /timed out before first audio/
+);
+
+const { synthesizeSpeech } = await importTs("src/lib/tts/index.ts");
+const providers = [];
+const result = await synthesizeSpeech(
+  { GOOGLE_TTS_API_KEY: "google-test", ELEVENLABS_TTS_KEY: "eleven-test" },
+  { text: "مرحبا", language: "ar", voice: { voice_id: "test", model_id: "eleven_turbo_v2_5" } },
+  {
+    afterGoogleStream: true,
+    timeoutMs: 150,
+    fetcher: async (url) => {
+      providers.push(String(url));
+      return new Response(Buffer.alloc(120), { headers: { "content-type": "audio/mpeg" } });
+    }
+  }
+);
+assert.equal(result.provider, "elevenlabs");
+assert.equal(providers.length, 1);
+assert.match(providers[0], /^https:\/\/api\.elevenlabs\.io\//);
+assert.ok(Number.isFinite(result.providerMs));
+console.log("PASS: Google PCM streams through both endpoints, the first-audio deadline is enforced, and fallback tries the independent provider first");

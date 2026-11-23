@@ -7,7 +7,7 @@
 //
 // Selection order:
 //   1. TTS_PROVIDER              (optional env var, forces the first provider)
-//   2. otherwise ElevenLabs when its key is present, else Google
+//   2. otherwise Google when its key is present, else ElevenLabs
 //   3. TTS_FALLBACK_PROVIDER     (optional env var, forces the second provider)
 //   4. otherwise the other provider, when its key is present
 //
@@ -77,16 +77,17 @@ async function callProvider(
   provider: TtsProviderId,
   env: TtsEnv,
   request: TtsRequest,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  timeoutMs?: number
 ): Promise<{ audio: ArrayBuffer; mimeType: string }> {
   if (provider === "elevenlabs") {
     const key = env.ELEVENLABS_TTS_KEY || env.ELEVENLABS_API_KEY || "";
-    return await synthesizeElevenLabsSpeech(request.text, key, request.voice, request.language, fetcher);
+    return await synthesizeElevenLabsSpeech(request.text, key, request.voice, request.language, fetcher, timeoutMs);
   }
   return await synthesizeGoogleSpeech(
     request.text,
     env.GOOGLE_TTS_API_KEY || "",
-    { language: request.language, voiceName: env.GOOGLE_TTS_VOICE },
+    { language: request.language, voiceName: env.GOOGLE_TTS_VOICE, timeoutMs },
     fetcher
   );
 }
@@ -100,21 +101,32 @@ async function callProvider(
 export async function synthesizeSpeech(
   env: TtsEnv,
   request: TtsRequest,
-  deps: { fetcher?: typeof fetch } = {}
+  deps: { fetcher?: typeof fetch; afterGoogleStream?: boolean; timeoutMs?: number } = {}
 ): Promise<TtsResult> {
   const fetcher = deps.fetcher ?? fetch;
   const text = (request.text || "").trim();
   if (!text) throw new Error("synthesizeSpeech received empty text");
 
   const order = resolveProviderOrder(env);
+  // Try the independent provider first after a failed Google stream.
+  if (deps.afterGoogleStream && order[0] === "google" && order.length > 1) {
+    order.reverse();
+  }
   const attempts: TtsAttempt[] = [];
+  const deadline = deps.timeoutMs === undefined ? undefined : Date.now() + deps.timeoutMs;
   let lastError: unknown = null;
 
   for (const provider of order) {
+    const remaining = deadline === undefined ? undefined : deadline - Date.now();
+    if (remaining !== undefined && remaining <= 0) break;
+    const timeoutMs = remaining !== undefined && deps.afterGoogleStream && provider !== "google" && order.length > 1
+      ? Math.min(3_000, remaining)
+      : remaining;
     try {
-      const result = await callProvider(provider, env, { ...request, text }, fetcher);
+      const startedAt = Date.now();
+      const result = await callProvider(provider, env, { ...request, text }, fetcher, timeoutMs);
       attempts.push({ provider, ok: true });
-      return { ...result, provider, attempts };
+      return { ...result, provider, attempts, providerMs: Date.now() - startedAt };
     } catch (error) {
       lastError = error;
       attempts.push({ provider, ok: false, reason: safeReason(error) });

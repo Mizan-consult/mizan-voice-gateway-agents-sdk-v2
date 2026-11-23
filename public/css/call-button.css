@@ -1,0 +1,22 @@
+.voice-call-button {
+  display: inline-flex;
+  min-block-size: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.55rem 1.1rem;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #006875;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.voice-call-button:hover { background: #004f58; }
+.voice-call-button:focus-visible { outline: 3px solid #db8a32; outline-offset: 3px; }
+.voice-call-button svg { flex: none; }

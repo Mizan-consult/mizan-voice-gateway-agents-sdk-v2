@@ -7,7 +7,7 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { isLibraryOnly, resolveProviderOrder, streamGoogleSpeech, synthesizeSpeech } from "./lib/tts/index";
+import { isLibraryOnly, resolveProviderOrder, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import {
@@ -90,8 +90,10 @@ export interface Env extends TracingEnv {
   ELEVENLABS_API_KEY?: string;
   GOOGLE_TTS_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
+  GOOGLE_TTS_STREAM_MODEL?: string;
   TTS_PROVIDER?: string;
   TTS_FALLBACK_PROVIDER?: string;
+  TTS_STREAM_ONLY?: string;
   MIZAN_VOICE_ID?: string;
   ENVIRONMENT: string;
 }
@@ -111,6 +113,8 @@ export interface BackgroundMessage {
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
 const MAX_TOOL_ROUNDS = 3;
+const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
+const BUFFERED_TTS_TIMEOUT_MS = 5_500;
 
 export class MizanVoiceAgent extends Agent<Env> {
   // Current Agents SDK uses a keepAlive ref for live in-memory work; the old
@@ -496,6 +500,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     transcript: string,
     _detectedLanguage: "ar" | "en"
   ) {
+    const turnStart = Date.now();
     if (this.sessionClosed || this.contactPaused || !this.initialized || !this.tenantSlug || !this.sessionId) {
       return;
     }
@@ -523,8 +528,11 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     const voiceTrace = VoiceTrace.start(this.env, this.sessionId || "unknown", this.tenantSlug || "unknown");
     try {
-      connection.send(JSON.stringify({ type: "transcript", speaker: "caller", text: cleaned }));
-      await this.respondToTranscript(connection, cleaned, voiceTrace);
+      connection.send(JSON.stringify({ type: "status", status: "processing" }));
+      if (this.env.TTS_STREAM_ONLY !== "true") {
+        connection.send(JSON.stringify({ type: "transcript", speaker: "caller", text: cleaned }));
+      }
+      await this.respondToTranscript(connection, cleaned, voiceTrace, turnStart);
     } catch (error) {
       voiceTrace.fail();
       console.error("Voice pipeline failed");
@@ -541,7 +549,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         }
       }
     } finally {
-      await voiceTrace.finish();
+      this.ctx.waitUntil(voiceTrace.finish());
       this.processingTurn = false;
       if (!this.sessionClosed) {
         try {
@@ -608,9 +616,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     };
   }
 
-  private async respondToTranscript(connection: Connection, transcript: string, voiceTrace: VoiceTrace = VoiceTrace.start({}, "test", "test")) {
+  private async respondToTranscript(connection: Connection, transcript: string, voiceTrace: VoiceTrace = VoiceTrace.start({}, "test", "test"), turnStart = Date.now()) {
     if (this.sessionClosed || !this.tenantSlug || !this.sessionId) return;
-    const turnStart = Date.now();
     const operationsEpoch=this.operationsEpoch;
     this.turnCount++;
 
@@ -632,18 +639,19 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     // A supplied phone is not identity verification: never load another caller's history.
-    await this.env.BACKGROUND_QUEUE.send({
+    this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send({
       type: "record_turn",
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
       speaker: "caller",
       transcript: redactPII(transcript),
       turnIndex: this.turnCount
-    });
+    }).catch(() => console.error("Could not queue caller turn")));
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(actionSpec?.action && !this.privateContact && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
+    let llmMs: number | null = null;
 
     // 3. Hard emergency override (REG-06): immediate ambulance 123 directive without asking for booking slots
     if (this.cmSession.emergencyDetected) {
@@ -661,6 +669,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         const systemPrompt = buildPrompt();
+        const generationStart = Date.now();
         try {
           const ai = createAI({ binding: this.env.AI });
           const result = await voiceTrace.step("generate-response", "generation", () => generateText({
@@ -696,6 +705,8 @@ export class MizanVoiceAgent extends Agent<Env> {
                 ? "Sorry, I'm having a temporary technical issue. Could you please try again?"
                 : "عذراً، حصلت مشكلة تقنية مؤقتة. ممكن تحاول تاني؟";
           }
+        } finally {
+          llmMs = (llmMs ?? 0) + Date.now() - generationStart;
         }
 
         // Support optional structured `<tool_call>{"name":...,"input":...}</tool_call>` blocks if emitted by the model
@@ -779,7 +790,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (!reply) reply = "ممكن توضح لي طلبك أكتر؟";
 
     if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
-    await captureKnowledgeGap(this.env,this.tenantSlug,this.sessionId,this.turnCount,this.protect(transcript),this.protect(reply)).catch(()=>{});
+    this.ctx.waitUntil(captureKnowledgeGap(this.env, this.tenantSlug, this.sessionId, this.turnCount,
+      this.protect(transcript), this.protect(reply)).catch(() => console.error("Could not record knowledge gap")));
     this.conversation.push({ role: "user", content: transcript }, { role: "assistant", content: reply });
 
     voiceTrace.metadata({
@@ -790,7 +802,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     const latency = Date.now() - turnStart;
     this.turnCount++;
 
-    await this.env.BACKGROUND_QUEUE.send({
+    this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send({
       type: "record_turn",
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
@@ -798,7 +810,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       transcript: redactPII(reply),
       latencyMs: latency,
       turnIndex: this.turnCount
-    });
+    }).catch(() => console.error("Could not queue assistant turn")));
 
     this.env.VOICE_METRICS?.writeDataPoint({
       blobs: [this.tenantSlug, this.sessionId],
@@ -808,42 +820,61 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     if (this.sessionClosed) return;
 
-    connection.send(JSON.stringify({ type: "transcript", speaker: "agent", text: reply }));
-    connection.send(
-      this.protect(JSON.stringify({
-        type: "conversation_state",
-        ...snapshotSession(this.cmSession, this.intents),
-        actionResult: this.cmSession.actionResult
-      }))
-    );
+    const streamOnly = this.env.TTS_STREAM_ONLY === "true";
+    if (!streamOnly) {
+      connection.send(JSON.stringify({ type: "transcript", speaker: "agent", text: reply }));
+      connection.send(
+        this.protect(JSON.stringify({
+          type: "conversation_state",
+          ...snapshotSession(this.cmSession, this.intents),
+          actionResult: this.cmSession.actionResult
+        }))
+      );
+    }
     connection.send(JSON.stringify({ type: "status", status: "speaking" }));
+
+    const ttsStart = Date.now();
+    const canSendAudio = () => !this.sessionClosed && !this.aiPaused &&
+      operationsEpoch === this.operationsEpoch;
+    let googleAttemptMs: number | null = null;
+    const sendFirstAudio = (audio: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
+      audioReadyAt: number, googleFirstAudioMs: number | null) => {
+      const turnToFirstAudioMs = Date.now() - turnStart;
+      const ttsToFirstAudioMs = audioReadyAt - ttsStart;
+      connection.send(JSON.stringify({
+        type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode,
+        turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs
+      }));
+      connection.send(audio);
+      this.env.VOICE_METRICS?.writeDataPoint({
+        blobs: [this.tenantSlug, this.sessionId, "turn_to_audio", provider, mode],
+        doubles: [turnToFirstAudioMs, llmMs ?? -1, ttsToFirstAudioMs, googleFirstAudioMs ?? -1, googleAttemptMs ?? -1],
+        indexes: [this.tenantSlug]
+      });
+    };
 
     try {
       // Stream each playable Google PCM frame immediately; do not buffer a full reply.
-      const googleFirst = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
-        resolveProviderOrder(this.env)[0] === "google";
+      const googleFirst = Boolean(this.env.GOOGLE_TTS_API_KEY?.trim()) &&
+        (streamOnly || (!isLibraryOnly(this.env) && resolveProviderOrder(this.env)[0] === "google"));
       let sentChunks = 0;
       let streamed = false;
       if (googleFirst) {
+        const googleStart = Date.now();
         try {
           const stats = await voiceTrace.step("stream-google-speech", "span", () =>
             streamGoogleSpeech(reply, this.env.GOOGLE_TTS_API_KEY || "", {
               language: this.responseLanguage,
-              voiceName: this.env.GOOGLE_TTS_VOICE
+              voiceName: this.env.GOOGLE_TTS_VOICE,
+              model: this.env.GOOGLE_TTS_STREAM_MODEL,
+              firstAudioTimeoutMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS,
             }, (audio) => {
-              if (this.sessionClosed || this.aiPaused || this.activeConnection !== connection ||
-                  operationsEpoch !== this.operationsEpoch) throw new Error("Voice session no longer active");
-              connection.send(audio);
-              sentChunks++;
-              if (sentChunks === 1) {
-                const timeToAudioMs = Date.now() - turnStart;
-                this.env.VOICE_METRICS?.writeDataPoint({
-                  blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
-                  doubles: [timeToAudioMs],
-                  indexes: [this.tenantSlug]
-                });
-                connection.send(JSON.stringify({ type: "status", status: "audio_first_chunk",
-                  timeToAudioMs, ttsProvider: "google" }));
+              if (!canSendAudio() || this.activeConnection !== connection) throw new Error("Voice session no longer active");
+              if (sentChunks++ === 0) {
+                const audioReadyAt = Date.now();
+                sendFirstAudio(audio, "google", "streaming", audioReadyAt, audioReadyAt - googleStart);
+              } else {
+                connection.send(audio);
               }
             }), {}, result => ({
               "langfuse.observation.metadata.audio_bytes": result?.bytes ?? 0,
@@ -855,34 +886,35 @@ export class MizanVoiceAgent extends Agent<Env> {
           }
           streamed = true;
         } catch (error) {
+          googleAttemptMs = Date.now() - googleStart;
           console.warn("Google streaming unavailable", {
             partial: sentChunks > 0,
             reason: error instanceof Error ? error.message.slice(0, 100) : "unknown"
           });
           // Never replay a full reply after the first streamed frame: that repeats words.
-          if (sentChunks > 0 || this.sessionClosed || this.aiPaused ||
-              operationsEpoch !== this.operationsEpoch) {
+          if (sentChunks > 0 && canSendAudio()) {
+            connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
+          }
+          if (sentChunks > 0 || !canSendAudio()) {
             streamed = true;
           }
         }
       }
-      if (!streamed) {
+      if (!streamed && streamOnly && canSendAudio()) {
+        connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
+      } else if (!streamed && !streamOnly) {
         const speech = await voiceTrace.step("synthesize-speech", "span",
-          () => this.synthesizeAgentSpeech(reply), {},
+          () => this.synthesizeAgentSpeech(reply, googleFirst), {},
           result => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0,
             "langfuse.observation.metadata.tts_provider": result?.provider ?? "unavailable" }));
+        const audioReadyAt = Date.now();
         if (this.activeConnection) await this.syncOperations(connection);
-        if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
+        if (!canSendAudio()) return;
         if (speech) {
-          connection.send(speech.audio);
-          const timeToAudioMs = Date.now() - turnStart;
-          this.env.VOICE_METRICS?.writeDataPoint({
-            blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
-            doubles: [timeToAudioMs],
-            indexes: [this.tenantSlug]
-          });
+          sendFirstAudio(speech.audio, speech.provider, speech.provider === "library" ? "library" : "buffered",
+            audioReadyAt, speech.provider === "google" ? speech.providerMs ?? null : null);
           connection.send(JSON.stringify({type: "status", status: "audio_sent",
-            bytes: speech.audio.byteLength, timeToAudioMs, ttsProvider: speech.provider}));
+            bytes: speech.audio.byteLength, ttsProvider: speech.provider}));
         } else {
           connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
         }
@@ -947,11 +979,11 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(!next && (!this.contactPaused || this.contactPending?.phase==='resuming'))this.startStt(connection);
   }
 
-  private async synthesizeAgentSpeech(text: string) {
+  private async synthesizeAgentSpeech(text: string, afterGoogleStream = false) {
     const googlePrimary = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
       resolveProviderOrder(this.env)[0] === "google";
     // Library clips are not allowed to preempt Google when Google is available.
-    if (!googlePrimary) {
+    if (!googlePrimary || afterGoogleStream || isLibraryOnly(this.env)) {
       const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
       if (libraryClip) {
         console.info("TTS provider result", {
@@ -960,7 +992,7 @@ export class MizanVoiceAgent extends Agent<Env> {
           bytes: libraryClip.audio.byteLength,
           attempts: libraryClip.attempts
         });
-        return libraryClip;
+        return { ...libraryClip, providerMs: null };
       }
     }
     if (isLibraryOnly(this.env)) return null;
@@ -975,7 +1007,8 @@ export class MizanVoiceAgent extends Agent<Env> {
         TTS_PROVIDER: this.env.TTS_PROVIDER,
         TTS_FALLBACK_PROVIDER: this.env.TTS_FALLBACK_PROVIDER
       },
-      { text, language: this.responseLanguage, voice: config ?? { voice_id: "", model_id: "", stability: 0.5, similarity_boost: 0.75, speed: 1 } }
+      { text, language: this.responseLanguage, voice: config ?? { voice_id: "", model_id: "", stability: 0.5, similarity_boost: 0.75, speed: 1 } },
+      afterGoogleStream ? { afterGoogleStream, timeoutMs: BUFFERED_TTS_TIMEOUT_MS } : undefined
     );
     // Which provider actually spoke, and what the others said. Safe to log.
     console.info("TTS provider result", {

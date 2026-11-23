@@ -7,7 +7,7 @@
 # Architecture:
 #   - Deepgram Streaming STT (`wss://api.deepgram.com/v1/listen`, `nova-3`)
 #   - Workers AI LLM (`@cf/daily-co/phonellm-mini-alpha-2` + fallback)
-#   - ElevenLabs TTS (`eleven_v4_turbo`, voice ID `2DkHmQavK9V2UzTYrMYT`)
+#   - Google streaming TTS with ElevenLabs and Google buffered fallback
 #   - Queues for background work (`mizan-background`)
 #   - SQLite-backed DO (`MizanVoiceAgent`) for persistent conversation state
 # ============================================================================
@@ -29,6 +29,7 @@ MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
 VOICE_WS_BASE = "wss://voice.mizanconsult.com"
 PRIMARY_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 FALLBACK_LLM = "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
+TTS_STREAM_ONLY = "true"
 
 # Workers AI — LLM inference
 [ai]
@@ -84,6 +85,7 @@ crons = ["*/5 * * * *", "0 6 * * 1"]
 [observability]
 enabled = true
 head_sampling_rate = 1
+redact_query_string = true
 
 [observability.logs]
 enabled = true
@@ -102,4 +104,5 @@ head_sampling_rate = 1
 #   CONTACT_ENC_KEY      — 256-bit AES-GCM key for patient PII
 #   ADMIN_PASSKEY_HASH   — Super Admin passkey gate
 #   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice ID 2DkHmQavK9V2UzTYrMYT)
+#   GOOGLE_TTS_API_KEY  — Gemini speech synthesis API key
 #   DEEPGRAM_API_KEY     — Deepgram streaming STT API key
