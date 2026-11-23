@@ -3,7 +3,7 @@
 // and batches 2048 samples (4096 bytes / 128ms) per frame to minimize WebSocket event overhead.
 // Loaded via: audioCtx.audioWorklet.addModule('/pcm-processor.js')
 
-const CHUNK_SAMPLES = 2048;
+const CHUNK_SAMPLES=1024;
 
 class PCMProcessor extends AudioWorkletProcessor {
   constructor() {

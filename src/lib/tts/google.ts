@@ -134,3 +134,123 @@ export async function synthesizeGoogleSpeech(
     clearTimeout(timeout);
   }
 }
+
+
+/**
+ * Deliver Gemini SSE audio chunks as independent, browser-decodable WAV packets.
+ * No response.json()/arrayBuffer() on the full upstream response.
+ * Each callback must finish sending before reading more data (backpressure).
+ * The current Gemini TTS streaming endpoint is preview/subject to model support.
+ */
+export async function streamGoogleSpeech(
+  text: string,
+  apiKey: string,
+  options: GoogleTtsOptions,
+  onAudio: (wav: ArrayBuffer) => void | Promise<void>,
+  fetcher: typeof fetch = fetch
+): Promise<{ bytes: number; chunks: number }> {
+  const key = apiKey.trim();
+  if (!key) throw new Error("GOOGLE_TTS_API_KEY is not configured");
+  if (!text.trim()) throw new Error("Google TTS received empty text");
+  const prompt = options.language === "ar"
+    ? "Read only the following transcript in a natural conversational Cairo Egyptian accent, without adding words.\\nTranscript:\\n".replace(/\\n/g, "\n") + text.trim()
+    : text.trim();
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+    encodeURIComponent(options.model || DEFAULT_GOOGLE_TTS_MODEL) + ":streamGenerateContent?alt=sse";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 30000);
+  let bytes = 0;
+  let chunks = 0;
+  let carried: number | null = null;
+  let sampleRate = 24000;
+  const emit = async (encoded: string, mime: string) => {
+    if (mime && !/pcm|l16/i.test(mime)) throw new Error("Google TTS streaming returned unsupported audio");
+    sampleRate = parsePcmSampleRate(mime);
+    let decoded: Uint8Array;
+    try {
+      decoded = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    } catch {
+      throw new Error("Google TTS streaming returned invalid audio");
+    }
+    if (bytes + decoded.byteLength > MAX_AUDIO_BYTES) throw new Error("Google TTS streaming audio limit exceeded");
+    bytes += decoded.byteLength;
+    if (carried !== null) {
+      const joined = new Uint8Array(decoded.byteLength + 1);
+      joined[0] = carried;
+      joined.set(decoded, 1);
+      decoded = joined;
+      carried = null;
+    }
+    if (decoded.byteLength % 2) {
+      carried = decoded[decoded.byteLength - 1];
+      decoded = decoded.subarray(0, decoded.byteLength - 1);
+    }
+    if (decoded.byteLength === 0) return;
+    // Avoid allocating a single large response: dispatch no more than 200ms per packet.
+    const packetBytes = Math.max(2, Math.floor(sampleRate / 5) * 2);
+    for (let offset = 0; offset < decoded.byteLength; offset += packetBytes) {
+      const packet = decoded.subarray(offset, Math.min(offset + packetBytes, decoded.byteLength));
+      await onAudio(pcm16ToWav(packet, sampleRate));
+      chunks++;
+    }
+  };
+  try {
+    const response = await fetcher(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: {
+            voiceName: options.voiceName || DEFAULT_GOOGLE_TTS_VOICE
+          } } }
+        }
+      })
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw new Error("Google streaming TTS HTTP " + response.status);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let eventLines: string[] = [];
+    const processEvent = async () => {
+      const data = eventLines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
+      eventLines = [];
+      if (!data || data === "[DONE]") return;
+      let payload: { candidates?: Array<{ content?: { parts?: InlineAudioPart[] } }> };
+      try { payload = JSON.parse(data); } catch { throw new Error("Google streaming TTS invalid SSE JSON"); }
+      for (const part of payload.candidates?.[0]?.content?.parts ?? []) {
+        const audio = part.inlineData;
+        if (typeof audio?.data === "string") await emit(audio.data, String(audio.mimeType ?? ""));
+      }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        let end: number;
+        while ((end = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, end).replace(/\r$/, "");
+          buffer = buffer.slice(end + 1);
+          if (!line) await processEvent();
+          else if (!line.startsWith(":")) eventLines.push(line);
+        }
+        if (done) break;
+        if (buffer.length > 24 * 1024 * 1024) throw new Error("Google streaming TTS SSE buffer exceeded");
+      }
+      if (buffer.trim()) eventLines.push(buffer.trim());
+      await processEvent();
+    } finally {
+      reader.releaseLock();
+    }
+    if (!chunks) throw new Error("Google streaming TTS returned no audio");
+    if (carried !== null) throw new Error("Google streaming TTS incomplete PCM sample");
+    return { bytes, chunks };
+  } finally {
+    clearTimeout(timeout);
+  }
+}

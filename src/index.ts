@@ -1013,7 +1013,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     <p class="tag" id="visualizer">دوس عشان تتكلم مع المساعد</p>
     <div class="call-controls" id="callControls">
       <button type="button" id="interruptBtn" onclick="interruptAssistant()" hidden>مقاطعة المساعد</button>
-      <div class="call-timer" id="timer">00:00</div>
+      <div class="call-timer" id="timer">00:00</div><output class="runtime-telemetry" id="latencyMetric" aria-label="زمن أول صوت" hidden></output>
       <button class="mute-button" id="muteBtn" onclick="toggleMute()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
         <span id="muteLabel">كتم</span>
@@ -1031,7 +1031,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <script src="/js/private-contact-ui.js"></script>
   <script>
     const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)};
-    const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0;
+    const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
     let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,playbackTime=0,endTicket=null;
     function notifyCallEnd(ticket=endTicket){
       if(!ticket)return;if(ticket===endTicket)endTicket=null;
@@ -1074,7 +1074,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         if(!AudioContextClass)throw new Error('المتصفح لا يدعم Web Audio API');
         audioCtx=new AudioContextClass({sampleRate:16000});
         await audioCtx.resume();
-        const workletCode="const CHUNK_SAMPLES=2048;class PCMProcessor extends AudioWorkletProcessor{constructor(){super();this._buffer=new Int16Array(CHUNK_SAMPLES);this._offset=0;this.port.onmessage=e=>{if(e.data&&e.data.type===\x27flush\x27&&this._offset>0){const s=this._buffer.slice(0,this._offset);this.port.postMessage(s.buffer,[s.buffer]);this._offset=0}}}process(inputs){const input=inputs[0];if(input&&input[0]){const f=input[0];for(let i=0;i<f.length;i++){const r=f[i],s=Number.isFinite(r)?Math.max(-1,Math.min(1,r)):0;this._buffer[this._offset++]=s<0?s*0x8000:s*0x7FFF;if(this._offset>=CHUNK_SAMPLES){const o=this._buffer.slice(0,CHUNK_SAMPLES);this.port.postMessage(o.buffer,[o.buffer]);this._offset=0}}}return true}}registerProcessor(\x27pcm-processor\x27,PCMProcessor);";const wbUrl=URL.createObjectURL(new Blob([workletCode],{type:'application/javascript'}));try{await audioCtx.audioWorklet.addModule(wbUrl)}catch{await audioCtx.audioWorklet.addModule('/pcm-processor.js')}finally{URL.revokeObjectURL(wbUrl)}
+        const workletCode="const CHUNK_SAMPLES=1024;class PCMProcessor extends AudioWorkletProcessor{constructor(){super();this._buffer=new Int16Array(CHUNK_SAMPLES);this._offset=0;this.port.onmessage=e=>{if(e.data&&e.data.type===\x27flush\x27&&this._offset>0){const s=this._buffer.slice(0,this._offset);this.port.postMessage(s.buffer,[s.buffer]);this._offset=0}}}process(inputs){const input=inputs[0];if(input&&input[0]){const f=input[0];for(let i=0;i<f.length;i++){const r=f[i],s=Number.isFinite(r)?Math.max(-1,Math.min(1,r)):0;this._buffer[this._offset++]=s<0?s*0x8000:s*0x7FFF;if(this._offset>=CHUNK_SAMPLES){const o=this._buffer.slice(0,CHUNK_SAMPLES);this.port.postMessage(o.buffer,[o.buffer]);this._offset=0}}}return true}}registerProcessor(\x27pcm-processor\x27,PCMProcessor);";const wbUrl=URL.createObjectURL(new Blob([workletCode],{type:'application/javascript'}));try{await audioCtx.audioWorklet.addModule(wbUrl)}catch{await audioCtx.audioWorklet.addModule('/pcm-processor.js')}finally{URL.revokeObjectURL(wbUrl)}
         if(attempt!==callAttempt)return;
         audioSource=audioCtx.createMediaStreamSource(stream);
         connectMicrophone();
@@ -1126,8 +1126,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               s.textContent='متصل — تحدث الآن';
               s.className='st';
             }
+            if(m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.timeToAudioMs)){const metric=document.getElementById('latencyMetric');metric.textContent='TTFA '+Math.round(m.timeToAudioMs)+' ms';metric.hidden=false;}
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_sent'){
-              console.info('Agent audio received:',m.bytes,'bytes');
+              console.info('Agent audio received:',m.bytes,'bytes');if(Number.isFinite(m.timeToAudioMs)){const metric=document.getElementById('latencyMetric');metric.textContent='TTFA '+Math.round(m.timeToAudioMs)+' ms';metric.hidden=false;}
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_unavailable'){
               s.textContent='رد ميزان مكتوب في المحادثة. مفيش تسجيل مناسب للرد ده.';s.className='st';
@@ -1142,7 +1143,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       }
     }
     function endCall(errorText){notifyCallEnd();humanPaused=false;stopPlayback();callAttempt++;calling=false;privateContact.end();document.getElementById('open-contact').hidden=true;const b=document.getElementById('callBtn'),ow=document.getElementById('orbWrapper'),s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
-      b.classList.remove('active','connecting');ow.classList.remove('active','connecting');s.textContent=errorText||'انتهت المكالمة — جاهز لاتصال جديد';s.className=errorText?'st error':'st';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteLabel').textContent='كتم';
+      b.classList.remove('active','connecting');ow.classList.remove('active','connecting');s.textContent=errorText||'انتهت المكالمة — جاهز لاتصال جديد';s.className=errorText?'st error':'st';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('latencyMetric').hidden=true;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});const b=document.getElementById('muteBtn'),l=document.getElementById('muteLabel');muted?(b.classList.add('muted'),l.textContent='مكتوم'):(b.classList.remove('muted'),l.textContent='كتم')}
     function addTurn(sp,txt){const t=document.getElementById('transcript'),d=document.createElement('div');d.className='turn '+sp;
@@ -1150,7 +1151,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       const c=document.createElement('div');c.textContent=txt;d.appendChild(l);d.appendChild(c);t.appendChild(d);t.scrollTop=t.scrollHeight}
     function finishPlayback(){
       if(playbackSources.size||playbackPending)return;
-      playbackBusy=false;playbackResumeAt=Date.now()+250;
+      playbackBusy=false;playbackResumeAt=Date.now()+120;
       document.getElementById('interruptBtn').hidden=true;
       if(calling&&!humanPaused&&!privateContact.paused&&document.getElementById('status').textContent==='المساعد بيتكلم...')document.getElementById('status').textContent='متصل — تحدث الآن';
     }
@@ -1162,30 +1163,35 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       finishPlayback();
       playbackTime=audioCtx?audioCtx.currentTime:0;
     }
-    async function play(blob){
+    function play(blob){
       if(!audioCtx)return;
       const epoch=playbackEpoch;
       playbackBusy=true;playbackPending++;document.getElementById('interruptBtn').hidden=false;
-      try{
-        if(audioCtx.state==='suspended')await audioCtx.resume();
-        const buf=await audioCtx.decodeAudioData(blob.slice(0));
-        if(epoch!==playbackEpoch||!calling)return;
-        const source=audioCtx.createBufferSource();
-        source.buffer=buf;
-        source.connect(audioCtx.destination);
-        const startAt=Math.max(audioCtx.currentTime,playbackTime);
-        playbackSources.add(source);
-        source.onended=()=>{playbackSources.delete(source);finishPlayback()};
-        source.start(startAt);
-        playbackTime=startAt+buf.duration;
-        const s=document.getElementById('status');
-        if(!humanPaused){s.textContent=privateContact.paused?'الميكروفون متوقف أثناء النموذج':'المساعد بيتكلم...';s.className='st';}
-      }catch(err){
-        console.error('Agent audio playback failed:',err);
-        const s=document.getElementById('status');
-        s.textContent='وصل الرد النصي لكن تعذر تشغيل الصوت. راجع إعدادات الصوت أو أعد المحاولة.';
-        s.className='st error';
-      }finally{if(epoch===playbackEpoch){playbackPending--;finishPlayback()}}
+      // Serialize decode and scheduling so network packets never play out of order.
+      playbackDecodeQueue=playbackDecodeQueue.catch(()=>{}).then(async()=>{
+        try{
+          if(epoch!==playbackEpoch||!calling||!audioCtx)return;
+          if(audioCtx.state==='suspended')await audioCtx.resume();
+          const buf=await audioCtx.decodeAudioData(blob.slice(0));
+          if(epoch!==playbackEpoch||!calling||!audioCtx)return;
+          const source=audioCtx.createBufferSource();
+          source.buffer=buf;
+          source.connect(audioCtx.destination);
+          const startAt=Math.max(audioCtx.currentTime+0.025,playbackTime);
+          playbackSources.add(source);
+          source.onended=()=>{playbackSources.delete(source);finishPlayback()};
+          source.start(startAt);
+          playbackTime=startAt+buf.duration;
+          const s=document.getElementById('status');
+          if(!humanPaused){s.textContent=privateContact.paused?'الميكروفون متوقف أثناء النموذج':'المساعد بيتكلم...';s.className='st'}
+        }catch(err){
+          if(epoch!==playbackEpoch)return;
+          console.error('Agent audio playback failed:',err);
+          const s=document.getElementById('status');
+          s.textContent='وصل الرد النصي لكن تعذر تشغيل الصوت. راجع إعدادات الصوت أو أعد المحاولة.';
+          s.className='st error';
+        }finally{if(epoch===playbackEpoch){playbackPending--;finishPlayback()}}
+      });
     }
   </script>
 </body></html>`;

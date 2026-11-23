@@ -7,7 +7,7 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { isLibraryOnly, synthesizeSpeech } from "./lib/tts/index";
+import { isLibraryOnly, resolveProviderOrder, streamGoogleSpeech, synthesizeSpeech } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import {
@@ -819,28 +819,79 @@ export class MizanVoiceAgent extends Agent<Env> {
     connection.send(JSON.stringify({ type: "status", status: "speaking" }));
 
     try {
-      const speech = await voiceTrace.step("synthesize-speech", "span", () => this.synthesizeAgentSpeech(reply), {}, (result) => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0, "langfuse.observation.metadata.tts_provider": result?.provider ?? "unavailable" }));
-      if(this.activeConnection)await this.syncOperations(connection);
-      if (this.sessionClosed || this.aiPaused || operationsEpoch!==this.operationsEpoch) return;
-      if (speech) {
-        connection.send(speech.audio);
-        const timeToAudioMs = Date.now() - turnStart;
-        this.env.VOICE_METRICS?.writeDataPoint({
-          blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
-          doubles: [timeToAudioMs],
-          indexes: [this.tenantSlug]
-        });
-        connection.send(JSON.stringify({ type: "status", status: "audio_sent", bytes: speech.audio.byteLength, timeToAudioMs, ttsProvider: speech.provider }));
-      } else {
-        connection.send(JSON.stringify({ type: "status", status: "audio_unavailable" }));
+      // Stream each playable Google PCM frame immediately; do not buffer a full reply.
+      const googleFirst = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
+        resolveProviderOrder(this.env)[0] === "google";
+      let sentChunks = 0;
+      let streamed = false;
+      if (googleFirst) {
+        try {
+          const stats = await voiceTrace.step("stream-google-speech", "span", () =>
+            streamGoogleSpeech(reply, this.env.GOOGLE_TTS_API_KEY || "", {
+              language: this.responseLanguage,
+              voiceName: this.env.GOOGLE_TTS_VOICE
+            }, (audio) => {
+              if (this.sessionClosed || this.aiPaused || this.activeConnection !== connection ||
+                  operationsEpoch !== this.operationsEpoch) throw new Error("Voice session no longer active");
+              connection.send(audio);
+              sentChunks++;
+              if (sentChunks === 1) {
+                const timeToAudioMs = Date.now() - turnStart;
+                this.env.VOICE_METRICS?.writeDataPoint({
+                  blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
+                  doubles: [timeToAudioMs],
+                  indexes: [this.tenantSlug]
+                });
+                connection.send(JSON.stringify({ type: "status", status: "audio_first_chunk",
+                  timeToAudioMs, ttsProvider: "google" }));
+              }
+            }), {}, result => ({
+              "langfuse.observation.metadata.audio_bytes": result?.bytes ?? 0,
+              "langfuse.observation.metadata.tts_provider": "google"
+            }));
+          if (sentChunks && !this.sessionClosed && operationsEpoch === this.operationsEpoch) {
+            connection.send(JSON.stringify({type: "status", status: "audio_sent",
+              bytes: stats.bytes, chunks: stats.chunks, ttsProvider: "google"}));
+          }
+          streamed = true;
+        } catch (error) {
+          console.warn("Google streaming unavailable", {
+            partial: sentChunks > 0,
+            reason: error instanceof Error ? error.message.slice(0, 100) : "unknown"
+          });
+          // Never replay a full reply after the first streamed frame: that repeats words.
+          if (sentChunks > 0 || this.sessionClosed || this.aiPaused ||
+              operationsEpoch !== this.operationsEpoch) {
+            streamed = true;
+          }
+        }
+      }
+      if (!streamed) {
+        const speech = await voiceTrace.step("synthesize-speech", "span",
+          () => this.synthesizeAgentSpeech(reply), {},
+          result => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0,
+            "langfuse.observation.metadata.tts_provider": result?.provider ?? "unavailable" }));
+        if (this.activeConnection) await this.syncOperations(connection);
+        if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
+        if (speech) {
+          connection.send(speech.audio);
+          const timeToAudioMs = Date.now() - turnStart;
+          this.env.VOICE_METRICS?.writeDataPoint({
+            blobs: [this.tenantSlug, this.sessionId, "turn_to_audio"],
+            doubles: [timeToAudioMs],
+            indexes: [this.tenantSlug]
+          });
+          connection.send(JSON.stringify({type: "status", status: "audio_sent",
+            bytes: speech.audio.byteLength, timeToAudioMs, ttsProvider: speech.provider}));
+        } else {
+          connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
+        }
       }
     } catch (ttsError) {
-      console.error("ElevenLabs TTS failed");
+      console.error("Voice TTS failed", ttsError instanceof Error ? ttsError.message : "unknown");
       if (!this.sessionClosed) {
         connection.send(JSON.stringify({
-          type: "error",
-          stage: "elevenlabs_tts",
-          message: "تعذر تشغيل صوت ميزان من إعدادات HQ.",
+          type: "error", stage: "tts", message: "تعذر تشغيل صوت ميزان حاليًا."
         }));
       }
     }
@@ -897,19 +948,24 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private async synthesizeAgentSpeech(text: string) {
-    const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
-    if (libraryClip) {
-      console.info("TTS provider result", {
-        provider: libraryClip.provider,
-        mimeType: libraryClip.mimeType,
-        bytes: libraryClip.audio.byteLength,
-        attempts: libraryClip.attempts
-      });
-      return libraryClip;
+    const googlePrimary = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
+      resolveProviderOrder(this.env)[0] === "google";
+    // Library clips are not allowed to preempt Google when Google is available.
+    if (!googlePrimary) {
+      const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
+      if (libraryClip) {
+        console.info("TTS provider result", {
+          provider: libraryClip.provider,
+          mimeType: libraryClip.mimeType,
+          bytes: libraryClip.audio.byteLength,
+          attempts: libraryClip.attempts
+        });
+        return libraryClip;
+      }
     }
     if (isLibraryOnly(this.env)) return null;
     const config = this.elevenLabsConfig;
-    if (!config?.voice_id) throw new Error("HQ voice config is unavailable");
+    if (!googlePrimary && !config?.voice_id) throw new Error("HQ voice config is unavailable");
     const result = await synthesizeSpeech(
       {
         ELEVENLABS_TTS_KEY: this.env.ELEVENLABS_TTS_KEY,
@@ -919,7 +975,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         TTS_PROVIDER: this.env.TTS_PROVIDER,
         TTS_FALLBACK_PROVIDER: this.env.TTS_FALLBACK_PROVIDER
       },
-      { text, language: this.responseLanguage, voice: config }
+      { text, language: this.responseLanguage, voice: config ?? { voice_id: "", model_id: "", stability: 0.5, similarity_boost: 0.75, speed: 1 } }
     );
     // Which provider actually spoke, and what the others said. Safe to log.
     console.info("TTS provider result", {
