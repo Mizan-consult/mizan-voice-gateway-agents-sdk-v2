@@ -28,7 +28,7 @@ const packets=[];
 const streaming = streamGoogleSpeech("أهلاً بيك","test-secret",{language:"ar"},
   wav => {packets.push(new Uint8Array(wav));gotFirst=true;},
   async (url,options) => {
-    assert.match(url,/streamGenerateContent\\?alt=sse/);
+    assert.ok(url.includes(":streamGenerateContent?alt=sse"));
     assert.equal(options.headers["x-goog-api-key"],"test-secret");
     assert.ok(!url.includes("test-secret"));
     return {ok:true,status:200,body:upstream};
