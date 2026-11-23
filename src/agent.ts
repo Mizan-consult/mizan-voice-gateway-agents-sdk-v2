@@ -948,19 +948,24 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private async synthesizeAgentSpeech(text: string) {
-    const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
-    if (libraryClip) {
-      console.info("TTS provider result", {
-        provider: libraryClip.provider,
-        mimeType: libraryClip.mimeType,
-        bytes: libraryClip.audio.byteLength,
-        attempts: libraryClip.attempts
-      });
-      return libraryClip;
+    const googlePrimary = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
+      resolveProviderOrder(this.env)[0] === "google";
+    // Library clips are not allowed to preempt Google when Google is available.
+    if (!googlePrimary) {
+      const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
+      if (libraryClip) {
+        console.info("TTS provider result", {
+          provider: libraryClip.provider,
+          mimeType: libraryClip.mimeType,
+          bytes: libraryClip.audio.byteLength,
+          attempts: libraryClip.attempts
+        });
+        return libraryClip;
+      }
     }
     if (isLibraryOnly(this.env)) return null;
     const config = this.elevenLabsConfig;
-    if (!config?.voice_id) throw new Error("HQ voice config is unavailable");
+    if (!googlePrimary && !config?.voice_id) throw new Error("HQ voice config is unavailable");
     const result = await synthesizeSpeech(
       {
         ELEVENLABS_TTS_KEY: this.env.ELEVENLABS_TTS_KEY,
