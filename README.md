@@ -5,7 +5,7 @@ Cloudflare Workers and Durable Objects. Each call is a stateful agent that liste
 books or escalates, and speaks back — with tenant isolation enforced from a signed session, not
 from a URL parameter.
 
-Live deployment: [mizanconsult.com](https://mizanconsult.com)
+Live deployment: [www.mizanconsult.com](https://www.mizanconsult.com)
 
 > The agent speaks **Egyptian colloquial Arabic**, not Modern Standard Arabic. That constraint is
 > enforced in code (dialect guards, honorific stripping, MSA detection), not just in the prompt.
@@ -175,11 +175,11 @@ test, and no per-tenant rate limit on the LLM path.
   WAV packet and the call page keeps routine activity in its microphone visualizer. If the
   stream is unavailable or incomplete, the caller sees a retry message. Diagnostic deployments
   may omit this flag to use the clip and buffered-provider fallbacks.
-- The production model default is `gemini-2.5-flash-preview-tts`. Set `GOOGLE_TTS_STREAM_MODEL`
-  in an isolated environment to compare `gemini-3.8-flash-lite-tts` or `gemini-3.8-flash-tts`
-  with the configured `GOOGLE_TTS_VOICE`. These two models use the stateless
+- Production prefers `gemini-3.8-flash-lite-tts` through the stateless
   [Google Interactions streaming API](https://aistudio.google.com/docs/speech-generation).
-  Check API access, first-audio timing, and Egyptian pronunciation before promoting an override.
+  When the preferred request fails before first audio, `gemini-2.5-flash-preview-tts` can stream
+  the same approved text using the configured voice. The attempts share a 12-second first-audio
+  budget. An interrupted stream retains the audio already delivered and shows a retry message.
 
 ---
 

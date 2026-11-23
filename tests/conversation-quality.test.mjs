@@ -229,6 +229,7 @@ await test('actual agent retains early turns and identity without a response tok
     const streamOnlyStart=sends.length;
     env.TTS_STREAM_ONLY='true';
     env.GOOGLE_TTS_API_KEY='fixture-google-key';
+    env.GOOGLE_TTS_STREAM_MODEL='gemini-3.8-flash-lite-tts';
     const requests=[];
     globalThis.fetch=async (url)=>{
       requests.push(String(url));
@@ -236,8 +237,9 @@ await test('actual agent retains early turns and identity without a response tok
     };
     globalThis.__mizanTestGenerate=async()=>({text:focusedReply,finishReason:'stop'});
     await agent.respondToTranscript(connection,'عايز أعرف عن باقة بداية');
-    assert.equal(requests.length,1);
-    assert.match(requests[0],/:streamGenerateContent/);
+    assert.equal(requests.length,2);
+    assert.match(requests[0],/\/interactions$/);
+    assert.match(requests[1],/gemini-2\.5-flash-preview-tts:streamGenerateContent/);
     assert.equal(assetReads,1);
     const trial=sends.slice(streamOnlyStart).map(message=>JSON.parse(message));
     assert.ok(trial.some(message=>message.status==='audio_unavailable'));
