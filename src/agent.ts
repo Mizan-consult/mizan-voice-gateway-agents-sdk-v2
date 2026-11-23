@@ -975,7 +975,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         TTS_PROVIDER: this.env.TTS_PROVIDER,
         TTS_FALLBACK_PROVIDER: this.env.TTS_FALLBACK_PROVIDER
       },
-      { text, language: this.responseLanguage, voice: config }
+      { text, language: this.responseLanguage, voice: config ?? { voice_id: "", model_id: "", stability: 0.5, similarity_boost: 0.75, speed: 1 } }
     );
     // Which provider actually spoke, and what the others said. Safe to log.
     console.info("TTS provider result", {
