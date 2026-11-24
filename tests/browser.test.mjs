@@ -9,10 +9,18 @@ const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-browser-'));
 const db=new SqliteD1(path.join(temporary,'app.sqlite'));
 const {default:worker}=await importTs('src/index.ts');
 const auth=await importTs('src/lib/auth.ts');
-for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql'])db.apply(file);
+for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql','migration-011.sql','migration-012.sql'])db.apply(file);
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,max_concurrent_sessions) VALUES ('hq','mizan-hq','Mizan Consult','general',3)`).run();
 await db.prepare(`INSERT INTO tenant_voice_config(tenant_slug,system_prompt) VALUES ('mizan-hq','legacy')`).run();
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,theme_color) VALUES ('tenant-b','tenant-b','المنشأة التجريبية','general','#cc9000')`).run();
+const reviewRule='راجع خطوات تأكيد الطلب بطريقة مصرية.';
+await db.prepare(`INSERT INTO call_sessions(id,tenant_slug) VALUES ('review-call-fixture','mizan-hq')`).run();
+await db.prepare(`INSERT INTO learning_observation_candidates
+  (tenant_slug,evaluator_version,fingerprint,category,rule_ar,max_confidence,first_seen_at,last_seen_at)
+  VALUES ('mizan-hq','post-call-v1',?,'confirmation',?,85,unixepoch(),unixepoch())`).bind('a'.repeat(64),reviewRule).run();
+await db.prepare(`INSERT INTO learning_observation_events
+  (tenant_slug,session_id,evaluator_version,signals_json,processed_at)
+  VALUES ('mizan-hq','review-call-fixture','post-call-v1','[["confirmation",85]]',unixepoch())`).run();
 const env={DB:db,SESSION_SECRET:'browser-test-session-secret-with-more-than-32-characters',CONTACT_ENC_KEY:Buffer.alloc(32,23).toString('base64'),TENANT_CONFIG:{get:async()=>null,put:async()=>{},delete:async()=>{}},VOICE_WS_BASE:'',ASSETS:{fetch:async request=>{
   const pathname=new URL(request.url).pathname;
   if(pathname==='/brand/mizan-mark.webp')return new Response(fs.readFileSync('public'+pathname),{headers:{'Content-Type':'image/webp'}});
@@ -81,6 +89,20 @@ try {
   await expect(page.locator('#quote-requests-body')).toContainText('Browser Example');
   await page.locator('#quote-requests-body select').first().selectOption('contacting');
   await expect(page.locator('#quotes-status')).toContainText('تم تحديث الحالة');
+  await page.getByRole('link',{name:'اقتراحات التعلّم',exact:true}).click();
+  await page.getByLabel('المنشأة',{exact:true}).selectOption('mizan-hq');
+  await expect(page.getByRole('heading',{name:reviewRule})).toBeVisible();
+  await page.getByText('الأدلة وسجل القرارات',{exact:true}).click();
+  await expect(page.getByRole('heading',{name:'آخر الأدلة'})).toBeVisible();
+  await expect(page.locator('#learning-list')).toContainText('ثقة 85٪');
+  await page.getByRole('button',{name:'اعتماد الاقتراح'}).click();
+  await expect(page.locator('#learning-list')).toContainText('معتمد · نسخة المراجعة 1');
+  await page.getByRole('button',{name:'الرجوع للمراجعة'}).click();
+  await expect(page.locator('#learning-list')).toContainText('في انتظار المراجعة · نسخة المراجعة 2');
+  await page.getByLabel('المنشأة',{exact:true}).selectOption('tenant-b');
+  await expect(page.getByRole('status')).toContainText('لا توجد اقتراحات للمراجعة');
+  await expect(page.locator('#learning-list')).not.toContainText(reviewRule);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.goto(base+'/client');
   await page.locator('#mz-tour-close-btn').click();
   await page.locator('[data-page=knowledge]').click();
@@ -88,6 +110,11 @@ try {
   await expect(page.locator('#page-overview')).toBeHidden();
   await page.locator('[data-page=overview]').click();
   await expect(page.locator('#page-knowledge')).toBeHidden();
+  await page.getByRole('link',{name:'اقتراحات التعلّم',exact:true}).click();
+  await expect(page.getByRole('heading',{name:reviewRule})).toBeVisible();
+  await expect(page.getByLabel('المنشأة',{exact:true})).toBeHidden();
+  await page.getByText('الأدلة وسجل القرارات',{exact:true}).click();
+  await expect(page.locator('#learning-list')).toContainText('نسخة 2 · في انتظار المراجعة');
   console.log('PASS desktop/mobile identity, navigation, quote failure/retry/success and authorized admin review');
 
   // Synthetic browser socket: no microphone data or contacts are sent to real providers.

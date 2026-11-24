@@ -3,6 +3,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const mappings = [
+  ['/learning', 'public/learning.html', 'text/html; charset=utf-8'],
+  ['/learning.html', 'public/learning.html', 'text/html; charset=utf-8'],
+  ['/js/learning-review.js', 'public/js/learning-review.js', 'application/javascript; charset=utf-8'],
   ['/company.html', 'public/company.html', 'text/html; charset=utf-8'],
   ['/js/company.js', 'public/js/company.js', 'application/javascript; charset=utf-8'],
   ['/', 'public/index.html', 'text/html; charset=utf-8'],

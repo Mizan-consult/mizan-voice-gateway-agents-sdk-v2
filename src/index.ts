@@ -27,6 +27,7 @@ import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
 import { recoverLearningObservations } from "./lib/learning-observation";
+import { learningReviewApi, learningReviewKeyPath } from "./lib/learning-review";
 import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 
 // Re-export the Agent class so Wrangler can find it
@@ -59,6 +60,9 @@ interface Env extends FleetBindings {
   FALLBACK_LLM: string;
   ENVIRONMENT: string;
 }
+
+const tenantLearningRoute = new RegExp(`^/api/client/learning${learningReviewKeyPath}$`, 'u');
+const adminLearningRoute = new RegExp(`^/api/admin/tenants/([a-z0-9][a-z0-9-]{1,62})/learning${learningReviewKeyPath}$`, 'u');
 
 const PCM_PROCESSOR_WORKLET_JS = "// PCM Processor — AudioWorkletNode\n// Converts Float32 audio (16,000 Hz mono) to 16-bit signed little-endian PCM (linear16)\n// and batches 2048 samples (4096 bytes / 128ms) per frame to minimize WebSocket event overhead.\n// Loaded via: audioCtx.audioWorklet.addModule('/pcm-processor.js')\n\nconst CHUNK_SAMPLES = 2048;\n\nclass PCMProcessor extends AudioWorkletProcessor {\n  constructor() {\n    super();\n    this._buffer = new Int16Array(CHUNK_SAMPLES);\n    this._offset = 0;\n    this.port.onmessage = (event) => {\n      if (event.data && event.data.type === 'flush') {\n        this._flushPartial();\n      }\n    };\n  }\n\n  _flushPartial() {\n    if (this._offset > 0) {\n      const slice = this._buffer.slice(0, this._offset);\n      this.port.postMessage(slice.buffer, [slice.buffer]);\n      this._offset = 0;\n    }\n  }\n\n  process(inputs) {\n    const input = inputs[0];\n    if (input && input[0]) {\n      const float32 = input[0];\n      for (let i = 0; i < float32.length; i++) {\n        const raw = float32[i];\n        const s = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;\n        this._buffer[this._offset++] = s < 0 ? s * 0x8000 : s * 0x7FFF;\n        if (this._offset >= CHUNK_SAMPLES) {\n          const out = this._buffer.slice(0, CHUNK_SAMPLES);\n          this.port.postMessage(out.buffer, [out.buffer]);\n          this._offset = 0;\n        }\n      }\n    }\n    return true;\n  }\n}\n\nregisterProcessor('pcm-processor', PCMProcessor);\n";
 
@@ -387,6 +391,9 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
   const slug = user.tenantSlug;
   const path = url.pathname;
+  const learning = path.match(tenantLearningRoute);
+  if (learning) return learningReviewApi(request,env.DB,slug,user,
+    learning[1] ? {version:learning[1],fingerprint:learning[2]} : null);
   const zoho=await zohoApi(request,env,slug,user.role);
   if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);
@@ -631,6 +638,14 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if (user.role !== "super_admin") return json({ error: "Forbidden" }, 403);
 
   const path = url.pathname;
+  const learning = path.match(adminLearningRoute);
+  if (learning) {
+    if (!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(learning[1]).first()) {
+      return json({error:'المنشأة غير موجودة'},404);
+    }
+    return learningReviewApi(request,env.DB,learning[1],user,
+      learning[2] ? {version:learning[2],fingerprint:learning[3]} : null);
+  }
   const company = path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/company(?:\/([a-z]+))?$/u);
   if (company) {
     if(env.COMPANY_OPERATIONS !== 'enabled') return json({error:'تشغيل الفريق غير مفعّل في البيئة دي',code:'company_disabled'},503);

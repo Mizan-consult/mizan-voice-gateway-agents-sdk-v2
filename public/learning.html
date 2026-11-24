@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>مراجعة اقتراحات التعلّم | ميزان</title>
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <style>
+    .learning-page { max-width: 54rem; }
+    .learning-controls, .learning-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .learning-controls select { width: auto; max-width: 100%; min-height: 44px; }
+    .learning-controls [hidden] { display: none; }
+    .learning-list { display: grid; gap: 16px; }
+    .learning-list h2 { font-size: 1.2rem; margin-block: 0 6px; overflow-wrap: anywhere; }
+    .learning-list summary { cursor: pointer; padding-block: 8px; }
+    .learning-page button { min-height: 44px; }
+  </style>
+  <script src="/js/learning-review.js" defer></script>
+</head>
+<body>
+  <main class="ct learning-page">
+    <a id="learning-back" href="/client">الرجوع للوحة التحكم</a>
+    <header class="hd">
+      <div>
+        <h1>مراجعة اقتراحات التعلّم</h1>
+        <p>راجع الأدلة واحفظ قرارك. تشغيل الدروس في المكالمات يتم في مرحلة تفعيل منفصلة.</p>
+      </div>
+    </header>
+    <div class="learning-controls">
+      <label id="learning-tenant-label" for="learning-tenant" hidden>المنشأة</label>
+      <select id="learning-tenant" hidden><option value="">اختار منشأة</option></select>
+      <button id="learning-refresh" type="button" class="btn">تحديث القائمة</button>
+    </div>
+    <p id="learning-status" role="status" tabindex="-1"></p>
+    <div id="learning-list" class="learning-list"></div>
+  </main>
+</body>
+</html>
