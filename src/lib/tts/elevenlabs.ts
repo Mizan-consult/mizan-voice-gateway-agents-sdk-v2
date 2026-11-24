@@ -23,6 +23,7 @@ export async function streamElevenLabsSpeech(
   firstAudioTimeoutMs: number,
   onAudio: (audio: ArrayBuffer) => void,
   fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<{ bytes: number; chunks: number }> {
   const sampleRate = 24_000;
   const packetBytes = sampleRate * 2 / 5;
@@ -32,6 +33,7 @@ export async function streamElevenLabsSpeech(
     outputFormat: "pcm_24000",
     timeoutMs: 30_000,
     firstAudioTimeoutMs,
+    signal,
     onChunk(pcm) {
       if (carry !== undefined) {
         const aligned = new Uint8Array(pcm.length + 1);

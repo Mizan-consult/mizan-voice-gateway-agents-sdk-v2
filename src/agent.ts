@@ -7,7 +7,7 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { DEFAULT_GOOGLE_TTS_MODEL, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
+import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import {
@@ -91,6 +91,8 @@ export interface Env extends TracingEnv {
   GOOGLE_TTS_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
   GOOGLE_TTS_STREAM_MODEL?: string;
+  GOOGLE_CHIRP_URL?: string;
+  MIZAN_CHIRP_TOKEN?: string;
   TTS_PROVIDER?: string;
   TTS_FALLBACK_PROVIDER?: string;
   TTS_STREAM_ONLY?: string;
@@ -114,7 +116,8 @@ type ChatMessage = { role: "user" | "assistant"; content: string };
 
 const MAX_TOOL_ROUNDS = 3;
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
-const PRIMARY_STREAM_TIMEOUT_MS = 4_000;
+const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
+const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
@@ -157,6 +160,8 @@ export class MizanVoiceAgent extends Agent<Env> {
   private conversation: ChatMessage[] = [];
   private readonly playedVoiceClips = new Set<string>();
   private processingTurn = false;
+  private speechAbort: AbortController | null = null;
+  private googleRetryAt = 0;
   private lastProcessedTranscript = "";
   private lastProcessedAt = 0;
   private responseLanguage: "ar" | "en" = "ar";
@@ -480,6 +485,12 @@ export class MizanVoiceAgent extends Agent<Env> {
       if (this.contactPaused || this.aiPaused) return;
       if (control.type === "audio_format") {
         this.clientAudioFormat = control.encoding === "float32" ? "float32" : "linear16";
+        return;
+      }
+
+      if (control.type === "interrupt_audio") {
+        this.lastProcessedAt = 0;
+        this.speechAbort?.abort();
         return;
       }
 
@@ -834,10 +845,12 @@ export class MizanVoiceAgent extends Agent<Env> {
         }))
       );
     }
+    const speechAbort = new AbortController();
+    this.speechAbort = speechAbort;
     connection.send(JSON.stringify({ type: "status", status: "speaking" }));
 
     const ttsStart = Date.now();
-    const canSendAudio = () => !this.sessionClosed && !this.aiPaused &&
+    const canSendAudio = () => !speechAbort.signal.aborted && !this.sessionClosed && !this.aiPaused &&
       operationsEpoch === this.operationsEpoch;
     let googleAttemptMs: number | null = null;
     const sendFirstAudio = (audio: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
@@ -865,8 +878,14 @@ export class MizanVoiceAgent extends Agent<Env> {
       const elevenConfig = streamOnly && elevenKey && this.elevenLabsConfig?.voice_id
         ? { ...this.elevenLabsConfig, model_id: "eleven_v4_turbo" }
         : null;
+      const chirpUrl = this.env.GOOGLE_CHIRP_URL?.trim();
+      const chirpToken = this.env.MIZAN_CHIRP_TOKEN?.trim();
+      const chirp = chirpUrl && chirpToken ? { url: chirpUrl, token: chirpToken } : undefined;
       const attempts: Array<{ provider: "google" | "elevenlabs"; model: string; startupMs: number }> = [];
-      if (googleFirst) {
+      if (streamOnly && chirp) {
+        attempts.push({ provider: "google", model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
+      }
+      if (googleFirst && Date.now() >= this.googleRetryAt) {
         attempts.push({ provider: "google", model: preferredModel,
           startupMs: streamOnly ? PRIMARY_STREAM_TIMEOUT_MS : GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
       }
@@ -874,8 +893,11 @@ export class MizanVoiceAgent extends Agent<Env> {
         attempts.push({ provider: "elevenlabs", model: elevenConfig.model_id,
           startupMs: ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS });
       }
-      if (streamOnly && googleFirst && preferredModel !== DEFAULT_GOOGLE_TTS_MODEL) {
-        attempts.push({ provider: "google", model: DEFAULT_GOOGLE_TTS_MODEL, startupMs: STREAM_RECOVERY_BUDGET_MS });
+      // Try a supported alternate model after the independent provider. Keep a fallback
+      // even if ElevenLabs has no usable credentials or configured voice.
+      if (streamOnly && googleFirst) {
+        const model = preferredModel === FALLBACK_GOOGLE_TTS_MODEL ? DEFAULT_GOOGLE_TTS_MODEL : FALLBACK_GOOGLE_TTS_MODEL;
+        attempts.push({ provider: "google", model, startupMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
       }
 
       let sentChunks = 0;
@@ -900,12 +922,14 @@ export class MizanVoiceAgent extends Agent<Env> {
         try {
           const stats = await voiceTrace.step("stream-speech", "span", () =>
             provider === "elevenlabs" && elevenConfig
-              ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward)
+              ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward, fetch, speechAbort.signal)
               : streamGoogleSpeech(reply, googleKey, {
                   language: this.responseLanguage,
                   voiceName: this.env.GOOGLE_TTS_VOICE,
                   model,
+                  chirp: model === GOOGLE_CHIRP_TTS_MODEL ? chirp : undefined,
                   firstAudioTimeoutMs,
+                  signal: speechAbort.signal,
                 }, forward),
             {"langfuse.observation.metadata.tts_model": model, "langfuse.observation.metadata.tts_provider": provider},
             result => ({"langfuse.observation.metadata.audio_bytes": result.bytes}));
@@ -914,7 +938,13 @@ export class MizanVoiceAgent extends Agent<Env> {
           streamed = true;
           break;
         } catch (error) {
-          if (provider === "google") googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
+          if (!canSendAudio()) break;
+          if (provider === "google") {
+            googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
+            if (error instanceof Error && error.message === "Google streaming TTS HTTP 429" && model === preferredModel && elevenConfig) {
+              this.googleRetryAt = Date.now() + GOOGLE_RATE_LIMIT_COOLDOWN_MS;
+            }
+          }
           console.warn(provider === "google" ? "Google streaming unavailable" : "ElevenLabs streaming unavailable", {
             model,
             partial: sentChunks > 0,
@@ -954,6 +984,8 @@ export class MizanVoiceAgent extends Agent<Env> {
           type: "error", stage: "tts", message: "تعذر تشغيل صوت ميزان حاليًا."
         }));
       }
+    } finally {
+      this.speechAbort = null;
     }
 
     if((this.cmSession.handoff || this.cmSession.emergencyDetected) && !this.sessionClosed){
@@ -998,7 +1030,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(next)this.hadHumanHandoff=true;
     if(next===this.aiPaused)return;
     this.aiPaused=next;
-    if(next){this.deepgramSession?.close();this.deepgramSession=null;}
+    if(next){this.speechAbort?.abort();this.deepgramSession?.close();this.deepgramSession=null;}
     else {
       this.cmSession.handoff=null;this.cmSession.emergencyDetected=false;this.cmSession.endRequest=null;
       if(this.cmSession.state==='ENDED')this.cmSession.state='DATA_COLLECTION';
@@ -1069,6 +1101,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (this.activeConnection && this.activeConnection !== _connection) return;
     if (this.sessionClosed) return;
     this.sessionClosed = true;
+    this.speechAbort?.abort();
     this.contactPending=null; this.contactPaused=true;
     if(this.operationsTimer)clearInterval(this.operationsTimer);this.operationsTimer=null;
     if (this.callTimer) clearTimeout(this.callTimer);

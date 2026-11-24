@@ -75,6 +75,25 @@ LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS �
 Live voice requires Deepgram and a configured TTS provider. Set `TTS_PROVIDER` to select the
 primary provider explicitly. By default, Google is preferred when its key is present.
 
+
+### Optional Google Cloud Chirp 3 service
+
+The Worker uses Gemini Flash-Lite by default and gives it up to two seconds to deliver its first audio in streaming-only mode before trying ElevenLabs. A supported Gemini Flash model is the final streaming fallback.
+
+The optional Python 3.11+ service in `services/chirp-tts` runs on Uvicorn and converts Google Cloud Chirp 3 HD's gRPC stream to 24 kHz mono PCM over HTTPS. Deploy it as a separate ASGI service with Google Application Default Credentials for a project with the Cloud Text-to-Speech API enabled.
+
+```bash
+cd services/chirp-tts
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+Set `MIZAN_CHIRP_TOKEN` in the Python service environment before starting Uvicorn. Use an independently generated secret of at least 32 ASCII characters. Configure the Worker with the same `MIZAN_CHIRP_TOKEN` secret and set `GOOGLE_CHIRP_URL` to the full HTTPS endpoint ending in `/v1/speech`. With both bindings present in streaming-only mode, the Worker tries Chirp first and uses the usual Gemini and ElevenLabs fallback if Chirp fails before sending audio. The separate service has a `GET /healthz` endpoint. Keep the Uvicorn listener behind the hosting service's HTTPS ingress.
+
+Set `GOOGLE_TTS_ENDPOINT` to test a supported Google Cloud regional endpoint. The optional `GOOGLE_CHIRP_AR_VOICE` and `GOOGLE_CHIRP_EN_VOICE` override the default Kore voices for generic Arabic and US English. Evaluate Egyptian Arabic pronunciation and time to first audio on representative calls before enabling Chirp on the production Worker. The existing Gemini path applies explicit Cairo Egyptian styling.
+
 ---
 
 ## Setup

@@ -13,7 +13,11 @@ for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migrati
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,max_concurrent_sessions) VALUES ('hq','mizan-hq','Mizan Consult','general',3)`).run();
 await db.prepare(`INSERT INTO tenant_voice_config(tenant_slug,system_prompt) VALUES ('mizan-hq','legacy')`).run();
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,theme_color) VALUES ('tenant-b','tenant-b','المنشأة التجريبية','general','#cc9000')`).run();
-const env={DB:db,SESSION_SECRET:'browser-test-session-secret-with-more-than-32-characters',CONTACT_ENC_KEY:Buffer.alloc(32,23).toString('base64'),TENANT_CONFIG:{get:async()=>null,put:async()=>{},delete:async()=>{}},VOICE_WS_BASE:''};
+const env={DB:db,SESSION_SECRET:'browser-test-session-secret-with-more-than-32-characters',CONTACT_ENC_KEY:Buffer.alloc(32,23).toString('base64'),TENANT_CONFIG:{get:async()=>null,put:async()=>{},delete:async()=>{}},VOICE_WS_BASE:'',ASSETS:{fetch:async request=>{
+  const pathname=new URL(request.url).pathname;
+  if(pathname==='/brand/mizan-mark.webp')return new Response(fs.readFileSync('public'+pathname),{headers:{'Content-Type':'image/webp'}});
+  return new Response('Not found',{status:404});
+}}};
 const adminCookie=await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'mizan-hq'},env);
 const server=http.createServer(async(req,res)=>{
   try {
@@ -35,6 +39,8 @@ try {
   const page=await context.newPage(),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);await expect(page.getByRole('heading',{name:/يتحوّل إلى عمل/})).toBeVisible();
+  await expect.poll(()=>page.locator('.brand-mark img').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+  assert.equal((await page.request.get(base+'/unknown-page')).status(),404);
   const callLink=page.getByRole('link',{name:'جرّب مكالمة صوتية'});
   await expect(callLink).toHaveAttribute('href','/c/mizan-hq');
   assert.ok((await callLink.boundingBox()).height>=48);
@@ -64,9 +70,24 @@ try {
   // First-visit onboarding opens asynchronously; dismiss it through its UI.
   await page.locator('#mz-tour-close-btn').click();
   await page.getByText('طلبات عروض الأسعار',{exact:true}).click();
+  await expect(page.locator('.ct > .page:visible')).toHaveCount(1);
+  await expect(page.locator('#page-overview')).toHaveAttribute('hidden','');
+  await expect(page.locator('[data-page=quotes]')).toHaveAttribute('aria-current','page');
+  await page.locator('[data-page=tenants]').press('Enter');
+  await expect(page.locator('.ct > .page:visible')).toHaveCount(1);
+  await expect(page.locator('#page-quotes')).toBeHidden();
+  await expect(page.locator('.tb')).toHaveCSS('background-color','rgb(255, 255, 255)');
+  await page.locator('[data-page=quotes]').click();
   await expect(page.locator('#quote-requests-body')).toContainText('Browser Example');
   await page.locator('#quote-requests-body select').first().selectOption('contacting');
   await expect(page.locator('#quotes-status')).toContainText('تم تحديث الحالة');
+  await page.goto(base+'/client');
+  await page.locator('#mz-tour-close-btn').click();
+  await page.locator('[data-page=knowledge]').click();
+  await expect(page.locator('.ct > .page:visible')).toHaveCount(1);
+  await expect(page.locator('#page-overview')).toBeHidden();
+  await page.locator('[data-page=overview]').click();
+  await expect(page.locator('#page-knowledge')).toBeHidden();
   console.log('PASS desktop/mobile identity, navigation, quote failure/retry/success and authorized admin review');
 
   // Synthetic browser socket: no microphone data or contacts are sent to real providers.
@@ -143,6 +164,7 @@ try {
     for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.sin(i*2*Math.PI*440/16000)*2000,true);
     window.__voiceSockets[0].onmessage({data:buffer});
   });}
+  await page.evaluate(()=>window.__voiceSockets[0].emit({type:'status',status:'speaking'}));
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'status',status:'audio_first_chunk',
     ttsProvider:'google', turnToFirstAudioMs:1400,llmMs:600,googleFirstAudioMs:650,ttsToFirstAudioMs:650}));
   await emitAudio();await expect.poll(()=>page.evaluate(()=>playbackSources.size)).toBe(1);
@@ -154,10 +176,14 @@ try {
   await page.waitForTimeout(350);
   assert.equal(await page.evaluate(()=>playbackSources.size),1,'echo VAD cannot stop active audio');
   assert.equal(await page.evaluate(()=>window.__voiceSockets[0].frames),duringPlayback,'speaker echo must not enter STT');
+  await expect.poll(()=>page.evaluate(()=>playbackSources.size)).toBe(0);
+  assert.equal(await page.evaluate(()=>window.__voiceSockets[0].frames),duringPlayback,'streaming gaps keep STT gated');
+  await page.evaluate(()=>window.__voiceSockets[0].emit({type:'status',status:'audio_sent'}));
   await expect.poll(()=>page.evaluate(()=>playbackBusy)).toBe(false);
   await expect.poll(()=>page.evaluate(count=>window.__voiceSockets[0].frames>count,duringPlayback)).toBe(true);
   await emitAudio();await expect.poll(()=>page.evaluate(()=>playbackSources.size)).toBe(1);
   await page.locator('#interruptBtn').click();assert.equal(await page.evaluate(()=>playbackSources.size),0);
+  assert.ok(await page.evaluate(()=>window.__voiceSockets[0].sent.some(msg=>msg.type==='interrupt_audio')));
   await emitAudio();
   assert.equal(await page.evaluate(()=>playbackPending),0,'late packets from an interrupted reply must be discarded');
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'handoff',status:'human_required'}));

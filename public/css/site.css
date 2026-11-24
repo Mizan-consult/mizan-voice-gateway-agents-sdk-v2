@@ -3,8 +3,10 @@
 /* Shared Acoustic Intelligence palette for public, legal and company pages. */
 :root { --ice:#e8f7f9;--aqua:#7ce8f3;--deep:#071f35;--navy:#0b2d4b;--teal:#006875;--ink:#001d33;--line:#d1dfee;--paper:#f7f9fc; }
 body {background:#f7f9fc;color:#001d33;}
-.nav {background:rgba(255,255,255,.96);border-bottom:1px solid #d1dfee;}
-.brand-mark {background:linear-gradient(150deg,#0c355a,#071f35);}
+.nav {background:#fff;border-bottom:1px solid #d1dfee;}
+.brand-mark {background:#03282c;}
+.brand-mark img {display:block;max-width:100%;height:auto;}
+.hero-brand-mark {display:block;max-width:100%;height:auto;margin:0 auto 20px;}
 .btn {background:#006875;border-color:#006875;color:#fff;}
 .btn:hover {background:#004f58;border-color:#004f58;filter:none;}
 .btn.outline {background:#fff;color:#0b2d4b;border-color:#d1dfee;}

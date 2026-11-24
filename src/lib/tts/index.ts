@@ -18,7 +18,7 @@
 import { synthesizeElevenLabsSpeech } from "./elevenlabs";
 export { streamElevenLabsSpeech } from "./elevenlabs";
 import { synthesizeGoogleSpeech } from "./google";
-export { DEFAULT_GOOGLE_TTS_MODEL, streamGoogleSpeech } from "./google";
+export { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, streamGoogleSpeech } from "./google";
 import type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult } from "./types";
 
 export type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult, TtsVoiceConfig } from "./types";
