@@ -1,12 +1,19 @@
 'use strict';
 const el=id=>document.getElementById(id);
 const roles={orchestrator:'تنسيق المهام',spec:'المواصفات',quality:'مراجعة الجودة',build:'تحضير التغييرات البرمجية',test:'تحضير الاختبارات',release:'تحضير الإصدار',reception:'الاستقبال',growth:'النمو والمبيعات',content:'المحتوى',billing:'تقرير الاستخدام'};
-const states={queued:'في الانتظار',running:'قيد التنفيذ',review:'محتاج مراجعة',approved:'تم الاعتماد',rejected:'مرفوض',failed:'تعذّر التنفيذ',publishing:'جارٍ النشر',published:'تم النشر',check_delivery:'راجع التسليم في فيسبوك'};
-let settings={},manuals=[],generation=0;
+const states={queued:'في الانتظار',running:'قيد التنفيذ',review:'محتاج مراجعة',approved:'تم الاعتماد',rejected:'مرفوض',failed:'تعذّر التنفيذ',blocked:'متوقفة لحين التهيئة',publishing:'جارٍ النشر',published:'تم النشر',check_delivery:'راجع التسليم في فيسبوك'};
+const failureMessages={
+ executor_unconfigured:'الموافقة محفوظة. المهمة محتاجة تهيئة منفّذ الدور قبل الاستئناف.',
+ execution_failed:'المنفّذ رجّع خطأ أثناء تجهيز المهمة.',
+ empty_result:'المنفّذ خلّص من غير مسودة قابلة للمراجعة.',
+ execution_timeout:'انتهت مهلة التنفيذ. راجع نتيجة المهمة قبل أي محاولة جديدة.',
+ delivery_unknown:'راجع المنشورات في فيسبوك للتأكد من التسليم قبل أي محاولة جديدة.'
+};
+let settings={},manuals=[],generation=0,loadedTenant='',unavailableRoles=new Set();
 for(const [key,name] of Object.entries(roles))el('role').add(new Option(name,key));
 async function api(url,body){
  const response=await fetch(url,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- const data=await response.json();
+ const data=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(response.status===401?'سجّل دخولك بحساب الإدارة':data.error||'تعذر تنفيذ الطلب');
  return data;
 }
@@ -17,29 +24,63 @@ function render(tasks){
  el('schedule').textContent=settings.scheduled?'إيقاف المهام الدورية':'تفعيل المهام الدورية بتوقيت القاهرة';
  el('jobs').replaceChildren();
  if(!tasks.length)el('jobs').textContent='لسه مفيش مهام للمنشأة دي.';
- for(const task of tasks){
+ for(const task of [...tasks.filter(task=>task.state==='review'),...tasks.filter(task=>task.state!=='review')]){
   const article=document.createElement('article'),title=document.createElement('h3'),brief=document.createElement('p'),result=document.createElement('pre');
   title.textContent=roles[task.role]+' · '+states[task.state];brief.textContent=task.brief;result.textContent=task.result||'';
-  article.append(title,brief,result);
+  article.append(title,brief);
+  if(task.result)article.append(result);
+  if(task.failure_code && failureMessages[task.failure_code]){
+   const detail=document.createElement('p');
+   detail.textContent=failureMessages[task.failure_code];
+   article.append(detail);
+  }
   const add=(label,action)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>mutate(action,{id:task.id,page_id:settings.page_id});article.append(b);};
   if(task.state==='review'){add('اعتماد النسخة','approve');add('رفض','reject');}
+  if(task.state==='blocked'&&task.failure_code==='executor_unconfigured'&&!unavailableRoles.has(task.role))add('استئناف المهمة','resume');
   if(task.state==='approved'&&task.role==='content'&&settings.page_id)add('نشر على '+settings.page_name,'publish');
   el('jobs').append(article);
  }
 }
 async function load(){
  const slug=el('tenant').value,rev=++generation;
- el('workspace').disabled=true;el('manualbody').value='';el('manuals').textContent='';manuals=[];el('jobs').replaceChildren();el('token').value='';el('pageid').value='';el('page').textContent='';el('brief').value='';settings={};
+ el('workspace').disabled=true;
+ if(slug!==loadedTenant){
+  loadedTenant=slug;settings={};manuals=[];
+  for(const id of ['manualbody','token','pageid','brief'])el(id).value='';
+  for(const id of ['manuals','jobs','page'])el(id).textContent='';
+ }
  if(!slug){el('status').textContent='اختار منشأة.';return;}
- try{const data=await api(endpoint(slug));if(rev!==generation)return;el('tick').hidden=!data.preview;settings=data.settings||{};manuals=data.manuals||[];el('manuals').textContent=manuals.map(m=>m.name+' · v'+m.revision).join('، ')||'مفيش مراجع معتمدة لسه.';render(data.tasks);el('workspace').disabled=false;el('status').textContent='تم تحديث الحالة';}
- catch(e){if(rev===generation)el('status').textContent=e.message;}
+ el('status').textContent='جاري تحميل المهام…';
+ try{
+  const data=await api(endpoint(slug));
+  if(rev!==generation)return;
+  el('tick').hidden=!data.preview;
+  settings=data.settings||{};
+  manuals=data.manuals||[];
+  unavailableRoles=new Set(data.unavailableRoles||[]);
+  for(const option of el('role').options){
+   option.disabled=unavailableRoles.has(option.value);
+   option.text=roles[option.value]+(option.disabled?' — محتاج تهيئة':'');
+  }
+  const firstAvailable=[...el('role').options].find(option=>!option.disabled);
+  if(el('role').selectedOptions[0]?.disabled)el('role').value=firstAvailable?.value||'';
+  el('create-task').disabled=!firstAvailable;
+  el('manuals').textContent=manuals.map(m=>m.name+' · v'+m.revision).join('، ')||'مفيش مراجع معتمدة لسه.';
+  render(data.tasks);el('workspace').disabled=false;el('status').textContent='تم تحديث الحالة';
+ }catch(e){if(rev===generation)el('status').textContent=e.message;}
 }
 async function mutate(action,body){
  if(el('workspace').disabled)return;
  const slug=el('tenant').value;
  el('workspace').disabled=true;el('tenant').disabled=true;el('status').textContent='جارٍ التنفيذ…';
- try{await api(endpoint(slug,action),body);await load();}
- catch(e){el('status').textContent=e.message;el('workspace').disabled=false;}
+ try{
+  await api(endpoint(slug,action),body);
+  if(action==='create')el('brief').value='';
+  await load();
+ }catch(e){
+  await load();
+  el('status').textContent=e.message;
+ }
  finally{el('tenant').disabled=false;el('token').value='';}
 }
 el('tenant').onchange=load;el('refresh').onclick=load;

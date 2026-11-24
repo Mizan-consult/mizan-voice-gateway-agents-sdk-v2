@@ -38,6 +38,7 @@ export async function receiveDialogueAudio(
     outputFormat: "mp3_44100_128" | "pcm_24000";
     timeoutMs: number;
     firstAudioTimeoutMs?: number;
+    signal?: AbortSignal;
     onChunk: (chunk: Uint8Array) => void;
   },
   fetcher: typeof fetch = fetch,
@@ -55,6 +56,9 @@ export async function receiveDialogueAudio(
     controller.abort(error);
     rejectPending?.(error);
   };
+  const cancel = () => abort("ElevenLabs speech synthesis cancelled");
+  options.signal?.addEventListener("abort", cancel, { once: true });
+  if (options.signal?.aborted) cancel();
   const timeout = setTimeout(() => abort("ElevenLabs speech synthesis timed out"), options.timeoutMs);
   const firstAudioTimeout = options.firstAudioTimeoutMs === undefined ? undefined
     : setTimeout(() => abort("ElevenLabs stream timed out before first audio"), options.firstAudioTimeoutMs);
@@ -65,6 +69,7 @@ export async function receiveDialogueAudio(
       signal: controller.signal
     });
     if (response.status !== 101 || !response.webSocket) {
+      await response.body?.cancel();
       // Provider bodies can contain text or credentials: do not expose them.
       throw new Error(`ElevenLabs WebSocket upgrade failed (HTTP ${response.status})`);
     }
@@ -119,6 +124,7 @@ export async function receiveDialogueAudio(
     if (controller.signal.aborted) throw controller.signal.reason;
     throw error;
   } finally {
+    options.signal?.removeEventListener("abort", cancel);
     clearTimeout(firstAudioTimeout);
     clearTimeout(timeout);
     try { socket?.close(1000, "Synthesis finished"); } catch { /* Already closed. */ }

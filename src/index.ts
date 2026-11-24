@@ -138,7 +138,7 @@ export default {
       });
     }
 
-    // Everything else → static assets (SPA fallback)
+    // Everything else → static assets or a 404
     return env.ASSETS.fetch(request);
   },
 
@@ -633,8 +633,16 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   const path = url.pathname;
   const company = path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/company(?:\/([a-z]+))?$/u);
   if (company) {
-    if(env.COMPANY_OPERATIONS !== 'enabled') return json({error:'تشغيل الفريق غير مفعّل في البيئة دي'},503);
-    return companyApi(request,env,company[1],company[2] || '',user.id);
+    if(env.COMPANY_OPERATIONS !== 'enabled') return json({error:'تشغيل الفريق غير مفعّل في البيئة دي',code:'company_disabled'},503);
+    try {
+      return await companyApi(request,env,company[1],company[2] || '',user.id);
+    } catch (error) {
+      if (error instanceof Error && /no such (?:table|column): (?:company_\w+|failure_code)\b/i.test(error.message)) {
+        console.error('Company schema unavailable');
+        return json({error:'جداول تشغيل الفريق محتاجة ترقية قاعدة البيانات',code:'company_schema_unavailable'},503);
+      }
+      throw error;
+    }
   }
   const opsMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(billing|usage|metrics|reports\/weekly)$/u);
   const zohoMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(integrations\/zoho\/(?:crm|desk|bookings)(?:\/(?:verify|availability))?|integrations\/zoho\/exports|sessions\/[\w-]{1,128}\/zoho\/(?:crm|desk)(?:\/reconcile)?)$/u);
@@ -1034,7 +1042,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <script>
     const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)};
     const debugLatency=new URLSearchParams(location.search).get('debug')==='latency';
-    let firstAudioTiming=null,discardReplyAudio=false,lastVoiceAt=-Infinity;
+    let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
     let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,connecting=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,connectTimer=null,playbackTime=0,endTicket=null;
     function notifyCallEnd(ticket=endTicket){
@@ -1059,7 +1067,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       audioSource.connect(fresh);
       audioSink=audioCtx.createGain();audioSink.gain.value=0;fresh.connect(audioSink);audioSink.connect(audioCtx.destination);
       fresh.port.onmessage=e=>{
-        if(audioNode!==fresh||privateContact.paused||!calling||!ws||ws.readyState!==WebSocket.OPEN||muted||humanPaused||playbackBusy||Date.now()<playbackResumeAt)return;
+        if(audioNode!==fresh||privateContact.paused||!calling||!ws||ws.readyState!==WebSocket.OPEN||muted||humanPaused||replyStreaming||playbackBusy||Date.now()<playbackResumeAt)return;
         const samples=new Int16Array(e.data);
         let energy=0;
         for(let i=0;i<samples.length;i+=8)energy+=samples[i]*samples[i];
@@ -1099,19 +1107,27 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         const AudioContextClass=window.AudioContext||window.webkitAudioContext;
         if(!AudioContextClass)throw new Error('المتصفح لا يدعم Web Audio API');
         const context=audioCtx=new AudioContextClass({sampleRate:16000});
-        await context.resume();
-        if(attempt!==callAttempt)return;
-        const workletCode="const CHUNK_SAMPLES=1024;class PCMProcessor extends AudioWorkletProcessor{constructor(){super();this._buffer=new Int16Array(CHUNK_SAMPLES);this._offset=0;this.port.onmessage=e=>{if(e.data&&e.data.type===\x27flush\x27&&this._offset>0){const s=this._buffer.slice(0,this._offset);this.port.postMessage(s.buffer,[s.buffer]);this._offset=0}}}process(inputs){const input=inputs[0];if(input&&input[0]){const f=input[0];for(let i=0;i<f.length;i++){const r=f[i],s=Number.isFinite(r)?Math.max(-1,Math.min(1,r)):0;this._buffer[this._offset++]=s<0?s*0x8000:s*0x7FFF;if(this._offset>=CHUNK_SAMPLES){const o=this._buffer.slice(0,CHUNK_SAMPLES);this.port.postMessage(o.buffer,[o.buffer]);this._offset=0}}}return true}}registerProcessor(\x27pcm-processor\x27,PCMProcessor);";const wbUrl=URL.createObjectURL(new Blob([workletCode],{type:'application/javascript'}));try{await context.audioWorklet.addModule(wbUrl)}catch{if(attempt===callAttempt)await context.audioWorklet.addModule('/pcm-processor.js')}finally{URL.revokeObjectURL(wbUrl)}
-        if(attempt!==callAttempt)return;
-        audioSource=audioCtx.createMediaStreamSource(stream);
-        connectMicrophone();
+        const loadWorklet=async()=>{
+          await context.resume();
+          if(attempt!==callAttempt)return;
+          const workletCode="const CHUNK_SAMPLES=1024;class PCMProcessor extends AudioWorkletProcessor{constructor(){super();this._buffer=new Int16Array(CHUNK_SAMPLES);this._offset=0;this.port.onmessage=e=>{if(e.data&&e.data.type===\x27flush\x27&&this._offset>0){const s=this._buffer.slice(0,this._offset);this.port.postMessage(s.buffer,[s.buffer]);this._offset=0}}}process(inputs){const input=inputs[0];if(input&&input[0]){const f=input[0];for(let i=0;i<f.length;i++){const r=f[i],s=Number.isFinite(r)?Math.max(-1,Math.min(1,r)):0;this._buffer[this._offset++]=s<0?s*0x8000:s*0x7FFF;if(this._offset>=CHUNK_SAMPLES){const o=this._buffer.slice(0,CHUNK_SAMPLES);this.port.postMessage(o.buffer,[o.buffer]);this._offset=0}}}return true}}registerProcessor(\x27pcm-processor\x27,PCMProcessor);";const wbUrl=URL.createObjectURL(new Blob([workletCode],{type:'application/javascript'}));try{await context.audioWorklet.addModule(wbUrl)}catch{if(attempt===callAttempt)await context.audioWorklet.addModule('/pcm-processor.js')}finally{URL.revokeObjectURL(wbUrl)}
+        };
+        const reserveCall=async()=>{
+          const response=await fetch('/api/voice/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TENANT_SLUG})});
+          if(!response.ok)throw new Error(response.status===429?'سعة المكالمات ممتلئة، حاول لاحقاً':'تعذر السماح بالمكالمة');
+          const ticket=await response.json();
+          if(ticket.endToken){
+            const closeTicket={slug:TENANT_SLUG,sessionId:ticket.sessionId,endToken:ticket.endToken};
+            if(attempt!==callAttempt)notifyCallEnd(closeTicket);
+            else endTicket=closeTicket;
+          }
+          return ticket;
+        };
         s.textContent='جاري الاتصال بالمساعد...';
-        const ticketResponse=await fetch('/api/voice/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TENANT_SLUG})});
-        if(!ticketResponse.ok)throw new Error(ticketResponse.status===429?'سعة المكالمات ممتلئة، حاول لاحقاً':'تعذر السماح بالمكالمة');
-        const ticket=await ticketResponse.json();
-        const closeTicket={slug:TENANT_SLUG,sessionId:ticket.sessionId,endToken:ticket.endToken};
-        if(attempt!==callAttempt){if(ticket.endToken)notifyCallEnd(closeTicket);return;}
-        endTicket=ticket.endToken?closeTicket:null;
+        const [,ticket]=await Promise.all([loadWorklet(),reserveCall()]);
+        if(attempt!==callAttempt)return;
+        audioSource=context.createMediaStreamSource(stream);
+        connectMicrophone();
         const socket=new WebSocket(WS_BASE+'/agents/mizan-voice-agent/'+TENANT_SLUG+'?session_id='+encodeURIComponent(ticket.sessionId)+'&call_token='+encodeURIComponent(ticket.token));
         ws=socket;
         socket.binaryType='arraybuffer';
@@ -1135,7 +1151,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             if(privateContact.handle(m))return;
             if(m.type==='handoff'){
               humanPaused=m.status==='human_required';
-              if(humanPaused){if(m.target!=='123')stopPlayback();pauseMicrophone();s.className='st action-needed';s.textContent=m.target==='123'?'حالة طارئة: اتصل بالإسعاف 123 فورًا.':'المساعد متوقف لطلب تدخل بشري.';}
+              if(humanPaused){replyStreaming=false;if(m.target!=='123')stopPlayback();pauseMicrophone();s.className='st action-needed';s.textContent=m.target==='123'?'حالة طارئة: اتصل بالإسعاف 123 فورًا.':'المساعد متوقف لطلب تدخل بشري.';}
               else {if(!privateContact.paused)resumeMicrophone();s.className='st';s.textContent='تم استئناف المساعد';}
               return;
             }
@@ -1145,6 +1161,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               w.classList.add('idle');
             }
             if(m.type==='error'){
+              replyStreaming=false;finishPlayback();
               console.error('Voice agent error:',{stage:m.stage||'unknown',message:m.message,details:m.details||null});
               s.textContent=m.message||'حدث خطأ في المساعد الصوتي';
               s.className='st error';
@@ -1163,10 +1180,14 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               s.className='st';
             }
             if(m.type==='status'&&m.status==='speaking'){
+              replyStreaming=true;document.getElementById('interruptBtn').hidden=false;
               discardReplyAudio=false;firstAudioTiming=null;document.getElementById('latencyMetric').hidden=true;
             }
             if(debugLatency&&m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.turnToFirstAudioMs)){
               firstAudioTiming=m;
+            }
+            if(m.type==='status'&&['audio_sent','audio_incomplete','audio_unavailable','listening'].includes(m.status)&&replyStreaming){
+              replyStreaming=false;finishPlayback();
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_incomplete'){
               s.textContent='الصوت اتقطع. ممكن تكرر طلبك.';s.className='st error';
@@ -1183,17 +1204,17 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         if(attempt===callAttempt){endCall();s.textContent=err.name==='NotAllowedError'?'لم يتم السماح باستخدام الميكروفون':err.message||'تعذر تهيئة الصوت';s.className='st error'}
       }
     }
-    function endCall(errorText){notifyCallEnd();humanPaused=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
+    function endCall(errorText){notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
       setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';document.getElementById('latencyMetric').hidden=true;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
     function finishPlayback(){
-      if(playbackSources.size||playbackPending)return;
+      if(replyStreaming||playbackSources.size||playbackPending)return;
       playbackBusy=false;playbackResumeAt=Date.now()+120;
       document.getElementById('interruptBtn').hidden=true;
       if(calling&&!humanPaused&&!privateContact.paused&&document.getElementById('status').textContent==='المساعد بيتكلم...')document.getElementById('status').textContent='متصل — تحدث الآن';
     }
-    function interruptAssistant(){discardReplyAudio=true;stopPlayback();if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent='اتفضل، قولّي طلبك';}
+    function interruptAssistant(){discardReplyAudio=true;replyStreaming=false;stopPlayback();if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'interrupt_audio'}));if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent='اتفضل، قولّي طلبك';}
     function stopPlayback(){
       playbackEpoch++;playbackPending=0;
       for(const source of playbackSources){try{source.stop()}catch(err){}}
@@ -1232,12 +1253,12 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         try{
           if(epoch!==playbackEpoch||!calling||!audioCtx)return;
           if(audioCtx.state==='suspended')await audioCtx.resume();
-          const buf=await audioCtx.decodeAudioData(blob.slice(0));
+          const buf=await audioCtx.decodeAudioData(blob);
           if(epoch!==playbackEpoch||!calling||!audioCtx)return;
           const source=audioCtx.createBufferSource();
           source.buffer=buf;
           source.connect(audioCtx.destination);
-          const startAt=Math.max(audioCtx.currentTime+0.025,playbackTime);
+          const startAt=playbackTime>audioCtx.currentTime?playbackTime:audioCtx.currentTime+0.025;
           playbackSources.add(source);
           source.onended=()=>{playbackSources.delete(source);finishPlayback()};
           source.start(startAt);

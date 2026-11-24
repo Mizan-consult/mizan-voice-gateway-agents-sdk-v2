@@ -8,6 +8,7 @@ on:
       - 'public/company.html'
       - 'public/js/company.js'
       - 'migration-009.sql'
+      - 'migration-010.sql'
       - 'tests/company*.mjs'
       - 'scripts/company-preview.mjs'
       - 'package*.json'

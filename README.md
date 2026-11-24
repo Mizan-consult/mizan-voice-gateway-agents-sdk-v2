@@ -75,6 +75,25 @@ LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS �
 Live voice requires Deepgram and a configured TTS provider. Set `TTS_PROVIDER` to select the
 primary provider explicitly. By default, Google is preferred when its key is present.
 
+
+### Optional Google Cloud Chirp 3 service
+
+The production configuration uses Gemini Flash-Lite and gives it up to two seconds to deliver its first audio before trying Gemini Flash. Set `ELEVENLABS_TTS_ENABLED` to `"true"` in an environment with an active ElevenLabs account to include it in failover.
+
+The optional Python 3.11+ service in `services/chirp-tts` runs on Uvicorn and converts Google Cloud Chirp 3 HD's gRPC stream to 24 kHz mono PCM over HTTPS. Deploy it as a separate ASGI service with Google Application Default Credentials for a project with the Cloud Text-to-Speech API enabled.
+
+```bash
+cd services/chirp-tts
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+Set `MIZAN_CHIRP_TOKEN` in the Python service environment before starting Uvicorn. Use an independently generated secret of at least 32 ASCII characters. Configure the Worker with the same `MIZAN_CHIRP_TOKEN` secret and set `GOOGLE_CHIRP_URL` to the full HTTPS endpoint ending in `/v1/speech`. With both bindings present in streaming-only mode, the Worker tries Chirp first and uses the usual Gemini and ElevenLabs fallback if Chirp fails before sending audio. The separate service has a `GET /healthz` endpoint. Keep the Uvicorn listener behind the hosting service's HTTPS ingress.
+
+Set `GOOGLE_TTS_ENDPOINT` to test a supported Google Cloud regional endpoint. The optional `GOOGLE_CHIRP_AR_VOICE` and `GOOGLE_CHIRP_EN_VOICE` override the default Kore voices for generic Arabic and US English. Evaluate Egyptian Arabic pronunciation and time to first audio on representative calls before enabling Chirp on the production Worker. The existing Gemini path applies explicit Cairo Egyptian styling.
+
 ---
 
 ## Setup
@@ -177,8 +196,8 @@ test, and no per-tenant rate limit on the LLM path.
   may omit this flag to use the clip and buffered-provider fallbacks.
 - Production prefers `gemini-3.8-flash-lite-tts` through the stateless
   [Google Interactions streaming API](https://aistudio.google.com/docs/speech-generation).
-  If the stream fails before audio begins, the configured ElevenLabs voice and then the legacy
-  Google model are eligible to stream the approved reply. Startup attempts share a 12-second
+  If the stream fails before audio begins, Gemini 3.8 Flash can stream the approved reply.
+  The current production configuration sets `ELEVENLABS_TTS_ENABLED = "false"`. Startup attempts share a 12-second
   budget. An interrupted stream retains the audio already delivered and shows a retry message.
 
 ---

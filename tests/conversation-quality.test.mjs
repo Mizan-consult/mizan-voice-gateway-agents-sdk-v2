@@ -231,20 +231,52 @@ await test('actual agent retains early turns and identity without a response tok
     env.GOOGLE_TTS_API_KEY='fixture-google-key';
     env.GOOGLE_TTS_STREAM_MODEL='gemini-3.8-flash-lite-tts';
     const requests=[];
-    globalThis.fetch=async (url)=>{
-      requests.push(String(url));
+    globalThis.fetch=async (url, options)=>{
+      requests.push({url:String(url),model:options.body ? JSON.parse(options.body).model : undefined});
       return new Response(null,{status:503});
     };
     globalThis.__mizanTestGenerate=async()=>({text:focusedReply,finishReason:'stop'});
     await agent.respondToTranscript(connection,'عايز أعرف عن باقة بداية');
     assert.equal(requests.length,3);
-    assert.match(requests[0],/\/interactions$/);
-    assert.match(requests[1],/elevenlabs\.io\/v1\/text-to-dialogue\/stream-input\?.*output_format=pcm_24000/);
-    assert.match(requests[2],/gemini-2\.5-flash-preview-tts:streamGenerateContent/);
+    assert.match(requests[0].url,/\/interactions$/);
+    assert.equal(requests[0].model, "gemini-3.8-flash-lite-tts");
+    assert.match(requests[1].url,/elevenlabs\.io\/v1\/text-to-dialogue\/stream-input\?.*output_format=pcm_24000/);
+    assert.match(requests[2].url,/\/interactions$/);
+    assert.equal(requests[2].model, "gemini-3.8-flash-tts");
     assert.equal(assetReads,1);
+    const ttsDisabledRequests = requests.length;
+    env.ELEVENLABS_TTS_ENABLED='false';
+    await agent.respondToTranscript(connection,'عايز أعرف مسار الصوت دلوقتي');
+    assert.deepEqual(requests.slice(ttsDisabledRequests).map(x=>x.model),['gemini-3.8-flash-lite-tts','gemini-3.8-flash-tts']);
+    delete env.ELEVENLABS_TTS_ENABLED;
     const trial=sends.slice(streamOnlyStart).map(message=>JSON.parse(message));
     assert.ok(trial.some(message=>message.status==='audio_unavailable'));
     assert.ok(trial.every(message=>message.type!=='transcript'&&message.type!=='conversation_state'));
+    // The browser control must end the provider stream before it sends audio or retries.
+    const liveOperations = {ai_paused:0, revision:0, expires_at:Date.now()/1000+60};
+    env.DB.prepare=()=>({bind:()=>({all:async()=>({results:[]}),first:async()=>liveOperations})});
+    agent.activeConnection=connection;
+    let notifyStarted;
+    const started=new Promise(resolve=>{notifyStarted=resolve;});
+    let cancelledRequests=0;
+    const unavailableFetch=globalThis.fetch;
+    globalThis.fetch=async (_url, {signal})=>{
+      cancelledRequests++;
+      return new Response(new ReadableStream({start(controller) {
+        signal.addEventListener('abort',()=>controller.error(signal.reason),{once:true});
+        notifyStarted();
+      }}));
+    };
+    const ongoing=agent.handleFinalTranscript(connection,'عايز أسمع عن باقة النمو','ar');
+    await started;
+    await agent.onMessage(connection,JSON.stringify({type:'interrupt_audio'}));
+    await ongoing;
+    assert.equal(agent.processingTurn,false);
+    assert.equal(cancelledRequests,1);
+    assert.equal(JSON.parse(sends.at(-1)).status,'listening');
+    agent.activeConnection=null;
+    globalThis.fetch=unavailableFetch;
+
     const visible=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
     assert.equal(visible.text,unrecorded);
     delete env.TTS_PROVIDER;

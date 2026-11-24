@@ -15,27 +15,27 @@
       <div class="lt"><b>Mizan Voice AI</b><span>SUPER ADMIN</span></div>
     </a>
     <nav class="nvs">
-      <a class="nv on" data-page="overview" onclick="showPage('overview', this)">
+      <a class="nv on" data-page="overview" href="#page-overview" aria-current="page" onclick="showPage('overview', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
         نظرة عامة
       </a>
-      <a class="nv" data-page="tenants" onclick="showPage('tenants', this)">
+      <a class="nv" data-page="tenants" href="#page-tenants" onclick="showPage('tenants', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4"></path></svg>
         المنشآت والعملاء
       </a>
-      <a class="nv" data-page="new-tenant" onclick="showPage('new-tenant', this)">
+      <a class="nv" data-page="new-tenant" href="#page-new-tenant" onclick="showPage('new-tenant', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg>
         إنشاء مساعد لمنشأة
       </a>
-      <a class="nv" data-page="guards" onclick="showPage('guards', this)">
+      <a class="nv" data-page="guards" href="#page-guards" onclick="showPage('guards', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
         الهوية والضوابط القطاعية
       </a>
-      <a class="nv" data-page="search" onclick="showPage('search', this)">
+      <a class="nv" data-page="search" href="#page-search" onclick="showPage('search', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
         محرك البحث الداخلي
       </a>
-      <a class="nv" data-page="quotes" onclick="showPage('quotes',this)">طلبات عروض الأسعار</a>
+      <a class="nv" data-page="quotes" href="#page-quotes" onclick="showPage('quotes',this); return false">طلبات عروض الأسعار</a>
       <a class="nv" href="/company.html">تشغيل الفريق وفيسبوك</a>
       <div class="nv-divider">بوابة المنشأة</div>
       <a class="nv" href="/client">
@@ -63,7 +63,7 @@
     </header>
 
     <main class="ct">
-      <div id="page-quotes" class="page"><div class="hd"><div><h1>طلبات عروض الأسعار المجانية</h1><p>بيانات التواصل متاحة للمدير العام فقط.</p></div><button id="refresh-quotes" class="btn" type="button">تحديث</button></div><label for="quote-status-filter">الحالة</label><select id="quote-status-filter"><option value="">كل الحالات</option><option value="new">جديد</option><option value="contacting">جارٍ التواصل</option><option value="closed">مغلق</option></select><p id="quotes-status" role="status"></p><div style="overflow-x:auto"><table><thead><tr><th>التاريخ</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>المنشأة</th><th>الخدمة</th><th>الطلب</th><th>الحالة</th></tr></thead><tbody id="quote-requests-body"></tbody></table></div></div>
+      <div id="page-quotes" class="page" hidden><div class="hd"><div><h1>طلبات عروض الأسعار المجانية</h1><p>بيانات التواصل متاحة للمدير العام فقط.</p></div><button id="refresh-quotes" class="btn" type="button">تحديث</button></div><label for="quote-status-filter">الحالة</label><select id="quote-status-filter"><option value="">كل الحالات</option><option value="new">جديد</option><option value="contacting">جارٍ التواصل</option><option value="closed">مغلق</option></select><p id="quotes-status" role="status"></p><div style="overflow-x:auto"><table><thead><tr><th>التاريخ</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>المنشأة</th><th>الخدمة</th><th>الطلب</th><th>الحالة</th></tr></thead><tbody id="quote-requests-body"></tbody></table></div></div>
       <!-- 1. OVERVIEW -->
       <div id="page-overview" class="page active">
         <div class="hd">
@@ -105,7 +105,7 @@
       </div>
 
       <!-- 2. TENANTS MANAGEMENT -->
-      <div id="page-tenants" class="page">
+      <div id="page-tenants" class="page" hidden>
         <div class="hd">
           <div><h1>إدارة المنشآت والعملاء</h1><p>كل منشأة أو شركة لها رابط مكالمة خاص (/c/slug) وإعدادات قطاع مستقلة</p></div>
           <button class="btn" onclick="showPage('new-tenant')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg> إضافة منشأة</button>
@@ -123,7 +123,7 @@
       </div>
 
       <!-- 3. CREATE NEW TENANT -->
-      <div id="page-new-tenant" class="page">
+      <div id="page-new-tenant" class="page" hidden>
         <div class="hd"><div><h1>إنشاء مساعد صوتي لمنشأة جديدة</h1><p>إعداد فوري للمنشأة وتوليد رابط المكالمة المخصص خلال ثوانٍ</p></div></div>
         <div class="card" style="max-width:660px">
           <div class="fld"><label class="l">اسم المنشأة أو الشركة</label><input id="nt-name" type="text" placeholder="مثال: مجموعة النور للأعمال والاستشارات"></div>
@@ -149,7 +149,7 @@
       </div>
 
       <!-- 4. GLOBAL IDENTITY & INDUSTRY GUARDS -->
-      <div id="page-guards" class="page">
+      <div id="page-guards" class="page" hidden>
         <div class="hd"><div><h1>شخصية ميزان وضوابط الأمان القطاعية</h1><p>الشخصية ثابتة في الكود؛ معلومات ومهام كل منشأة في إعداداتها الخاصة</p></div></div>
         <div class="g2">
           <div class="card">
@@ -170,7 +170,7 @@
       </div>
 
       <!-- 5. Internal text search over tenant names and calls -->
-      <div id="page-search" class="page">
+      <div id="page-search" class="page" hidden>
         <div class="hd">
           <div><h1>محرك البحث الداخلي الشامل</h1><p>بحث نصي في المنشآت وسجلات المكالمات</p></div>
           <span class="bd bl">بحث نصي متاح</span>
@@ -217,12 +217,20 @@ function showToast(msg) {
 }
 
 function showPage(name, navEl) {
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.nv').forEach(n => n.classList.remove('on'));
   const page = document.getElementById('page-' + name);
-  if (page) page.classList.add('active');
+  if (!page) return;
+  const changed = page.hidden;
+  document.querySelectorAll('.ct > .page').forEach(panel => {
+    panel.hidden = panel !== page;
+    panel.classList.toggle('active', panel === page);
+  });
   const activeNav = navEl || document.querySelector(`.nv[data-page="${name}"]`);
-  if (activeNav) activeNav.classList.add('on');
+  document.querySelectorAll('.nv[data-page]').forEach(link => {
+    link.classList.toggle('on', link === activeNav);
+    if (link === activeNav) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
 
   if (name === 'overview') loadOverview();
   if (name === 'tenants') loadTenants();

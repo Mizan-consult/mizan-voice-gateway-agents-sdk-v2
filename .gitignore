@@ -18,3 +18,7 @@ wrangler.staging.toml
 artifacts/
 test-results/
 playwright-report/
+
+# Local Python development
+.venv/
+__pycache__/
