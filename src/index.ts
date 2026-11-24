@@ -11,7 +11,7 @@
 //   - Static assets (SPA fallback)
 // ============================================================================
 
-import { MizanVoiceAgent, routeAgentRequest } from "./agent";
+import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./agent";
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
@@ -26,6 +26,7 @@ import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
+import { recoverLearningObservations } from "./lib/learning-observation";
 import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 
 // Re-export the Agent class so Wrangler can find it
@@ -39,6 +40,7 @@ import {companyApi,runCompany,type FleetBindings} from './lib/company';
 interface Env extends FleetBindings {
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
+  LEARNING_OBSERVATION_TENANT?: string;
   DB: D1Database;
   TENANT_CONFIG: KVNamespace;
   AUDIO_BUCKET?: R2Bucket;
@@ -56,18 +58,6 @@ interface Env extends FleetBindings {
   PRIMARY_LLM: string;
   FALLBACK_LLM: string;
   ENVIRONMENT: string;
-}
-
-interface BackgroundMessage {
-  type: "record_turn" | "end_session" | "record_usage";
-  eventId?: string;
-  occurredAt?: number;
-  tenantSlug: string;
-  sessionId: string;
-  speaker?: string;
-  transcript?: string;
-  latencyMs?: number;
-  turnIndex?: number;
 }
 
 const PCM_PROCESSOR_WORKLET_JS = "// PCM Processor — AudioWorkletNode\n// Converts Float32 audio (16,000 Hz mono) to 16-bit signed little-endian PCM (linear16)\n// and batches 2048 samples (4096 bytes / 128ms) per frame to minimize WebSocket event overhead.\n// Loaded via: audioCtx.audioWorklet.addModule('/pcm-processor.js')\n\nconst CHUNK_SAMPLES = 2048;\n\nclass PCMProcessor extends AudioWorkletProcessor {\n  constructor() {\n    super();\n    this._buffer = new Int16Array(CHUNK_SAMPLES);\n    this._offset = 0;\n    this.port.onmessage = (event) => {\n      if (event.data && event.data.type === 'flush') {\n        this._flushPartial();\n      }\n    };\n  }\n\n  _flushPartial() {\n    if (this._offset > 0) {\n      const slice = this._buffer.slice(0, this._offset);\n      this.port.postMessage(slice.buffer, [slice.buffer]);\n      this._offset = 0;\n    }\n  }\n\n  process(inputs) {\n    const input = inputs[0];\n    if (input && input[0]) {\n      const float32 = input[0];\n      for (let i = 0; i < float32.length; i++) {\n        const raw = float32[i];\n        const s = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;\n        this._buffer[this._offset++] = s < 0 ? s * 0x8000 : s * 0x7FFF;\n        if (this._offset >= CHUNK_SAMPLES) {\n          const out = this._buffer.slice(0, CHUNK_SAMPLES);\n          this.port.postMessage(out.buffer, [out.buffer]);\n          this._offset = 0;\n        }\n      }\n    }\n    return true;\n  }\n}\n\nregisterProcessor('pcm-processor', PCMProcessor);\n";
@@ -164,7 +154,9 @@ export default {
       } catch (err) {
         console.error("Background task failed:", {
           messageId: message.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: message.body?.type === "observe_learning"
+            ? "Observation transaction failed"
+            : err instanceof Error ? err.message : String(err),
         });
         message.retry({ delaySeconds: 30 });
       }
@@ -179,6 +171,9 @@ export default {
     ctx.waitUntil(Promise.all([
       cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
       expirePilots(env),
+      recoverLearningObservations(env, messages => env.BACKGROUND_QUEUE.sendBatch(messages)).catch(() => {
+        console.error("Could not recover pending learning observations");
+      }),
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
     ]));

@@ -50,7 +50,8 @@ import {
   buildClock,
   buildManagedSystemPrompt
 } from "./lib/conversation-manager/prompt";
-import { evaluateCall } from "./lib/conversation-manager/evaluator";
+import { evaluateCall, type ConversationEvaluation } from "./lib/conversation-manager/evaluator";
+import { observesTenant, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
 import {
   executeTenantBusinessAction,
   lookupCaller,
@@ -94,11 +95,14 @@ export interface Env extends TracingEnv {
   TTS_PROVIDER?: string;
   TTS_FALLBACK_PROVIDER?: string;
   TTS_STREAM_ONLY?: string;
+  LEARNING_OBSERVATION_TENANT?: string;
   MIZAN_VOICE_ID?: string;
   ENVIRONMENT: string;
 }
 
-export interface BackgroundMessage {
+export type BackgroundMessage = CallBackgroundMessage | LearningObservationMessage;
+
+interface CallBackgroundMessage {
   type: "record_turn" | "end_session" | "record_usage";
   eventId?: string;
   occurredAt?: number;
@@ -1087,18 +1091,18 @@ export class MizanVoiceAgent extends Agent<Env> {
     const endedAt = Math.floor(Date.now()/1000);
     try {await releaseVoiceCall(this.env.DB,this.tenantSlug,this.sessionId,endedAt);}
     catch {console.warn('Direct call close failed; attempting durable queue recovery');}
-    await this.env.BACKGROUND_QUEUE.send({
-      type: "end_session",
-      occurredAt:endedAt,
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId
-    });
-    await this.env.BACKGROUND_QUEUE.send({
-      type: "record_usage",
-      occurredAt:endedAt,
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId
-    });
+    const observeLearning = observesTenant(this.env,this.tenantSlug);
+    const closeMessages: CallBackgroundMessage[] = [
+      {type:"end_session",occurredAt:endedAt,tenantSlug:this.tenantSlug,sessionId:this.sessionId},
+      {type:"record_usage",occurredAt:endedAt,tenantSlug:this.tenantSlug,sessionId:this.sessionId},
+    ];
+    for (const message of closeMessages) {
+      try { await this.env.BACKGROUND_QUEUE.send(message); }
+      catch (error) {
+        if (!observeLearning) throw error;
+        console.warn("Could not enqueue call close event", {type:message.type});
+      }
+    }
 
     if (this.conversation.some((turn) => turn.role === "assistant")) {
       const confirmedPhone = this.cmSession.slots.phone?.value ?? "";
@@ -1137,16 +1141,27 @@ export class MizanVoiceAgent extends Agent<Env> {
 
       try {
         const evaluationTrace=VoiceTrace.start(this.env,this.sessionId,this.tenantSlug,"evaluate-call");
-        let evaluation;
+        let evaluation: ConversationEvaluation;
         try {evaluation=JSON.parse(this.protect(JSON.stringify(await evaluateCall(this.env.AI,this.env.PRIMARY_LLM,evalState,evaluationTrace))));}
         finally {await evaluationTrace.finish();}
-        await this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,evaluation_json) VALUES(?,?,?) ON CONFLICT(session_id,tenant_slug) DO UPDATE SET evaluation_json=excluded.evaluation_json`).bind(this.sessionId,this.tenantSlug,JSON.stringify(evaluation)).run();
-        await persistCallEvaluationAndLearnings(
-          this.env.DB,
-          this.sessionId,
-          this.tenantSlug,
-          evaluation
-        );
+        const storedEvaluation = observeLearning ? {...evaluation,candidate_learnings:[]} : evaluation;
+        const evaluationWrite = this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,evaluation_json)
+          VALUES(?,?,?) ON CONFLICT(session_id,tenant_slug) DO UPDATE SET evaluation_json=excluded.evaluation_json`)
+          .bind(this.sessionId,this.tenantSlug,JSON.stringify(storedEvaluation));
+        if (observeLearning) {
+          try {
+            const job = await stageLearningObservation(this.env,evaluationWrite,this.tenantSlug,this.sessionId,evaluation);
+            if (job) this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send(job).catch(() => {
+              console.warn("Learning job pending scheduled recovery");
+            }));
+          } catch {
+            console.error("Could not stage learning observation");
+            await evaluationWrite.run();
+          }
+        } else {
+          await evaluationWrite.run();
+          await persistCallEvaluationAndLearnings(this.env.DB,this.sessionId,this.tenantSlug,evaluation);
+        }
         await updateCallSessionOutcome(this.env.DB, this.sessionId, this.tenantSlug, {
           intentId: this.cmSession.intent,
           intentResolved: Boolean(this.cmSession.actionResult?.ok),

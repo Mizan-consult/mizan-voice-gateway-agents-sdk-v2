@@ -1,8 +1,10 @@
 import type { BackgroundMessage } from '../agent';
 import { redactPII } from './crypto';
 import {releaseVoiceCall} from './voice-access';
+import {processLearningObservation} from './learning-observation';
 
-export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:D1Database}): Promise<void> {
+export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:D1Database; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
+  if (msg.type === 'observe_learning') return processLearningObservation(env,msg);
   const eventId = msg.eventId ?? `${msg.type}:${msg.tenantSlug}:${msg.sessionId}:${msg.type === 'record_turn' ? `${msg.turnIndex ?? 0}:${msg.speaker ?? 'caller'}` : ''}`;
   const now = Math.floor(Date.now()/1000);
   const occurredAt = Number.isSafeInteger(msg.occurredAt) && msg.occurredAt! > 0 ? Math.min(now,msg.occurredAt!) : now;
