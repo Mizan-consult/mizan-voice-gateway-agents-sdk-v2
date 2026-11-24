@@ -14,6 +14,7 @@ export const DEFAULT_GOOGLE_TTS_VOICE = "Kore";
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const INTERACTIONS_TTS_MODELS = new Set([DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL]);
 const EGYPTIAN_STYLE = "Use a natural conversational Cairo Egyptian accent and short natural pauses.";
+const workerFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
 
 export interface GoogleTtsOptions {
   language: "ar" | "en";
@@ -56,7 +57,7 @@ function interactionsSpeechRequest(text: string, model: string, options: GoogleT
       type: "text", text,
       ...(options.language === "ar" ? { annotations: [{ type: "speech_metadata", style: EGYPTIAN_STYLE }] } : {}),
     }] }],
-    response_format: { type: "audio", mime_type: stream ? "audio/l16" : "audio/wav", sample_rate: 24000 },
+    response_format: { type: "audio" },
     generation_config: { speech_config: [{ voice: options.voiceName || DEFAULT_GOOGLE_TTS_VOICE }] },
     stream,
     store: false,
@@ -73,7 +74,7 @@ export async function synthesizeGoogleSpeech(
   text: string,
   apiKey: string,
   options: GoogleTtsOptions,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = workerFetch
 ): Promise<GoogleTtsResult> {
   const key = (apiKey || "").trim();
   if (!key) throw new Error("GOOGLE_TTS_API_KEY is not configured");
@@ -182,7 +183,7 @@ export async function streamGoogleSpeech(
   apiKey: string,
   options: GoogleTtsOptions,
   onAudio: (wav: ArrayBuffer) => void | Promise<void>,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = workerFetch
 ): Promise<{ bytes: number; chunks: number }> {
   const key = apiKey.trim();
   if (!key && !options.chirp) throw new Error("GOOGLE_TTS_API_KEY is not configured");
@@ -228,6 +229,7 @@ export async function streamGoogleSpeech(
   let chunks = 0;
   let carried: number | null = null;
   let sampleRate = 24000;
+  let phase = "request";
   const emit = async (decoded: Uint8Array) => {
     if (bytes + decoded.byteLength > MAX_AUDIO_BYTES) throw new Error("Google TTS streaming audio limit exceeded");
     bytes += decoded.byteLength;
@@ -271,10 +273,11 @@ export async function streamGoogleSpeech(
       headers: options.chirp
         ? { "Content-Type": "application/json", "Accept": "application/octet-stream", "Authorization": "Bearer " + options.chirp.token }
         : { "Content-Type": "application/json", "Accept": "text/event-stream", "x-goog-api-key": key },
-      redirect: "error",
+      redirect: "manual",
       signal,
       body: JSON.stringify(request),
     });
+    phase = "response";
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       throw new Error("Google streaming TTS HTTP " + response.status);
@@ -364,7 +367,12 @@ export async function streamGoogleSpeech(
     if (firstAudioTimedOut) throw new Error("Google streaming TTS timed out before first audio");
     if (controller.signal.aborted) throw new Error("Google streaming TTS timed out");
     if (!(error instanceof Error) || !error.message.startsWith("Google ")) {
-      throw new Error("Google streaming TTS interrupted");
+      const message = error instanceof Error ? error.message : "";
+      const cause = /illegal invocation/i.test(message) ? "fetch invocation"
+        : /different request|I\/O context/i.test(message) ? "Worker I/O context"
+        : /network|connection|socket|TLS/i.test(message) ? "connection"
+        : error instanceof TypeError ? "type error" : "unexpected error";
+      throw new Error(`Google streaming TTS ${phase} interrupted (${cause})`);
     }
     throw error;
   } finally {

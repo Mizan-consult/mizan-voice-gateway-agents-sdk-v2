@@ -58,7 +58,7 @@ await streamGoogleSpeech("مساء الخير", "test-secret", { language: "ar",
     const request = JSON.parse(options.body);
     assert.equal(request.store, false);
     assert.equal(request.stream, true);
-    assert.equal(request.response_format.mime_type, "audio/l16");
+    assert.deepEqual(request.response_format, {type:"audio"});
     assert.equal(request.generation_config.speech_config[0].voice, "Kore");
     assert.equal(request.input[0].content[0].text, "مساء الخير");
     assert.match(request.input[0].content[0].annotations[0].style, /Cairo Egyptian/);
@@ -77,7 +77,7 @@ const buffered = await synthesizeGoogleSpeech("hi", "test-secret", {language:"en
   const request = JSON.parse(options.body);
   assert.equal(request.model, "gemini-3.8-flash-lite-tts");
   assert.equal(request.stream, false);
-  assert.equal(request.response_format.mime_type, "audio/wav");
+  assert.deepEqual(request.response_format, {type:"audio"});
   return Response.json({steps:[{type:"model_output",content:[{
     type:"audio",data:delta.toString("base64"),mime_type:"audio/l16"
   }]}]});
@@ -100,6 +100,17 @@ await streamGoogleSpeech("مساء الخير", "gemini-do-not-forward", {langua
     return new Response(body, {headers:{"content-type":"application/octet-stream"}});
   });
 assert.deepEqual(Buffer.concat(chirpPackets), delta);
+
+await assert.rejects(streamGoogleSpeech("hi", "test-secret", {language:"en"}, () => {
+  assert.fail("a redirect must not be followed");
+}, async (_url, init) => {
+  assert.equal(init.redirect, "manual");
+  return new Response(null, {status:307, headers:{Location:"https://unexpected.example/"}});
+}), /Google streaming TTS HTTP 307/);
+
+await assert.rejects(streamGoogleSpeech("hi", "test-secret", {language:"en"}, () => {}, async () => {
+  throw new TypeError("Cannot perform I/O on behalf of a different request. test-secret");
+}), {message:"Google streaming TTS request interrupted (Worker I/O context)"});
 
 const abort = new AbortController();
 const cancelled = streamGoogleSpeech("hi", "test-secret", {language:"en",signal:abort.signal}, () => {
