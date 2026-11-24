@@ -124,12 +124,35 @@ interface CallBackgroundMessage {
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
 const MAX_TOOL_ROUNDS = 3;
+const PRIMARY_LLM_TIMEOUT_MS = 5_000;
+const FALLBACK_LLM_TIMEOUT_MS = 4_000;
+const TURN_GENERATION_BUDGET_MS = 11_000;
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
+
+async function generateBeforeDeadline<T>(deadline: number, generate: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const remaining = deadline - Date.now();
+  const timeoutError = new DOMException("Voice generation deadline reached", "TimeoutError");
+  if (remaining <= 0) throw timeoutError;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(timeoutError);
+        controller.abort(timeoutError);
+      }, remaining);
+    });
+    // Some inference transports only notice cancellation after their response arrives.
+    return await Promise.race([generate(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class MizanVoiceAgent extends Agent<Env> {
   // Current Agents SDK uses a keepAlive ref for live in-memory work; the old
@@ -726,38 +749,42 @@ export class MizanVoiceAgent extends Agent<Env> {
       // Preserve early identity, rejected examples and follow-up context for the
       // active call instead of silently dropping everything before five exchanges.
       const messages: ChatMessage[] = [...this.conversation, { role: "user", content: transcript }];
+      const deadline = Date.now() + TURN_GENERATION_BUDGET_MS;
+      const ai = createAI({ binding: this.env.AI });
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         const systemPrompt = buildPrompt();
         const generationStart = Date.now();
-        try {
-          const ai = createAI({ binding: this.env.AI });
-          const result = await voiceTrace.step("generate-response", "generation", () => generateText({
-            model: ai(this.env.PRIMARY_LLM as CloudflareLanguageModelId),
+        const generate = (model: string, temperature: number, timeoutMs: number) =>
+          generateBeforeDeadline(Math.min(deadline, Date.now() + timeoutMs), abortSignal => generateText({
+            model: ai(model as CloudflareLanguageModelId),
             system: systemPrompt,
             messages,
-            temperature: 0
-          }), {"langfuse.observation.model.name":this.env.PRIMARY_LLM}, generationUsage);
+            temperature,
+            abortSignal,
+            maxRetries: 0
+          }));
+        try {
+          const result = await voiceTrace.step("generate-response", "generation",
+            () => generate(this.env.PRIMARY_LLM, 0, PRIMARY_LLM_TIMEOUT_MS),
+            {"langfuse.observation.model.name":this.env.PRIMARY_LLM}, generationUsage);
           reply = result.text.trim();
           console.info("LLM response metadata", { model: this.env.PRIMARY_LLM, finishReason: result.finishReason,
             inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
           this.metrics.llmConsecutive = 0;
         } catch (primaryError) {
-          console.error("Primary LLM failed");
+          if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
+          console.error("Primary LLM failed", {timeout: primaryError instanceof DOMException && primaryError.name === "TimeoutError"});
           try {
-            const ai = createAI({ binding: this.env.AI });
-            const result = await voiceTrace.step("generate-fallback-response", "generation", () => generateText({
-              model: ai(this.env.FALLBACK_LLM as CloudflareLanguageModelId),
-              system: systemPrompt,
-              messages,
-              temperature: 0.4
-            }), {"langfuse.observation.model.name":this.env.FALLBACK_LLM}, generationUsage);
+            const result = await voiceTrace.step("generate-fallback-response", "generation",
+              () => generate(this.env.FALLBACK_LLM, 0.4, FALLBACK_LLM_TIMEOUT_MS),
+              {"langfuse.observation.model.name":this.env.FALLBACK_LLM}, generationUsage);
             reply = result.text.trim();
             console.info("LLM response metadata", { model: this.env.FALLBACK_LLM, finishReason: result.finishReason,
               inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
             this.metrics.llmConsecutive = 0;
           } catch (fallbackError) {
-            console.error("Fallback LLM failed");
+            console.error("Fallback LLM failed", {timeout: fallbackError instanceof DOMException && fallbackError.name === "TimeoutError"});
             this.metrics.llmErrors++;
             this.metrics.llmConsecutive++;
             reply =
@@ -768,6 +795,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         } finally {
           llmMs = (llmMs ?? 0) + Date.now() - generationStart;
         }
+        if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
 
         // Support optional structured `<tool_call>{"name":...,"input":...}</tool_call>` blocks if emitted by the model
         const toolMatch = reply.match(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/u);

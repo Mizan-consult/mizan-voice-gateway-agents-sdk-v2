@@ -152,7 +152,7 @@ await test('actual agent retains early turns and identity without a response tok
   let finishRecords;
   const pendingRecords=new Promise(resolve=>{finishRecords=resolve});
   const oldFetch=globalThis.fetch;
-  globalThis.__mizanTestGenerate=async options=>{calls.push(structuredClone(options));return {text:'ميزان بيقدّم مساعد صوتي يرد على استفسارات العملاء.',finishReason:'stop'};};
+  globalThis.__mizanTestGenerate=async ({abortSignal, ...options})=>{calls.push(structuredClone(options));return {text:'ميزان بيقدّم مساعد صوتي يرد على استفسارات العملاء.',finishReason:'stop'};};
   globalThis.fetch=async (url,options)=>{if(String(url).includes("text-to-dialogue"))return mockDialogueResponse(url,body=>audioRequests.push({url:String(url),body}));audioRequests.push({url:String(url),body:JSON.parse(options.body)});return new Response(new Uint8Array(160),{headers:{'content-type':'audio/mpeg'}});};
   const env={PRIMARY_LLM:'@cf/daily-co/phonellm-mini-alpha-2',FALLBACK_LLM:'@cf/deepseek-ai/deepseek-v4.1-flash-1017',AI:{},
     ELEVENLABS_TTS_KEY:'test-only',BACKGROUND_QUEUE:{send:()=>pendingRecords},VOICE_METRICS:{writeDataPoint:()=>{}},
@@ -252,6 +252,27 @@ await test('actual agent retains early turns and identity without a response tok
     const trial=sends.slice(streamOnlyStart).map(message=>JSON.parse(message));
     assert.ok(trial.some(message=>message.status==='audio_unavailable'));
     assert.ok(trial.every(message=>message.type!=='transcript'&&message.type!=='conversation_state'));
+
+    const originalTimer=globalThis.setTimeout;
+    const lookups=[];
+    let primarySignal;
+    try {
+      globalThis.setTimeout=(fn,delay,...args)=>originalTimer(fn,delay>4900&&delay<=5000?10:delay,...args);
+      globalThis.__mizanTestGenerate=async options=>{
+        lookups.push(options.model.modelId);
+        assert.equal(options.maxRetries,0);
+        if(lookups.length===1){
+          primarySignal=options.abortSignal;
+          return new Promise(()=>{});
+        }
+        return {text:focusedReply,finishReason:'stop'};
+      };
+      await agent.respondToTranscript(connection,'وضح لي الفرق بين الباقات');
+      assert.deepEqual(lookups,[env.PRIMARY_LLM,env.FALLBACK_LLM]);
+      assert.equal(primarySignal.aborted,true,'a hung model cannot keep the call waiting');
+    } finally {
+      globalThis.setTimeout=originalTimer;
+    }
     // The browser control must end the provider stream before it sends audio or retries.
     const liveOperations = {ai_paused:0, revision:0, expires_at:Date.now()/1000+60};
     env.DB.prepare=()=>({bind:()=>({all:async()=>({results:[]}),first:async()=>liveOperations})});
