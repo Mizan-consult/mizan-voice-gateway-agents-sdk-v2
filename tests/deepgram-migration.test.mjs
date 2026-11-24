@@ -383,7 +383,34 @@ class MockDeepgramSocket {
 
   assert.ok(!agentSource.includes("whisper-large-v3-turbo"), "Whisper STT must be removed from src/agent.ts");
   assert.ok(agentSource.includes("DeepgramStreamingSession"), "DeepgramStreamingSession must be integrated in src/agent.ts");
-  assert.match(agentSource, /language:\s*"ar"\s*\n\s*}\s*\)\s*;/, "Mizan Deepgram session must force Arabic-only language after all overrides");
+  const {MizanVoiceAgent}=await loadTsModule("src/agent.ts");
+  const connection={send(){}};
+  const socket=new MockDeepgramSocket();
+  const work=[];
+  const predictions=[];
+  let sttUrl;
+  const agent=new MizanVoiceAgent({name:"tenant-a:test-call",waitUntil:promise=>work.push(promise)},{
+    DEEPGRAM_API_KEY:"fixture-key",SMART_TURN_TENANT:"tenant-a",SMART_TURN_MODE:"assist",
+    AI:{run:async (model,input)=>{
+      predictions.push({model,input});
+      return {is_complete:true,probability:.99};
+    }},
+  });
+  Object.assign(agent,{initialized:true,activeConnection:connection,tenantSlug:"tenant-a",sessionId:"test-call",
+    deepgramConfigOverride:{language:"multi",webSocketFactory:async url=>{sttUrl=new URL(url);return socket;}}});
+  try {
+    agent.startStt(connection);
+    await Promise.resolve();
+    assert.equal(sttUrl.searchParams.get("language"),"ar","Deepgram stays Arabic after overrides");
+    for(let i=0;i<6;i++) await agent.onMessage(connection,new Int16Array(320).fill(2000+i*300));
+    for(let i=0;i<8;i++) await agent.onMessage(connection,new Int16Array(320));
+    await Promise.all(work);
+    assert.equal(socket.sentBinaryFrames.length,14);
+    assert.equal(predictions[0]?.model,"@cf/pipecat-ai/smart-turn-v2");
+    assert.ok(socket.sentControlMessages.some(message=>message.type==="Finalize"));
+  } finally {
+    agent.stopStt();
+  }
   assert.ok(agentSource.includes("eleven_v4_turbo"), "ElevenLabs model_id eleven_v4_turbo must be preserved");
   const { DEFAULT_MIZAN_VOICE_ID } = await loadTsModule("src/lib/tenant.ts");
   assert.equal(DEFAULT_MIZAN_VOICE_ID, "2DkHmQavK9V2UzTYrMYT", "Use the owner's selected ElevenLabs voice");

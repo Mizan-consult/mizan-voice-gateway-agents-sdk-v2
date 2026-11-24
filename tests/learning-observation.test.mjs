@@ -5,6 +5,8 @@ import {join} from 'node:path';
 import {importTs,SqliteD1} from './helpers/runtime.mjs';
 
 const {default:worker,MizanVoiceAgent}=await importTs('src/index.ts');
+const {readReviewedGuidance}=await importTs('src/lib/learning-observation.ts');
+const {buildManagedSystemPrompt}=await importTs('src/lib/conversation-manager/prompt.ts');
 const dir=mkdtempSync(join(tmpdir(),'mizan-learning-observation-'));
 const db=new SqliteD1(join(dir,'fixture.sqlite'));
 const tenant='tenant-observe';
@@ -123,7 +125,40 @@ try {
   assert.equal(foreign.some(msg=>msg.type==='observe_learning'),false);
   assert.equal(await count('learning_observation_events'),2);
   assert.equal(await count('learnings'),0);
-  console.log('PASS post-call observation, queue recovery, transactional retries, tenant isolation, and pending-only learning');
+
+  db.apply('migration-012.sql');
+  const applicationEnv={...env,LEARNING_APPLICATION_TENANT:tenant};
+  assert.deepEqual(await readReviewedGuidance(applicationEnv,tenant),[]);
+  const approved=merged.find(row=>row.category==='confirmation');
+  const tampered=merged.find(row=>row.category==='dialect');
+  await db.prepare('UPDATE learning_observation_candidates SET rule_ar=? WHERE fingerprint=?')
+    .bind('Untrusted text',tampered.fingerprint).run();
+  const decision=(row,revision,state)=>db.prepare(`INSERT INTO learning_observation_reviews
+    (tenant_slug,evaluator_version,fingerprint,revision,state,reviewer_id,reviewer_role)
+    VALUES(?,?,?,?,?,'reviewer','super_admin')`).bind(tenant,row.evaluator_version,row.fingerprint,revision,state).run();
+  await decision(approved,1,'approved');
+  await decision(tampered,1,'approved');
+  const reviewed=await readReviewedGuidance(applicationEnv,tenant);
+  assert.deepEqual(reviewed,[approved.rule_ar]);
+  assert.deepEqual(await readReviewedGuidance(applicationEnv,other),[]);
+  assert.deepEqual(await readReviewedGuidance(env,tenant),[]);
+
+  const context={
+    clock:{localTime:'10:00',todayIso:'2026-11-24',weekday:'الثلاثاء',timezone:'Africa/Cairo',greetingWord:'صباح الخير'},
+    business:{name:'Test business',agentName:'Test agent',hours:'',knowledge:''},
+    caller:{firstName:null,title:null,gender:'unknown',lastSummary:null,lastCallAt:null,email:null},
+  };
+  const prompt=buildManagedSystemPrompt({ctx:context,personContext:{role:'caller'},liveState:'',language:'ar',
+    learnings:['Legacy untrusted text'],reviewedGuidance:reviewed});
+  assert.ok(prompt.includes(approved.rule_ar));
+  assert.match(prompt,/<reviewed_conversation_guidance>/);
+  assert.doesNotMatch(prompt,/Legacy untrusted text|Untrusted text/);
+
+  await decision(approved,2,'pending');
+  assert.deepEqual(await readReviewedGuidance(applicationEnv,tenant),[]);
+  await decision(approved,3,'rejected');
+  assert.deepEqual(await readReviewedGuidance(applicationEnv,tenant),[]);
+  console.log('PASS post-call observation, transactional retries, tenant isolation, and approved guidance with rollback');
 } finally {
   rmSync(dir,{recursive:true,force:true});
 }

@@ -51,7 +51,8 @@ import {
   buildManagedSystemPrompt
 } from "./lib/conversation-manager/prompt";
 import { evaluateCall, type ConversationEvaluation } from "./lib/conversation-manager/evaluator";
-import { observesTenant, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { observesTenant, readReviewedGuidance, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { SMART_TURN_MODEL, SmartTurnDetector, smartTurnMode } from "./lib/smart-turn";
 import {
   executeTenantBusinessAction,
   lookupCaller,
@@ -99,6 +100,9 @@ export interface Env extends TracingEnv {
   TTS_FALLBACK_PROVIDER?: string;
   TTS_STREAM_ONLY?: string;
   LEARNING_OBSERVATION_TENANT?: string;
+  LEARNING_APPLICATION_TENANT?: string;
+  SMART_TURN_TENANT?: string;
+  SMART_TURN_MODE?: string;
   MIZAN_VOICE_ID?: string;
   ENVIRONMENT: string;
 }
@@ -161,6 +165,8 @@ export class MizanVoiceAgent extends Agent<Env> {
   private sessionClosed = false;
   private activeConnection: Connection | null = null;
   private deepgramSession: DeepgramStreamingSession | null = null;
+  private smartTurn: SmartTurnDetector | null = null;
+  private reviewedGuidance: string[] = [];
   private clientAudioFormat: "linear16" | "float32" = "linear16";
   private conversation: ChatMessage[] = [];
   private readonly playedVoiceClips = new Set<string>();
@@ -320,13 +326,17 @@ export class MizanVoiceAgent extends Agent<Env> {
     }, Math.min(MAX_CALL_SECONDS * 1000,this.callDeadline - Date.now()));
 
     // Close any pre-existing STT session to guarantee a single active Deepgram session per call
-    if (this.deepgramSession) {
-      this.deepgramSession.close();
-      this.deepgramSession = null;
-    }
+    this.stopStt();
 
     this.sessionClosed = false;
     this.activeConnection = connection;
+    // Do not delay readiness or first audio for optional guidance. Once loaded,
+    // the same snapshot applies to every subsequent turn in this call.
+    if (this.tenantSlug && this.env.LEARNING_APPLICATION_TENANT?.trim() === this.tenantSlug) {
+      this.ctx.waitUntil(readReviewedGuidance(this.env, this.tenantSlug)
+        .then(guidance => { if (this.activeConnection === connection) this.reviewedGuidance = guidance; })
+        .catch(() => console.warn("Reviewed learning unavailable")));
+    }
     this.releaseCallKeepAlive?.();
     this.releaseCallKeepAlive = await this.keepAlive();
 
@@ -334,7 +344,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(this.sessionClosed)return;
     if(!this.aiPaused)this.startStt(connection);
     this.operationsTimer=setInterval(()=>{void this.syncOperations(connection).catch(()=>{
-      this.aiPaused=true;this.deepgramSession?.close();this.deepgramSession=null;
+      this.aiPaused=true;this.stopStt();
       connection.send(JSON.stringify({type:'handoff',status:'human_required',auto_dial:false}));
     });},2000);
     connection.send(
@@ -350,8 +360,27 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private startStt(connection: Connection) {
-    this.deepgramSession?.close();
-    const session = new DeepgramStreamingSession(
+    this.stopStt();
+    const config: DeepgramStreamConfig = {
+      model: this.env.DEEPGRAM_MODEL || "nova-3",
+      encoding: "linear16",
+      sampleRate: 16000,
+      channels: 1,
+      endpointingMs: 300,
+      utteranceEndMs: 1000,
+      ...this.deepgramConfigOverride,
+      language: "ar"
+    };
+    const mode = smartTurnMode(this.env, this.tenantSlug ?? "");
+    const detector: SmartTurnDetector | null = mode && config.encoding === "linear16" && config.sampleRate === 16000 && config.channels === 1
+      ? new SmartTurnDetector(
+        mode,
+        audio => this.env.AI.run(SMART_TURN_MODEL, {audio}),
+        () => this.canDetectTurn(session) && session.finalizeUtterance(),
+        result => console.info("smart_turn", {mode, ...result})
+      )
+      : null;
+    const session: DeepgramStreamingSession = new DeepgramStreamingSession(
       (this.env.DEEPGRAM_API_KEY || "").trim(),
       {
         onInterimTranscript: (interimText) => {
@@ -371,12 +400,19 @@ export class MizanVoiceAgent extends Agent<Env> {
           // Raw VAD may be loudspeaker echo. Interruption requires the caller's explicit browser control; never cut TTS on SpeechStarted alone.
         },
         onFinalTranscript: async (finalText, _confidence, detectedLanguage) => {
+          detector?.reset();
           if (this.deepgramSession === session && !this.contactPaused && !this.aiPaused) await this.handleFinalTranscript(connection, finalText, detectedLanguage);
         },
+        onAudioSent: detector ? (pcm, rms) => {
+          if (!this.canDetectTurn(session)) return;
+          const prediction = detector.accept(pcm, rms);
+          if (prediction) this.ctx.waitUntil(prediction);
+        } : undefined,
         onError: (error) => {
           console.error("Deepgram STT stream error");
         },
         onStatus: (status) => {
+          if (status !== "connected") detector?.reset();
           if (this.sessionClosed || this.deepgramSession !== session) return;
           if (status === "connected" && this.contactPending?.phase === "resuming") {
             const id=this.contactPending.id; this.contactPending=null; this.contactPaused=false;
@@ -387,20 +423,24 @@ export class MizanVoiceAgent extends Agent<Env> {
           catch { /* caller disconnected */ }
         }
       },
-      {
-        model: this.env.DEEPGRAM_MODEL || "nova-3",
-        encoding: "linear16",
-        sampleRate: 16000,
-        channels: 1,
-        endpointingMs: 300,
-        utteranceEndMs: 1000,
-        ...this.deepgramConfigOverride,
-        language: "ar"
-      }
+      config
     );
 
     this.deepgramSession = session;
+    this.smartTurn = detector;
     void session.connect();
+  }
+
+  private stopStt(): void {
+    this.smartTurn?.reset();
+    this.smartTurn = null;
+    this.deepgramSession?.close();
+    this.deepgramSession = null;
+  }
+
+  private canDetectTurn(session: DeepgramStreamingSession): boolean {
+    return this.deepgramSession === session && !this.sessionClosed && !this.contactPaused &&
+      !this.aiPaused && !this.processingTurn;
   }
 
   private protect(text:string):string {
@@ -424,7 +464,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(!spec?.action || this.cmSession.actionResult?.ok) return;
     this.contactPending={id:crypto.randomUUID(),expires:Date.now()+300000,intent:this.cmSession.intent,phase:"editing"};
     this.contactPaused=true;
-    this.deepgramSession?.close(); this.deepgramSession=null;
+    this.stopStt();
     connection.send(JSON.stringify({type:"contact_required",requestId:this.contactPending.id,fields:["name","phone",...(spec.slots.some(s=>s.name==="email")?["email"]:[])],requiredFields:spec.slots.filter(s=>s.required).map(s=>s.name)}));
   }
 
@@ -500,6 +540,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
 
       if (control.type === "audio_end") {
+        this.smartTurn?.reset();
         this.deepgramSession?.finalizeUtterance();
       }
       return;
@@ -996,7 +1037,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if((this.cmSession.handoff || this.cmSession.emergencyDetected) && !this.sessionClosed){
       const target=this.cmSession.emergencyDetected?'123':this.escalationPhone;
       this.hadHumanHandoff=true;this.aiPaused=true;this.handoffHoldRevision=this.operationsRevision;this.operationsEpoch++;
-      this.deepgramSession?.close();this.deepgramSession=null;
+      this.stopStt();
       connection.send(JSON.stringify({type:'handoff',status:'human_required',target,auto_dial:false}));
       await this.env.DB.batch([
         this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,ai_paused,escalation_target,revision) VALUES(?,?,1,?,1)
@@ -1035,7 +1076,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(next)this.hadHumanHandoff=true;
     if(next===this.aiPaused)return;
     this.aiPaused=next;
-    if(next){this.speechAbort?.abort();this.deepgramSession?.close();this.deepgramSession=null;}
+    if(next){this.speechAbort?.abort();this.stopStt();}
     else {
       this.cmSession.handoff=null;this.cmSession.emergencyDetected=false;this.cmSession.endRequest=null;
       if(this.cmSession.state==='ENDED')this.cmSession.state='DATA_COLLECTION';
@@ -1097,7 +1138,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       escalationPhone: this.escalationPhone,
       ctx: safeContext,
       personContext: {role:"caller"},
-      learnings: [],
+      reviewedGuidance: this.reviewedGuidance,
       liveState,
       language
     });
@@ -1116,10 +1157,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.releaseCallKeepAlive?.();
     this.releaseCallKeepAlive = null;
 
-    if (this.deepgramSession) {
-      this.deepgramSession.close();
-      this.deepgramSession = null;
-    }
+    this.stopStt();
 
     if (!this.tenantSlug || !this.sessionId) return;
 

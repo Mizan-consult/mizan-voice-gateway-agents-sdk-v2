@@ -31,6 +31,36 @@ interface ObservationEnv {
   LEARNING_OBSERVATION_TENANT?: string;
 }
 
+interface ApplicationEnv {
+  DB: D1Database;
+  LEARNING_APPLICATION_TENANT?: string;
+}
+
+export async function readReviewedGuidance(env: ApplicationEnv, tenantSlug: string): Promise<string[]> {
+  if (!tenantSlug || env.LEARNING_APPLICATION_TENANT?.trim() !== tenantSlug) return [];
+
+  const {results} = await env.DB.prepare(`
+    SELECT c.category, c.rule_ar
+    FROM learning_observation_candidates c
+    WHERE c.tenant_slug = ? AND c.evaluator_version = ?
+      AND (
+        SELECT r.state FROM learning_observation_reviews r
+        WHERE r.tenant_slug = c.tenant_slug AND r.evaluator_version = c.evaluator_version
+          AND r.fingerprint = c.fingerprint
+        ORDER BY r.revision DESC LIMIT 1
+      ) = 'approved'
+    ORDER BY c.evidence_count DESC, c.max_confidence DESC, c.fingerprint
+    LIMIT 16
+  `).bind(tenantSlug, evaluatorVersion).all<{category: string; rule_ar: string}>();
+
+  const rules = new Set<string>();
+  for (const {category, rule_ar} of results) {
+    if (isObservationCategory(category) && rule_ar === reviewRules[category]) rules.add(reviewRules[category]);
+    if (rules.size === 4) break;
+  }
+  return [...rules];
+}
+
 export function observesTenant(env: ObservationEnv, tenantSlug: string): boolean {
   return Boolean(tenantSlug) && env.LEARNING_OBSERVATION_TENANT?.trim() === tenantSlug;
 }

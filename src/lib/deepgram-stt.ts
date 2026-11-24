@@ -94,6 +94,7 @@ export interface DeepgramCallbacks {
   onInterimTranscript?: (text: string, confidence: number) => void;
   onFinalTranscript: (text: string, confidence: number, detectedLanguage: "ar" | "en") => void | Promise<void>;
   onSpeechStarted?: () => void;
+  onAudioSent?: (pcm: Uint8Array, rms: number) => void;
   onError?: (error: Error) => void;
   onStatus?: (status: "connected" | "reconnecting" | "unavailable") => void;
 }
@@ -526,7 +527,6 @@ export class DeepgramStreamingSession {
     if (this.ws && this.ws.readyState === 1) {
       try {
         this.ws.send(pcmBytes);
-        return true;
       } catch (err) {
         console.error("Deepgram audio send failed:", err);
         // Preserve this speech frame and reconnect instead of silently losing it.
@@ -541,6 +541,8 @@ export class DeepgramStreamingSession {
         this.scheduleReconnect();
         return false;
       }
+      this.callbacks.onAudioSent?.(pcmBytes, rms);
+      return true;
     }
 
     // Buffer a bounded window of non-silent audio while the initial WebSocket handshake completes
@@ -555,15 +557,17 @@ export class DeepgramStreamingSession {
   /**
    * Explicitly ask Deepgram to finalize any buffered server-side audio (`Finalize` message).
    */
-  finalizeUtterance(): void {
-    if (this.closed) return;
+  finalizeUtterance(): boolean {
+    if (this.closed) return false;
     if (this.ws && this.ws.readyState === 1) {
       try {
         this.ws.send(JSON.stringify({ type: "Finalize" }));
+        return true;
       } catch {
         // Ignore send errors
       }
     }
+    return false;
   }
 
   private flushPendingAudio(): void {

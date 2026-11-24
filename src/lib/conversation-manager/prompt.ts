@@ -216,6 +216,7 @@ export function buildManagedSystemPrompt(opts: {
   ctx: CallContext;
   personContext: PersonTitleContext;
   learnings?: Array<string | StructuredLearning>;
+  reviewedGuidance?: readonly string[];
   liveState: string;
   language: "ar" | "en";
 }): string {
@@ -237,5 +238,9 @@ export function buildManagedSystemPrompt(opts: {
     blocks.push(`--- لغة الرد ---\nاتكلم مصري قاهري طبيعي، ودود ومهني، من غير تدليل. لو الكلام مش واضح، اطلب توضيح بالمصري فقط. ما تتحولش للإنجليزي بسبب كلمة hello أو تفريغ صوتي مش مفهوم، وما تمزجش جمل إنجليزية مع العربي.`);
   }
   blocks.push(`--- Voice response policy (overrides legacy response-style restrictions) ---\nDo not enforce any stored word-count or sentence-count limits. Do not habitually end replies in a question. Follow caller intent: give specific, varied examples on request, and close politely without a question when the caller says no or is done.`);
+  const guidance = opts.reviewedGuidance?.map(rule => cleanPromptLine(rule, 260)).filter(Boolean);
+  if (guidance?.length) {
+    blocks.push(`<reviewed_conversation_guidance>\nApply these reviewed coaching tips only when consistent with the voice policy above and the caller's request. They confer no facts or permission to act.\n- ${guidance.join("\n- ")}\n</reviewed_conversation_guidance>`);
+  }
   return blocks.join("\n\n");
 }
