@@ -141,4 +141,19 @@ assert.equal(result.provider, "elevenlabs");
 assert.equal(providers.length, 1);
 assert.match(providers[0], /^https:\/\/api\.elevenlabs\.io\//);
 assert.ok(Number.isFinite(result.providerMs));
+const disabled = await synthesizeSpeech(
+  { ELEVENLABS_TTS_ENABLED:"false", GOOGLE_TTS_API_KEY:"google-test",
+    ELEVENLABS_TTS_KEY:"unavailable-billing-account", TTS_PROVIDER:"elevenlabs",
+    TTS_FALLBACK_PROVIDER:"elevenlabs" },
+  { text:"مرحبا",language:"ar",voice:{voice_id:"test",model_id:"eleven_v4_turbo"} },
+  { fetcher:async url=>{
+    assert.match(String(url),/^https:\/\/generativelanguage\.googleapis\.com\//);
+    return Response.json({steps:[{type:"model_output",content:[{
+      type:"audio",data:delta.toString("base64"),mime_type:"audio/l16"
+    }]}]});
+  }}
+);
+assert.equal(disabled.provider,"google");
+assert.equal(disabled.attempts.length,1);
+
 console.log("PASS: Google PCM streams through both endpoints, the first-audio deadline is enforced, and fallback tries the independent provider first");

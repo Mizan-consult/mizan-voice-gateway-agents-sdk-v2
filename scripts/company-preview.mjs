@@ -10,7 +10,7 @@ import {SqliteD1,importTs} from '../tests/helpers/runtime.mjs';
 export async function startPreview(port=0) {
  const temporary=mkdtempSync(join(tmpdir(),'company-preview-'));
  const db=new SqliteD1(join(temporary,'db.sqlite'));
- for(const file of ['schema.sql',...Array.from({length:9},(_,i)=>'migration-'+String(i+1).padStart(3,'0')+'.sql')])db.apply(file);
+ for(const file of ['schema.sql',...Array.from({length:10},(_,i)=>'migration-'+String(i+1).padStart(3,'0')+'.sql')])db.apply(file);
  for(const [slug,name] of [['demo-a','منشأة ألف'],['demo-b','منشأة باء']])await db.prepare('INSERT INTO tenants(id,slug,name) VALUES(?,?,?)').bind(slug,slug,name).run();
  const {default:worker}=await importTs('src/index.ts');
  const {runCompany}=await importTs('src/lib/company.ts');

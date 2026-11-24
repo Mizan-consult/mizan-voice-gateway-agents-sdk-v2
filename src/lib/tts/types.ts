@@ -17,6 +17,7 @@ export interface TtsVoiceConfig {
 }
 
 export interface TtsEnv {
+  ELEVENLABS_TTS_ENABLED?: string;
   ELEVENLABS_TTS_KEY?: string;
   ELEVENLABS_API_KEY?: string;
   GOOGLE_TTS_API_KEY?: string;

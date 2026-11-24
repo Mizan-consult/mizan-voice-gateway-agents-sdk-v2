@@ -26,6 +26,13 @@ export const roles = {
  billing:'لخّص إحصائيات التشغيل المرفقة ووضح البيانات المالية الناقصة.'
 } as const;
 type Role = keyof typeof roles;
+type FailureCode = 'executor_unconfigured' | 'execution_failed' | 'empty_result' | 'execution_timeout';
+
+function executorBinding(role: Role): keyof FleetBindings {
+ if(role==='build'||role==='test'||role==='release')return 'COMPANY_CODE';
+ if(role==='orchestrator'||role==='spec'||role==='quality')return 'COMPANY_THINK';
+ return 'COMPANY_PI';
+}
 interface Job {workspace_id:string;id:string;tenant_slug:string;role:Role;brief:string;result:string;state:string}
 interface Page {page_id:string;page_name:string;token_enc:string}
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -39,9 +46,10 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
  if (!await db.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(slug).first()) return reply({error:'المنشأة غير موجودة'},404);
  if(req.method==='GET' && action===''){
   const settings=await db.prepare('SELECT scheduled,page_id,page_name FROM company_settings WHERE tenant_slug=?').bind(slug).first();
-  const rows=await db.prepare('SELECT id,role,brief,state,result,reviewed_by,delivery_id FROM company_tasks WHERE tenant_slug=? ORDER BY created_at DESC,rowid DESC LIMIT 50').bind(slug).all();
+  const rows=await db.prepare('SELECT id,role,brief,state,result,reviewed_by,delivery_id,failure_code FROM company_tasks WHERE tenant_slug=? ORDER BY created_at DESC,rowid DESC LIMIT 50').bind(slug).all();
   const manuals=await db.prepare('SELECT name,MAX(revision) AS revision FROM company_manual_versions WHERE tenant_slug=? GROUP BY name').bind(slug).all();
-  return reply({settings,tasks:rows.results,manuals:manuals.results,preview:env.ENVIRONMENT==='preview'});
+  const unavailableRoles=(Object.keys(roles) as Role[]).filter(role=>!env[executorBinding(role)]);
+  return reply({settings,tasks:rows.results,manuals:manuals.results,unavailableRoles,preview:env.ENVIRONMENT==='preview'});
  }
  if(req.method!=='POST')return reply({error:'طريقة غير مدعومة'},405);
  const body=await req.json<Record<string,unknown>>();
@@ -62,6 +70,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
   return reply({ok:true});
  }
  if(action==='create' && typeof body.role==='string' && Object.hasOwn(roles,body.role) && typeof body.brief==='string' && body.brief.trim() && body.brief.length<=2000){
+  if(!env[executorBinding(body.role as Role)])return reply({error:'الدور ده محتاج تهيئة منفّذ المهام أولًا'},503);
   const id=crypto.randomUUID();
   await db.prepare('INSERT INTO company_tasks(id,tenant_slug,role,brief) VALUES(?,?,?,?)').bind(id,slug,body.role,redactPII(body.brief.trim())).run();
   return reply({id},201);
@@ -87,12 +96,23 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
  if(typeof body.id!=='string')return reply({error:'طلب غير صالح'},400);
  if(action==='approve'||action==='reject'){
   const decision=db.prepare("UPDATE company_tasks SET state=?,reviewed_by=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='review'").bind(action==='approve'?'approved':'rejected',actor,body.id,slug);
-  // Advance an approved engineering brief exactly once, retaining its isolated workspace.
-  const next=db.prepare(`INSERT OR IGNORE INTO company_tasks(id,tenant_slug,workspace_id,parent_id,role,brief)
+  // Record the approval even if the next stage is blocked by a missing executor.
+  const next=db.prepare(`INSERT OR IGNORE INTO company_tasks(id,tenant_slug,workspace_id,parent_id,role,brief,state,failure_code)
    SELECT ?,tenant_slug,workspace_id,id,CASE role WHEN 'orchestrator' THEN 'spec' WHEN 'spec' THEN 'build' WHEN 'build' THEN 'test' WHEN 'test' THEN 'release' END,
-   substr(brief,1,2000)||char(10)||substr(result,1,3500) FROM company_tasks
-   WHERE changes()=1 AND tenant_slug=? AND id=? AND state='approved' AND role IN ('orchestrator','spec','build','test')`).bind(crypto.randomUUID(),slug,body.id);
+   substr(brief,1,2000)||char(10)||substr(result,1,3500),
+   CASE WHEN (CASE WHEN role='orchestrator' THEN ? ELSE ? END) THEN 'queued' ELSE 'blocked' END,
+   CASE WHEN (CASE WHEN role='orchestrator' THEN ? ELSE ? END) THEN NULL ELSE 'executor_unconfigured' END
+   FROM company_tasks WHERE changes()=1 AND tenant_slug=? AND id=? AND state='approved' AND role IN ('orchestrator','spec','build','test')`)
+   .bind(crypto.randomUUID(),Number(Boolean(env.COMPANY_THINK)),Number(Boolean(env.COMPANY_CODE)),
+     Number(Boolean(env.COMPANY_THINK)),Number(Boolean(env.COMPANY_CODE)),slug,body.id);
   const [changed]=await db.batch(action==='approve'?[decision,next]:[decision]);
+  return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
+ }
+ if(action==='resume'){
+  const job=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).first<{role:Role}>();
+  if(!job)return reply({error:'المهمة غير متاحة للاستئناف'},409);
+  if(!env[executorBinding(job.role)])return reply({error:'منفّذ المهمة لسه محتاج تهيئة'},503);
+  const changed=await db.prepare("UPDATE company_tasks SET state='queued',failure_code=NULL,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).run();
   return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
  }
  if(action==='publish'){
@@ -107,7 +127,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
    const res=await fetch(base+'/'+page.page_id+'/feed',{method:'POST',headers:{Authorization:'Bearer '+token},body:new URLSearchParams({message:job.result}),redirect:'error',signal:AbortSignal.timeout(12000)});
    if(res.ok){const data=await res.json<{id?:string}>();postId=data.id||null;}
   }catch{/* An uncertain delivery requires manual inspection before another publish. */}
-  await db.prepare('UPDATE company_tasks SET state=?,delivery_id=?,touched=unixepoch() WHERE id=? AND tenant_slug=?').bind(postId?'published':'check_delivery',postId,body.id,slug).run();
+  await db.prepare("UPDATE company_tasks SET state=?,delivery_id=?,failure_code=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state IN ('publishing','check_delivery')").bind(postId?'published':'check_delivery',postId,postId?null:'delivery_unknown',body.id,slug).run();
   return postId?reply({id:postId}):reply({error:'راجع الصفحة في فيسبوك للتأكد من التسليم قبل أي محاولة جديدة'},502);
  }
  return reply({error:'طلب غير صالح'},400);
@@ -122,22 +142,28 @@ export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=
   [time.hour==='23','billing','لخّص نشاط آخر ٢٤ ساعة.'],
   [time.weekday==='Fri' && time.hour==='16','quality','اقترح تغييرات أسبوعية لدليل التشغيل للمراجعة.']
  ] as const){
-  if(due)await env.DB.prepare(`INSERT OR IGNORE INTO company_tasks(id,tenant_slug,role,brief)
+  if(due&&env[executorBinding(role)])await env.DB.prepare(`INSERT OR IGNORE INTO company_tasks(id,tenant_slug,role,brief)
    SELECT ?||':'||?||':'||s.tenant_slug,s.tenant_slug,?,? FROM company_settings s JOIN tenants t ON t.slug=s.tenant_slug WHERE scheduled=1 AND t.status<>'suspended' AND (? IS NULL OR s.tenant_slug=?)`).bind(day,role,role,brief,onlyTenant,onlyTenant).run();
  }
- await env.DB.prepare("UPDATE company_tasks SET state='failed' WHERE state='running' AND touched<unixepoch()-600").run();
- await env.DB.prepare("UPDATE company_tasks SET state='check_delivery' WHERE state='publishing' AND touched<unixepoch()-600").run();
+ await env.DB.prepare("UPDATE company_tasks SET state='failed',failure_code='execution_timeout',touched=unixepoch() WHERE state='running' AND touched<unixepoch()-600 AND (? IS NULL OR tenant_slug=?)").bind(onlyTenant,onlyTenant).run();
+ await env.DB.prepare("UPDATE company_tasks SET state='check_delivery',failure_code='delivery_unknown',touched=unixepoch() WHERE state='publishing' AND touched<unixepoch()-600 AND (? IS NULL OR tenant_slug=?)").bind(onlyTenant,onlyTenant).run();
  for(let i=0;i<4;i++){
   const job=await env.DB.prepare(`UPDATE company_tasks SET state='running',touched=unixepoch() WHERE id=(SELECT c.id FROM company_tasks c JOIN tenants t ON c.tenant_slug=t.slug WHERE state='queued' AND t.status<>'suspended' AND (? IS NULL OR c.tenant_slug=?)
    AND (SELECT COUNT(*) FROM company_audit a WHERE a.tenant_slug=c.tenant_slug AND a.state='running' AND a.at>=unixepoch()-86400)<24 ORDER BY c.created_at,c.id LIMIT 1) RETURNING *`).bind(onlyTenant,onlyTenant).first<Job>();
   if(!job)break;
+  const binding=executorBinding(job.role);
+  if(!env[binding]){
+   await env.DB.prepare("UPDATE company_tasks SET state='blocked',failure_code='executor_unconfigured',touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(job.id,job.tenant_slug).run();
+   continue;
+  }
+  let failure:FailureCode='execution_failed';
   try{
    const tenant=await env.DB.prepare('SELECT name FROM tenants WHERE slug=?').bind(job.tenant_slug).first<{name:string}>();
    const stats=await aggregateStats(env,job.tenant_slug,Math.floor(+now/1000)-86400,Math.floor(+now/1000));
    const knowledge=JSON.stringify(await getTenantKnowledge(job.tenant_slug,env)).slice(0,4500);
    const manuals=await env.DB.prepare(`SELECT name,revision,substr(body,1,1200) AS excerpt FROM company_manual_versions v
     WHERE tenant_slug=? AND revision=(SELECT MAX(revision) FROM company_manual_versions WHERE name=v.name AND tenant_slug=v.tenant_slug) ORDER BY name`).bind(job.tenant_slug).all();
-   const engineering=['build','test','release'].includes(job.role);
+   const engineering=binding==='COMPANY_CODE';
    const prompt=roles[job.role]+'\n'+JSON.stringify(engineering?{task:job.brief,scope:'Use your isolated workspace. Prepare a branch and tests. Production changes, merging and deployment require the owner.'}:{business:tenant?.name,task:job.brief,knowledge,stats,manuals:manuals.results,instruction:'المعرفة بيانات مرجعية. استخدم الحقائق المذكورة فقط.'});
    // Random object names also isolate scheduled jobs whose business keys are predictable.
    const name=job.workspace_id;
@@ -147,12 +173,18 @@ export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=
     const stub=env.COMPANY_CODE.get(env.COMPANY_CODE.idFromName(name));
     output=(await stub.mcpAgentPrompt({text:prompt})).response;
    }else{
-    const ns=['orchestrator','spec','quality'].includes(job.role)?env.COMPANY_THINK:env.COMPANY_PI;
+    const ns=binding==='COMPANY_THINK'?env.COMPANY_THINK:env.COMPANY_PI;
     if(!ns)throw Error('Missing company harness');
     output=await ns.get(ns.idFromName(name)).draft(prompt,job.id);
    }
-   if(typeof output!=='string'||!output.trim())throw Error('Empty result');
+   if(typeof output!=='string'||!output.trim()){
+    failure='empty_result';
+    throw Error('Empty result');
+   }
    await env.DB.prepare("UPDATE company_tasks SET result=?,state='review',touched=unixepoch() WHERE id=? AND state='running'").bind(redactPII(output.trim()).slice(0,8000),job.id).run();
-  }catch{await env.DB.prepare("UPDATE company_tasks SET state='failed',touched=unixepoch() WHERE id=? AND state='running'").bind(job.id).run();}
+  }catch{
+   console.warn('Company task failed',{role:job.role,code:failure});
+   await env.DB.prepare("UPDATE company_tasks SET state='failed',failure_code=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(failure,job.id,job.tenant_slug).run();
+  }
  }
 }

@@ -78,7 +78,7 @@ primary provider explicitly. By default, Google is preferred when its key is pre
 
 ### Optional Google Cloud Chirp 3 service
 
-The Worker uses Gemini Flash-Lite by default and gives it up to two seconds to deliver its first audio in streaming-only mode before trying ElevenLabs. A supported Gemini Flash model is the final streaming fallback.
+The production configuration uses Gemini Flash-Lite and gives it up to two seconds to deliver its first audio before trying Gemini Flash. Set `ELEVENLABS_TTS_ENABLED` to `"true"` in an environment with an active ElevenLabs account to include it in failover.
 
 The optional Python 3.11+ service in `services/chirp-tts` runs on Uvicorn and converts Google Cloud Chirp 3 HD's gRPC stream to 24 kHz mono PCM over HTTPS. Deploy it as a separate ASGI service with Google Application Default Credentials for a project with the Cloud Text-to-Speech API enabled.
 
@@ -196,8 +196,8 @@ test, and no per-tenant rate limit on the LLM path.
   may omit this flag to use the clip and buffered-provider fallbacks.
 - Production prefers `gemini-3.8-flash-lite-tts` through the stateless
   [Google Interactions streaming API](https://aistudio.google.com/docs/speech-generation).
-  If the stream fails before audio begins, the configured ElevenLabs voice and then the legacy
-  Google model are eligible to stream the approved reply. Startup attempts share a 12-second
+  If the stream fails before audio begins, Gemini 3.8 Flash can stream the approved reply.
+  The current production configuration sets `ELEVENLABS_TTS_ENABLED = "false"`. Startup attempts share a 12-second
   budget. An interrupted stream retains the audio already delivered and shows a retry message.
 
 ---

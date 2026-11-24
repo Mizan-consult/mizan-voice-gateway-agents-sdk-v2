@@ -9,6 +9,18 @@ try{
  await page.getByLabel('المنشأة',{exact:true}).selectOption('demo-a');
  await page.getByLabel('الدور').selectOption('content');
  await page.getByLabel('المطلوب').fill('اكتب بوست عن خدمات المنشأة');
+ const tasks='**/api/admin/tenants/demo-a/company';
+ await page.route(tasks,route=>route.fulfill({
+  status:503,contentType:'application/json',body:JSON.stringify({error:'تشغيل الفريق غير مفعّل في البيئة دي'})
+ }));
+ await page.getByRole('button',{name:'تحديث الحالة'}).click();
+ await expect(page.getByRole('status')).toContainText('تشغيل الفريق غير مفعّل');
+ await expect(page.getByRole('button',{name:'تحديث الحالة'})).toBeEnabled();
+ await expect(page.getByLabel('المطلوب')).toHaveValue('اكتب بوست عن خدمات المنشأة');
+ await page.unroute(tasks);
+ await page.getByRole('button',{name:'تحديث الحالة'}).click();
+ await expect(page.getByRole('status')).toContainText('تم تحديث الحالة');
+
  await page.getByRole('button',{name:'إضافة لقائمة التنفيذ'}).click();
  await expect(async()=>{await page.getByRole('button',{name:'تحديث الحالة'}).click();await expect(page.getByText('مسودة تجريبية للمراجعة')).toBeVisible({timeout:500});}).toPass({timeout:12000});
  await page.getByText('ربط صفحة فيسبوك',{exact:true}).click();

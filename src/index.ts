@@ -638,8 +638,16 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   const path = url.pathname;
   const company = path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/company(?:\/([a-z]+))?$/u);
   if (company) {
-    if(env.COMPANY_OPERATIONS !== 'enabled') return json({error:'تشغيل الفريق غير مفعّل في البيئة دي'},503);
-    return companyApi(request,env,company[1],company[2] || '',user.id);
+    if(env.COMPANY_OPERATIONS !== 'enabled') return json({error:'تشغيل الفريق غير مفعّل في البيئة دي',code:'company_disabled'},503);
+    try {
+      return await companyApi(request,env,company[1],company[2] || '',user.id);
+    } catch (error) {
+      if (error instanceof Error && /no such (?:table|column): (?:company_\w+|failure_code)\b/i.test(error.message)) {
+        console.error('Company schema unavailable');
+        return json({error:'جداول تشغيل الفريق محتاجة ترقية قاعدة البيانات',code:'company_schema_unavailable'},503);
+      }
+      throw error;
+    }
   }
   const opsMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(billing|usage|metrics|reports\/weekly)$/u);
   const zohoMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(integrations\/zoho\/(?:crm|desk|bookings)(?:\/(?:verify|availability))?|integrations\/zoho\/exports|sessions\/[\w-]{1,128}\/zoho\/(?:crm|desk)(?:\/reconcile)?)$/u);

@@ -244,6 +244,11 @@ await test('actual agent retains early turns and identity without a response tok
     assert.match(requests[2].url,/\/interactions$/);
     assert.equal(requests[2].model, "gemini-3.8-flash-tts");
     assert.equal(assetReads,1);
+    const ttsDisabledRequests = requests.length;
+    env.ELEVENLABS_TTS_ENABLED='false';
+    await agent.respondToTranscript(connection,'عايز أعرف مسار الصوت دلوقتي');
+    assert.deepEqual(requests.slice(ttsDisabledRequests).map(x=>x.model),['gemini-3.8-flash-lite-tts','gemini-3.8-flash-tts']);
+    delete env.ELEVENLABS_TTS_ENABLED;
     const trial=sends.slice(streamOnlyStart).map(message=>JSON.parse(message));
     assert.ok(trial.some(message=>message.status==='audio_unavailable'));
     assert.ok(trial.every(message=>message.type!=='transcript'&&message.type!=='conversation_state'));

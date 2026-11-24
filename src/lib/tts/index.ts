@@ -32,9 +32,14 @@ function asProvider(value: string | undefined): TtsProviderId | null {
   return PROVIDERS.includes(normalized as TtsProviderId) ? (normalized as TtsProviderId) : null;
 }
 
+export function elevenLabsTtsKey(env: TtsEnv): string {
+  if (env.ELEVENLABS_TTS_ENABLED?.trim().toLowerCase() === "false") return "";
+  return env.ELEVENLABS_TTS_KEY?.trim() || env.ELEVENLABS_API_KEY?.trim() || "";
+}
+
 function hasCredentials(provider: TtsProviderId, env: TtsEnv): boolean {
   if (provider === "elevenlabs") {
-    return Boolean((env.ELEVENLABS_TTS_KEY || env.ELEVENLABS_API_KEY || "").trim());
+    return Boolean(elevenLabsTtsKey(env));
   }
   return Boolean((env.GOOGLE_TTS_API_KEY || "").trim());
 }
@@ -49,14 +54,17 @@ export function isLibraryOnly(env: TtsEnv): boolean {
  * show what would be tried without making a request.
  */
 export function resolveProviderOrder(env: TtsEnv): TtsProviderId[] {
-  const forced = asProvider(env.TTS_PROVIDER);
-  const primary = forced ?? (hasCredentials("google", env) ? "google" : "elevenlabs");
-  const forcedFallback = asProvider(env.TTS_FALLBACK_PROVIDER);
+  const allowed = env.ELEVENLABS_TTS_ENABLED?.trim().toLowerCase() === "false"
+    ? PROVIDERS.filter(provider => provider !== "elevenlabs")
+    : PROVIDERS;
+  const forced = allowed.find(provider => provider === asProvider(env.TTS_PROVIDER));
+  const primary = forced ?? (allowed.length === 1 || hasCredentials("google", env) ? "google" : "elevenlabs");
+  const forcedFallback = allowed.find(provider => provider === asProvider(env.TTS_FALLBACK_PROVIDER));
   const secondary =
     forcedFallback ?? (primary === "elevenlabs" ? "google" : "elevenlabs");
 
   const ordered = [primary, secondary].filter(
-    (provider, index, list) => provider && list.indexOf(provider) === index
+    (provider, index, list) => allowed.includes(provider) && list.indexOf(provider) === index
   ) as TtsProviderId[];
 
   const usable = ordered.filter((provider) => hasCredentials(provider, env));
@@ -82,7 +90,7 @@ async function callProvider(
   timeoutMs?: number
 ): Promise<{ audio: ArrayBuffer; mimeType: string }> {
   if (provider === "elevenlabs") {
-    const key = env.ELEVENLABS_TTS_KEY || env.ELEVENLABS_API_KEY || "";
+    const key = elevenLabsTtsKey(env);
     return await synthesizeElevenLabsSpeech(request.text, key, request.voice, request.language, fetcher, timeoutMs);
   }
   return await synthesizeGoogleSpeech(

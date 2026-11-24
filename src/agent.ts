@@ -7,7 +7,7 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
+import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, elevenLabsTtsKey, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import {
@@ -86,6 +86,7 @@ export interface Env extends TracingEnv {
   DEEPGRAM_API_KEY?: string;
   DEEPGRAM_MODEL?: string;
   DEEPGRAM_LANGUAGE?: string;
+  ELEVENLABS_TTS_ENABLED?: string;
   ELEVENLABS_TTS_KEY?: string;
   ELEVENLABS_API_KEY?: string;
   GOOGLE_TTS_API_KEY?: string;
@@ -871,7 +872,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     try {
       const googleKey = this.env.GOOGLE_TTS_API_KEY?.trim() ?? "";
-      const elevenKey = (this.env.ELEVENLABS_TTS_KEY || this.env.ELEVENLABS_API_KEY || "").trim();
+      const elevenKey = elevenLabsTtsKey(this.env);
       const googleFirst = Boolean(googleKey) &&
         (streamOnly || (!isLibraryOnly(this.env) && resolveProviderOrder(this.env)[0] === "google"));
       const preferredModel = this.env.GOOGLE_TTS_STREAM_MODEL?.trim() || DEFAULT_GOOGLE_TTS_MODEL;
@@ -1060,6 +1061,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (!googlePrimary && !config?.voice_id) throw new Error("HQ voice config is unavailable");
     const result = await synthesizeSpeech(
       {
+        ELEVENLABS_TTS_ENABLED: this.env.ELEVENLABS_TTS_ENABLED,
         ELEVENLABS_TTS_KEY: this.env.ELEVENLABS_TTS_KEY,
         ELEVENLABS_API_KEY: this.env.ELEVENLABS_API_KEY,
         GOOGLE_TTS_API_KEY: this.env.GOOGLE_TTS_API_KEY,

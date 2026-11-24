@@ -30,6 +30,7 @@ VOICE_WS_BASE = "wss://voice.mizanconsult.com"
 PRIMARY_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 FALLBACK_LLM = "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
 TTS_STREAM_ONLY = "true"
+ELEVENLABS_TTS_ENABLED = "false"
 GOOGLE_TTS_STREAM_MODEL = "gemini-3.8-flash-lite-tts"
 
 # Workers AI — LLM inference
