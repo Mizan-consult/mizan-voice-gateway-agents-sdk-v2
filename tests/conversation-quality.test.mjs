@@ -340,7 +340,7 @@ await test('informational replies begin speaking before generation completes, wi
   };
   globalThis.__mizanTestGenerate = async () => { throw new Error('Unexpected model retry'); };
   try {
-    for (const scenario of ['early', 'false-confirmation', 'private-data', 'rate-limit', 'generation-error', 'interrupt']) {
+    for (const scenario of ['early', 'slow-continuation', 'false-confirmation', 'private-data', 'rate-limit', 'generation-error', 'interrupt']) {
       agent.googleRetryAt = 0;
       messages.length = 0;
       requests.length = 0;
@@ -352,10 +352,12 @@ await test('informational replies begin speaking before generation completes, wi
       const waitForTail = new Promise(resolve=>{openTail=resolve});
       globalThis.__mizanTestStream = options => {
         assert.equal(options.reasoning,'none');
+        assert.match(options.system,/start with a short, self-contained statement/);
         return {textStream:(async function*(){
           yield head;
           yield ' و';
           await waitForTail;
+          if (scenario === 'slow-continuation') await new Promise(resolve=>setTimeout(resolve,5200));
           if (scenario === 'generation-error') throw new Error('Synthetic model interruption');
           generationAborted = options.abortSignal.aborted;
           yield tail.slice(2);
@@ -364,7 +366,7 @@ await test('informational replies begin speaking before generation completes, wi
       const turn = agent.respondToTranscript(connection,'عايز أعرف إيه خدمات ميزان');
       try {
         for (let n=0; n<60 && !requests.length; n++) await new Promise(resolve=>setImmediate(resolve));
-        if (['early','generation-error','interrupt'].includes(scenario)) {
+        if (['early','slow-continuation','generation-error','interrupt'].includes(scenario)) {
           for (let n=0; n<60 && !statuses().includes('audio_first_chunk'); n++) await new Promise(resolve=>setImmediate(resolve));
           assert.deepEqual(requests.map(entry=>entry.text),[first]);
           assert.ok(messages.some(message=>message instanceof ArrayBuffer),'speech must be sent before model completes');
@@ -388,7 +390,7 @@ await test('informational replies begin speaking before generation completes, wi
         continue;
       }
       assert.equal(statuses().at(-1),scenario==='generation-error'?'audio_incomplete':'audio_sent');
-      if (scenario === 'early') assert.deepEqual(requests.map(entry=>entry.text),[first,tail.trim()]);
+      if (scenario === 'early' || scenario === 'slow-continuation') assert.deepEqual(requests.map(entry=>entry.text),[first,tail.trim()]);
       if (scenario === 'rate-limit') {
         assert.deepEqual(requests.map(entry=>entry.text),[first,first+tail]);
         assert.notEqual(requests[0].model,requests[1].model);

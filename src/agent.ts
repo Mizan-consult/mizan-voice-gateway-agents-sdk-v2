@@ -144,7 +144,9 @@ const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
 
-async function generateBeforeDeadline<T>(deadline: number, generate: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function generateBeforeDeadline<T>(
+  deadline: number, generate: (signal: AbortSignal) => Promise<T>, continuationDeadline?: () => number
+): Promise<T> {
   const remaining = deadline - Date.now();
   const timeoutError = new DOMException("Voice generation deadline reached", "TimeoutError");
   if (remaining <= 0) throw timeoutError;
@@ -152,10 +154,16 @@ async function generateBeforeDeadline<T>(deadline: number, generate: (signal: Ab
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+      const expire = () => {
+        const continuationMs = (continuationDeadline?.() ?? 0) - Date.now();
+        if (continuationMs > 0) {
+          timer = setTimeout(expire, continuationMs);
+          return;
+        }
         reject(timeoutError);
         controller.abort(timeoutError);
-      }, remaining);
+      };
+      timer = setTimeout(expire, remaining);
     });
     // Some inference transports only notice cancellation after their response arrives.
     return await Promise.race([generate(controller.signal), timeout]);
@@ -840,7 +848,9 @@ export class MizanVoiceAgent extends Agent<Env> {
             const signal = stream ? AbortSignal.any([abortSignal, audio.controller.signal]) : abortSignal;
             const options = {
               model: ai(model as CloudflareLanguageModelId, {sessionAffinity:this.sessionId ?? undefined}),
-              system: systemPrompt,
+              system: stream
+                ? systemPrompt + "\nFor this informational reply, start with a short, self-contained statement that directly answers the question and ends with a period. Put any examples or requested details in the following sentences."
+                : systemPrompt,
               messages,
               temperature,
               reasoning: model === DEEPSEEK_VOICE_MODEL && (!actionSpec?.action || this.contactDeclined) ? "none" as const : undefined,
@@ -867,7 +877,7 @@ export class MizanVoiceAgent extends Agent<Env> {
             const finishReason = await result.finishReason;
             if (finishReason === "error" || !text.trim()) throw new Error("Voice generation stream failed");
             return { text, finishReason, usage: await result.totalUsage };
-          });
+          }, stream ? () => (audio.chunks > 0 ? deadline : 0) : undefined);
         try {
           const result = await voiceTrace.step("generate-response", "generation",
             () => generate(this.env.PRIMARY_LLM, 0, PRIMARY_LLM_TIMEOUT_MS, canStreamReply && round === 0),
