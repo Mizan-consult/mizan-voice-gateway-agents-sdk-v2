@@ -13,7 +13,7 @@ export const GOOGLE_CHIRP_TTS_MODEL = "chirp3-hd";
 export const DEFAULT_GOOGLE_TTS_VOICE = "Kore";
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const INTERACTIONS_TTS_MODELS = new Set([DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL]);
-const EGYPTIAN_STYLE = "Use a natural conversational Cairo Egyptian accent and short natural pauses.";
+const EGYPTIAN_STYLE = "Use a natural conversational Cairo Egyptian accent and short natural pauses. Pronounce English terms and names naturally in English within the same sentence, without translating them.";
 const workerFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
 
 export interface GoogleTtsOptions {
@@ -82,7 +82,7 @@ export async function synthesizeGoogleSpeech(
   if (!clean) throw new Error("Google TTS received empty text");
 
   const spokenPrompt = options.language === "ar"
-    ? "Read only the transcript below, verbatim, in a natural conversational Cairo Egyptian accent. Use Egyptian pronunciation and short natural pauses.\n\nTranscript:\n" + clean
+    ? "Read only the transcript below, verbatim. " + EGYPTIAN_STYLE + "\n\nTranscript:\n" + clean
     : clean;
 
   const model = options.model?.trim() || DEFAULT_GOOGLE_TTS_MODEL;

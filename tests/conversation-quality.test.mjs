@@ -52,6 +52,64 @@ await test('natural introductions, requested short names and explicit correction
   }
 });
 
+await test('mixed-language calls keep Egyptian Arabic until a clear language request', async () => {
+  for (const phrase of ['English, please.', 'Can we continue in English?', 'Hi, can you answer in English?', 'ممكن ترد بالإنجليزي؟', 'إنجليزي من فضلك', 'ممكن تتكلم معايا بالإنجليزي؟']) {
+    assert.equal(guard.requestedVoiceLanguage(phrase),'en',phrase);
+  }
+  for (const phrase of ['Arabic, please.', 'ممكن ترد بالمصري؟', 'كمل بالعربي']) {
+    assert.equal(guard.requestedVoiceLanguage(phrase),'ar',phrase);
+  }
+  for (const phrase of ['Hello', 'English', 'What does English support mean?', 'هل المنتج بيشتغل بالإنجليزي؟']) {
+    assert.equal(guard.requestedVoiceLanguage(phrase),undefined,phrase);
+  }
+  const bilingual = 'بنربط Open Source CRM وCustomer Support Dashboard بموقعك.';
+  const turns = [
+    ['Hello', 'en', 'ar', 'أهلا بيك.'],
+    ['إزاي أربط API وCRM؟', 'ar', 'ar', bilingual],
+    ['Can you answer in English?', 'en', 'en', 'Sure. I can continue in English.'],
+    ['My name is Alice Example, what services do you offer?', 'en', 'en', 'I can walk you through our voice services.'],
+    ['عايز أعرف أكتر عن الـCRM.', 'ar', 'en', 'The CRM can organize customer requests.'],
+    ['ممكن ترد بالمصري؟', 'ar', 'ar', 'أكيد نقدر نكمل بالمصري.']
+  ];
+  const requests = [], model = [];
+  const oldFetch = globalThis.fetch;
+  let generated = '';
+  globalThis.__mizanTestGenerate = async options => {model.push(options);return {text:generated,finishReason:'stop'};};
+  globalThis.fetch = async (_url, options) => {
+    const speech = JSON.parse(options.body).input[0].content[0];
+    requests.push(speech);
+    return new Response('data: '+JSON.stringify({event_type:'step.delta',delta:{type:'audio',data:Buffer.alloc(240).toString('base64')}})+'\n\n'+
+      'data: {"event_type":"interaction.completed","interaction":{"status":"completed"}}\n\n');
+  };
+  const env = {PRIMARY_LLM:'test-model', FALLBACK_LLM:'fallback', AI:{}, TTS_STREAM_ONLY:'true', GOOGLE_TTS_API_KEY:'local-only',
+    BACKGROUND_QUEUE:{send:async()=>{}}, VOICE_METRICS:{writeDataPoint(){}}, DB:{prepare:()=>({bind:()=>({all:async()=>({results:[]})})})}};
+  const agent=new MizanVoiceAgent({name:'mizan-hq:call-test'},env);
+  const messages=[], connection={send:message=>messages.push(message)};
+  Object.assign(agent,{tenantSlug:'mizan-hq',sessionId:'call-test',initialized:true,callContext:context(),activeConnection:connection});
+  agent.syncOperations = async () => {};
+  try {
+    for (const [caller, detected, expected, answer] of turns) {
+      generated = answer;
+      await agent.handleFinalTranscript(connection,caller,detected);
+      assert.equal(agent.responseLanguage,expected,caller);
+      assert.equal(requests.at(-1)?.text,answer,caller);
+      if (expected==='ar') {
+        assert.match(model.at(-1).system,/هنربط الـAPI بالـCRM/);
+        assert.match(requests.at(-1).annotations[0].style,/Cairo Egyptian.*Pronounce English terms/);
+      } else {
+        assert.match(model.at(-1).system,/caller has requested English/);
+        assert.equal(requests.at(-1).annotations,undefined);
+      }
+      assert.ok(messages.some(message=>message instanceof ArrayBuffer));
+    }
+    assert.equal(requests.length,turns.length);
+    assert.doesNotMatch(JSON.stringify(model),/Alice|Example, what/);
+  } finally {
+    globalThis.fetch=oldFetch;
+    delete globalThis.__mizanTestGenerate;
+  }
+});
+
 await test('hypothetical action examples do not trigger requests for a phone number', () => {
   const example='مثال: لو عميل طلب موعد، الطلب اتسجل في لوحة المتابعة ولسه محتاج تأكيد المنشأة.';
   assert.equal(guard.guardUnconfirmedActionClaim(example,{actionConfirmed:false,hasValidPhone:false,informational:true}).text,example);
@@ -59,6 +117,10 @@ await test('hypothetical action examples do not trigger requests for a phone num
   assert.equal(guard.guardUnconfirmedActionClaim(description,{actionConfirmed:false,hasValidPhone:false,informational:true}).text,description);
   const claim=guard.guardUnconfirmedActionClaim('تمام، تم تسجيل طلبك.',{actionConfirmed:false,hasValidPhone:false,informational:true});
   assert.equal(claim.blockedClaim,true); assert.doesNotMatch(claim.text,/موبايل|رقم/);
+  const english='Your appointment is confirmed.';
+  assert.equal(guard.guardUnconfirmedActionClaim(english,{actionConfirmed:false,hasValidPhone:false,language:'en',informational:true}).blockedClaim,true);
+  assert.match(guard.guardUnconfirmedBookingClaim(english,false,'en'),/waiting for the business to confirm/);
+  assert.equal(guard.guardUnconfirmedBookingClaim('Your appointment is not confirmed.',false,'en'),'Your appointment is not confirmed.');
 });
 
 await test('product examples do not become booking, complaint or callback requests', () => {

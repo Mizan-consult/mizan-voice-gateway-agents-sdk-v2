@@ -24,6 +24,7 @@ import {
   extractCallerTitleAndName,
   guardUnconfirmedActionClaim,
   guardUnconfirmedBookingClaim,
+  requestedVoiceLanguage,
   resolvePersonAddressPolicy,
   sanitizeForSpeech,
   sanitizeForSpeechWithViolations,
@@ -143,6 +144,8 @@ const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
+const ENGLISH_NAME_WORD = "(?!(?:and|from|but|can|could|please|what|how|may|i|we)\\b)[\\p{Script=Latin}][\\p{Script=Latin}'’-]*";
+const ENGLISH_SELF_INTRODUCTION = new RegExp(`\\bmy name(?: is|['’]s) (${ENGLISH_NAME_WORD}(?: +${ENGLISH_NAME_WORD}){0,2})`, "iu");
 
 async function generateBeforeDeadline<T>(
   deadline: number, generate: (signal: AbortSignal) => Promise<T>, continuationDeadline?: () => number
@@ -421,8 +424,8 @@ export class MizanVoiceAgent extends Agent<Env> {
       channels: 1,
       endpointingMs: 300,
       utteranceEndMs: 1000,
-      ...this.deepgramConfigOverride,
-      language: "ar"
+      language: this.env.DEEPGRAM_LANGUAGE?.trim() || "ar",
+      ...this.deepgramConfigOverride
     };
     const mode = smartTurnMode(this.env, this.tenantSlug ?? "");
     const detector: SmartTurnDetector | null = mode && config.encoding === "linear16" && config.sampleRate === 16000 && config.channels === 1
@@ -509,7 +512,8 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private noteSpokenName(text:string) {
-    const name=extractCallerTitleAndName(text,{},false).name;
+    const englishName = ENGLISH_SELF_INTRODUCTION.exec(text)?.[1];
+    const name=englishName || extractCallerTitleAndName(text,{},false).name;
     if(name && !this.spokenNames.includes(name)) {this.spokenNames.push(name);if(this.spokenNames.length>32)this.spokenNames.shift();}
   }
 
@@ -680,9 +684,6 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.lastProcessedTranscript = cleaned;
     this.lastProcessedAt = now;
 
-    // Preserve Arabic-default response mode per Mizan Voice Gateway behavior
-    this.responseLanguage = "ar";
-
     const voiceTrace = VoiceTrace.start(this.env, this.sessionId || "unknown", this.tenantSlug || "unknown");
     try {
       connection.send(JSON.stringify({ type: "status", status: "processing" }));
@@ -784,6 +785,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     this.noteSpokenName(transcript);
     transcript=this.protect(transcript);
+    this.responseLanguage = requestedVoiceLanguage(transcript) ?? this.responseLanguage;
     const toolDeps = this.createToolDeps();
     toolDeps.ctx.clock = buildClock("Africa/Cairo");
     // 1. Run Conversation Manager turn ingestion (state transitions, slot validation, confirmation guards, actions)
@@ -826,11 +828,15 @@ export class MizanVoiceAgent extends Agent<Env> {
     // 3. Hard emergency override (REG-06): immediate ambulance 123 directive without asking for booking slots
     if (this.cmSession.emergencyDetected) {
       const escalationHint = this.escalationPhone ? ` أو تواصل فوراً مع طوارئ المكان على ${this.escalationPhone}` : "";
-      reply = `سلامتك، الأعراض دي محتاجة تدخل طبي فوري. من فضلك اتصل بالإسعاف حالاً على رقم 123 أو توجه لأقرب مستشفى طوارئ${escalationHint}.`;
+      reply = this.responseLanguage === "en"
+        ? "These symptoms need immediate medical attention. Please call an ambulance on 123 now or go to the nearest emergency department."
+        : `سلامتك، الأعراض دي محتاجة تدخل طبي فوري. من فضلك اتصل بالإسعاف حالاً على رقم 123 أو توجه لأقرب مستشفى طوارئ${escalationHint}.`;
     } else if(needsContact) {
       this.requestContact(connection);
       formInstructionId=this.contactPending?.id;
-      reply="الاستمارة ظهرت والمايك متوقف. ممكن تملاها دلوقتي، أو تقفلها وتكمل كلامك.";
+      reply=this.responseLanguage === "en"
+        ? "The private form is open and your microphone is paused. You can fill it in now or close it and keep talking."
+        : "الاستمارة ظهرت والمايك متوقف. ممكن تملاها دلوقتي، أو تقفلها وتكمل كلامك.";
     } else {
       const buildPrompt = () => this.buildSystemPrompt(this.responseLanguage);
 
@@ -956,7 +962,9 @@ export class MizanVoiceAgent extends Agent<Env> {
             if (!this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
               this.requestContact(connection);
               formInstructionId=this.contactPending?.id;
-              reply="اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها.";
+              reply=this.responseLanguage === "en"
+                ? "Please enter your contact details in the private form. Your microphone is paused while you fill it in."
+                : "اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها.";
               break;
             }
             messages.push(
@@ -1074,13 +1082,21 @@ export class MizanVoiceAgent extends Agent<Env> {
           : "ممكن توضح لي طلبك أكتر؟";
     }
 
-    if(this.tenantSlug === "mizan-hq" && /(?:شركة\s+مسجلة|ذات مسؤولية محدودة|منشأة فردية مقيدة|امتثال كامل|معتمدون رسميًا)/u.test(reply)) reply="Mizan Consult مؤسسة ميزان (تحت التأسيس) في الإسكندرية، مصر. بنحدد ضوابط حماية البيانات حسب كل مشروع، ومش بندّعي تسجيل شركة أو امتثال قانوني كامل. تقدر تراجع صفحات التعريف والخصوصية والشروط على الموقع.";
-    // Unclear Arabic must never produce a mixed-language clarification.
+    if(this.tenantSlug === "mizan-hq" && /(?:شركة\s+مسجلة|ذات مسؤولية محدودة|منشأة فردية مقيدة|امتثال كامل|معتمدون رسميًا)/u.test(reply)) {
+      reply = this.responseLanguage === "en"
+        ? "Mizan Consult is being established in Alexandria, Egypt. We define data protection controls for each project. You can review our About, Privacy, and Terms pages for details."
+        : "Mizan Consult مؤسسة ميزان (تحت التأسيس) في الإسكندرية، مصر. بنحدد ضوابط حماية البيانات حسب كل مشروع، ومش بندّعي تسجيل شركة أو امتثال قانوني كامل. تقدر تراجع صفحات التعريف والخصوصية والشروط على الموقع.";
+    }
+    // Keep an Egyptian Arabic reply with English technical terms. Replace an
+    // effectively English sentence only when the caller has not switched modes.
     if(this.responseLanguage === "ar") {
       const withoutIdentifiers=reply.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]+/giu,"");
-      const englishWords=withoutIdentifiers.match(/\b[A-Za-z]{2,}\b/gu)?.length ?? 0;
-      const arabicWords=withoutIdentifiers.match(/[\u0621-\u064a]{2,}/gu)?.length ?? 0;
-      if(englishWords>=5 && englishWords>arabicWords/2)reply="معلش، الكلام ما وصلنيش واضح. ممكن تقولّي طلبك تاني؟";
+      const switchesToEnglish = withoutIdentifiers.split(/[.!?؟]+(?:\s+|$)/u).some(sentence => {
+        const englishWords = sentence.match(/\b[A-Za-z]{2,}\b/gu)?.length ?? 0;
+        const arabicWords = sentence.match(/[\u0621-\u064a]{2,}/gu)?.length ?? 0;
+        return englishWords >= 5 && arabicWords < 2;
+      });
+      if (switchesToEnglish) reply="معلش، الكلام ما وصلنيش واضح. ممكن تقولّي طلبك تاني؟";
     }
     reply=this.protect(reply);
     // 4. Deterministic output guard: strip banned honorifics, track violations, and block false action claims
@@ -1103,14 +1119,15 @@ export class MizanVoiceAgent extends Agent<Env> {
       hasValidPhone: Boolean(this.cmSession.slots.phone?.value),
       awaitingConfirmationLabels: awaitingLabels,
       missingSlotLabels: missingLabels,
-      informational: this.cmSession.intent === "inquiry"
+      informational: this.cmSession.intent === "inquiry",
+      language: this.responseLanguage
     });
 
     const bookingSafeText = this.cmSession.intent === "book_appointment"
-      ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true)
+      ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true, this.responseLanguage)
       : actionGuarded.text;
     reply = sanitizeForSpeech(bookingSafeText, this.personTitleContext);
-    if (!reply) reply = "ممكن توضح لي طلبك أكتر؟";
+    if (!reply) reply = this.responseLanguage === "en" ? "Could you please clarify what you need?" : "ممكن توضح لي طلبك أكتر؟";
     return reply;
   }
 

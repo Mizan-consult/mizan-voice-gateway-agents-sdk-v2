@@ -66,6 +66,25 @@ const norm = (s: string): string =>
     .replace(/ى/gu, "ي")
     .replace(/ة/gu, "ه");
 
+const VOICE_LANGUAGE_NAMES = "english|egyptian arabic|arabic|(?:ال)?(?:انجليزيه?|انجلش|مصري|عربيه?)";
+const ENGLISH_LANGUAGE_REQUEST = new RegExp(
+  `^(?:(?:please )?(?:(?:can|could|would) (?:you|we) )?(?:speak|talk|answer|reply|respond|continue|switch)(?: to me)? (?:in |to )?|(?:please )?in )(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
+);
+const POLITE_LANGUAGE_REQUEST = new RegExp(`^(?:(?:please|لو سمحت|من فضلك) (${VOICE_LANGUAGE_NAMES})|(${VOICE_LANGUAGE_NAMES})[،,]? (?:please|لو سمحت|من فضلك))[.!?؟]*$`, "u");
+const ARABIC_LANGUAGE_REQUEST = new RegExp(
+  `^(?:(?:لو سمحت|من فضلك) )?(?:ممكن )?(?:(?:اتكلم|تكلم(?:ني)?|تتكلم(?:ي)?|رد|ترد|جاوب(?:ني)?|تجاوب|كمل|نكمل|نتكلم|حول|تحول|خلي الرد) (?:(?:معايا|عليا) )?)?ب(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
+);
+
+/** A language mention in a question or an isolated greeting does not change the call's language. */
+export function requestedVoiceLanguage(text: string): "ar" | "en" | undefined {
+  const request = norm(text).toLowerCase().trim().replace(/\s+/gu, " ")
+    .replace(/^(?:hello|hi|okay|ok|اهلا|طيب|تمام|ماشي)[،,.!?؟]? /u, "");
+  const match = ENGLISH_LANGUAGE_REQUEST.exec(request) ?? ARABIC_LANGUAGE_REQUEST.exec(request) ?? POLITE_LANGUAGE_REQUEST.exec(request);
+  const language = match?.[1] ?? match?.[2];
+  if (!language) return undefined;
+  return /english|انجليزي|انجلش/u.test(language) ? "en" : "ar";
+}
+
 const TITLES = [
   "دكتورة", "دكتوره", "دكتور", "باشمهندسة", "باشمهندسه",
   "باشمهندس", "مهندسة", "مهندسه", "مهندس", "أستاذة",
@@ -376,6 +395,7 @@ export function guardUnconfirmedActionClaim(
     awaitingConfirmationLabels?: string[];
     missingSlotLabels?: string[];
     informational?: boolean;
+    language?: "ar" | "en";
   }
 ): { text: string; blockedClaim: boolean } {
   const cleaned = String(speech ?? "").trim();
@@ -386,53 +406,57 @@ export function guardUnconfirmedActionClaim(
 
   const falseCompletionPattern =
     /(?:تم\s+(?:تسجيل|تأكيد|حجز)|اتسجل(?:ت|ك)?|اتحجز(?:لك|ت)?|(?:سجلت|حجزت|أكدت)لك|أكدت\s+الحجز|الحجز\s+اتأكد)/u;
+  const englishClaim = ENGLISH_BOOKING_CLAIM.test(cleaned) || /\b(?:(?:i(?: have|'ve|’ve)?|we(?: have|'ve|’ve)?) (?:registered|recorded|logged|scheduled|confirmed|created) your (?:request|ticket|complaint|callback)|your (?:request|ticket|complaint|callback) (?:is|was|has been) (?:registered|recorded|logged|scheduled|confirmed|created))\b/iu.test(cleaned);
+  const english = opts.language === "en";
 
-  if (!falseCompletionPattern.test(cleaned)) {
+  if (!falseCompletionPattern.test(cleaned) && !englishClaim) {
     return { text: cleaned, blockedClaim: false };
   }
 
   if (opts.informational) {
     // Explaining a hypothetical workflow is not a request for the listener's
     // phone number. Still block an unqualified claim that we performed an action.
-    const hypothetical = /(?:مثال|مثلا|سيناريو|افترض|لو\s)/u.test(cleaned);
+    const hypothetical = /(?:مثال|مثلا|سيناريو|افترض|لو\s|\b(?:for example|for instance|suppose|hypothetically)\b)/iu.test(cleaned);
     const callerSpecificClaim = /(?:تم\s+(?:تسجيل|تأكيد|حجز)\s+(?:طلبك|موعدك|حجزك|شكواك)|(?:سجلت|حجزت|أكدت)\s*(?:لك|طلبك|حجزك)|(?:طلبك|حجزك|موعدك|شكواك)\s+(?:اتسجل|اتأكد|اتحجز)|اتحجزلك|اتسجل(?:ت|ك)?\s+(?:طلبك|حجزك|شكواك))/u.test(cleaned);
-    return hypothetical || !callerSpecificClaim
+    return hypothetical || (!callerSpecificClaim && !englishClaim)
       ? { text: cleaned, blockedClaim: false }
-      : { text: "للتوضيح، مفيش طلب اتنفذ في المكالمة دي.", blockedClaim: true };
+      : { text: english ? "To clarify, no request has been completed on this call." : "للتوضيح، مفيش طلب اتنفذ في المكالمة دي.", blockedClaim: true };
   }
 
   if (!opts.hasValidPhone) {
     return {
-      text: "عشان أسجل الطلب بشكل صحيح، محتاج رقم الموبايل المكون من حداشر رقم الأول.",
+      text: english ? "Please enter your mobile number in the private contact form before I can submit this request." : "عشان أسجل الطلب بشكل صحيح، محتاج رقم الموبايل المكون من حداشر رقم الأول.",
       blockedClaim: true
     };
   }
 
   if (opts.missingSlotLabels && opts.missingSlotLabels.length > 0) {
     return {
-      text: `لسه محتاج أعرف ${opts.missingSlotLabels[0]} عشان أكمل التسجيل.`,
+      text: english ? "I still need a detail before I can submit the request." : `لسه محتاج أعرف ${opts.missingSlotLabels[0]} عشان أكمل التسجيل.`,
       blockedClaim: true
     };
   }
 
   if (opts.awaitingConfirmationLabels && opts.awaitingConfirmationLabels.length > 0) {
     return {
-      text: `قبل ما أأكد التسجيل، البيانات دي مظبوطة كده صح؟`,
+      text: english ? "Can you confirm those details before I submit the request?" : "قبل ما أأكد التسجيل، البيانات دي مظبوطة كده صح؟",
       blockedClaim: true
     };
   }
 
   return {
-    text: "ثواني أراجع البيانات وأأكدلك الطلب.",
+    text: english ? "I still need to verify the request before I can confirm it." : "ثواني أراجع البيانات وأأكدلك الطلب.",
     blockedClaim: true
   };
 }
 
 /** Prevent false definitive booking claims when the request is only locally recorded. */
-export function guardUnconfirmedBookingClaim(speech: string, bookingConfirmed: boolean): string {
+const ENGLISH_BOOKING_CLAIM = /\b(?:you(?: are|'re|’re) booked|i(?: have|'ve|’ve)? booked (?:you|your appointment)|(?:(?:your|the) )?(?:booking|appointment|reservation) (?:is|was|has been) (?:confirmed|booked))\b/iu;
+
+export function guardUnconfirmedBookingClaim(speech: string, bookingConfirmed: boolean, language: "ar" | "en" = "ar"): string {
   if (bookingConfirmed) return speech;
-  if (/(?:اتحجز(?:لك|ت)?|الحجز\s+اتأكد|موعدك\s+اتأكد|أكدت\s+الحجز|تم\s+(?:تأكيد|حجز)\s*(?:ال?موعد|الحجز)?)/u.test(speech)) {
-    return "طلب الموعد اتسجل، ولسه محتاج تأكيد من المنشأة.";
+  if (ENGLISH_BOOKING_CLAIM.test(speech) || /(?:اتحجز(?:لك|ت)?|الحجز\s+اتأكد|موعدك\s+اتأكد|أكدت\s+الحجز|تم\s+(?:تأكيد|حجز)\s*(?:ال?موعد|الحجز)?)/u.test(speech)) {
+    return language === "en" ? "Your appointment request was recorded and is waiting for the business to confirm it." : "طلب الموعد اتسجل، ولسه محتاج تأكيد من المنشأة.";
   }
   return speech;
 }

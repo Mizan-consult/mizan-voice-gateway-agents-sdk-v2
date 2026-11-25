@@ -226,9 +226,8 @@ export function isMeaningfulTranscript(text: string, confidence = 1): boolean {
 }
 
 /**
- * Detect whether a transcript is predominantly English or Arabic while preserving mixed speech.
- * Per Mizan conversation rules, Arabic (and mixed Egyptian Arabic + English terms) defaults to "ar";
- * only purely/predominantly English utterances switch response language to "en".
+ * Classify the script of this transcript without altering mixed speech. The
+ * caller's reply-language preference is selected separately by the voice agent.
  */
 export function detectTranscriptLanguage(text: string): "ar" | "en" {
   const arabicChars = (text.match(/[\u0600-\u06FF]/gu) || []).length;
@@ -264,14 +263,14 @@ export function buildDeepgramListenUrl(config: DeepgramStreamConfig = {}): strin
     vad_events: "true"
   });
 
-  if (language === "multi") {
+  if (language === "multi" && model.startsWith("nova-3")) {
     const hints = config.languageHints?.length ? config.languageHints : ["ar", "en"];
     for (const hint of hints) {
       params.append("language_hint", hint);
     }
   }
 
-  const keyterms = config.keyterms ?? DEFAULT_KEYTERMS;
+  const keyterms = config.keyterms ?? (language === "multi" ? [...DEFAULT_KEYTERMS, "API", "CRM"] : DEFAULT_KEYTERMS);
   if (model.startsWith("nova-3")) {
     for (const term of keyterms) {
       if (term.trim()) params.append("keyterm", term.trim());

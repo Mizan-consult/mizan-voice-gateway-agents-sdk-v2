@@ -390,18 +390,21 @@ class MockDeepgramSocket {
   const predictions=[];
   let sttUrl;
   const agent=new MizanVoiceAgent({name:"tenant-a:test-call",waitUntil:promise=>work.push(promise)},{
-    DEEPGRAM_API_KEY:"fixture-key",SMART_TURN_TENANT:"tenant-a",SMART_TURN_MODE:"assist",
+    DEEPGRAM_API_KEY:"fixture-key",DEEPGRAM_LANGUAGE:"multi",SMART_TURN_TENANT:"tenant-a",SMART_TURN_MODE:"assist",
     AI:{run:async (model,input)=>{
       predictions.push({model,input});
       return {is_complete:true,probability:.99};
     }},
   });
   Object.assign(agent,{initialized:true,activeConnection:connection,tenantSlug:"tenant-a",sessionId:"test-call",
-    deepgramConfigOverride:{language:"multi",webSocketFactory:async url=>{sttUrl=new URL(url);return socket;}}});
+    deepgramConfigOverride:{webSocketFactory:async url=>{sttUrl=new URL(url);return socket;}}});
   try {
     agent.startStt(connection);
     await Promise.resolve();
-    assert.equal(sttUrl.searchParams.get("language"),"ar","Deepgram stays Arabic after overrides");
+    assert.equal(sttUrl.searchParams.get("model"),"nova-3");
+    assert.equal(sttUrl.searchParams.get("language"),"multi");
+    assert.deepEqual(sttUrl.searchParams.getAll("language_hint"),["ar","en"]);
+    for (const term of ["API","CRM"]) assert.ok(sttUrl.searchParams.getAll("keyterm").includes(term));
     for(let i=0;i<6;i++) await agent.onMessage(connection,new Int16Array(320).fill(2000+i*300));
     for(let i=0;i<8;i++) await agent.onMessage(connection,new Int16Array(320));
     await Promise.all(work);
