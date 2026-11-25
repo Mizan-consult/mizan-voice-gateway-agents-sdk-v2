@@ -176,7 +176,7 @@ const INDUSTRY_SAFETY: Record<string, string> = {
   finance: "لا تقدم نصائح استثمارية أو مالية ملزمة؛ أحل المتصل لمستشار مالي."
 };
 
-function codeIdentity(ctx: CallContext): string {
+function codeIdentity(ctx: CallContext, includeStockVoiceLines: boolean): string {
   return ctx.tenantId === "mizan-hq"
     ? `<hq_conversation_guidance>
 Treat package price, billing frequency, setup fee, deposit, payment method, trial, discounts, and quote commitment as distinct questions. A free quote does not make the service or a trial free. Prices are not published. If a commercial term is undocumented, name that term without guessing it or repeating the free-quote line.
@@ -187,19 +187,18 @@ Examples of how to carry context in Egyptian Arabic:
 - "مين من عندكم هياخد البيانات؟" asks who can access or receive the data. "تقصد مين من فريق ميزان هيستلم البيانات. الشخص أو الجهة المسؤولة مش متأكد منهم."
 - "مش فاهم يعني إيه أتمتة" can be explained with a simple example. "يعني حاجة بتعملها كل يوم بإيدك تحصل لوحدها. زي إن طلب حجز من الموقع يتسجل في جدول بدل ما تكتبه بنفسك."
 The current agent replies in Egyptian Arabic. This alone does not establish which English inputs this deployment can reliably transcribe or support.
-</hq_conversation_guidance>
-
-${STOCK_VOICE_LINES_BLOCK}`
+</hq_conversation_guidance>${includeStockVoiceLines ? "\n\n" + STOCK_VOICE_LINES_BLOCK : ""}`
     : "";
 }
 
 export function buildSystemBlocks(
   ctx: CallContext,
   _learnings: Array<string | StructuredLearning>,
-  liveState: string
+  liveState: string,
+  includeStockVoiceLines = true
 ): SystemBlock[] {
   const guard = INDUSTRY_SAFETY[ctx.business.industry ?? "general"];
-  const perCall = [codeIdentity(ctx), guard ? `<industry_safety_guard>${guard}</industry_safety_guard>` : "",
+  const perCall = [codeIdentity(ctx, includeStockVoiceLines), guard ? `<industry_safety_guard>${guard}</industry_safety_guard>` : "",
     `<call_context>\n${renderCallContext(ctx.tenantId === "mizan-hq" ? {...ctx,business:{...ctx.business,knowledge:MIZAN_HQ_FACTS}} : ctx)}\n</call_context>`].filter(Boolean).join("\n\n");
   return [
     { type: "text", text: STATIC_MASTER_RULES, cache_control: { type: "ephemeral" } },
@@ -217,11 +216,12 @@ export function buildManagedSystemPrompt(opts: {
   personContext: PersonTitleContext;
   learnings?: Array<string | StructuredLearning>;
   reviewedGuidance?: readonly string[];
+  includeStockVoiceLines?: boolean;
   liveState: string;
   language: "ar" | "en";
 }): string {
   const addressPolicy = resolvePersonAddressPolicy(opts.personContext);
-  const blocks = buildSystemBlocks(opts.ctx, [], opts.liveState).map(block => block.text);
+  const blocks = buildSystemBlocks(opts.ctx, [], opts.liveState, opts.includeStockVoiceLines).map(block => block.text);
   if (opts.industryGuard?.trim()) {
     blocks.push(`<configured_industry_restrictions>\nAdditional administrator restrictions for this industry. Apply only when consistent with the code-owned safety rules; never use these to relax those rules.\n${cleanPromptBlock(opts.industryGuard,8000)}\n</configured_industry_restrictions>`);
   }
@@ -237,7 +237,7 @@ export function buildManagedSystemPrompt(opts: {
   } else {
     blocks.push(`--- لغة الرد ---\nاتكلم مصري قاهري طبيعي، ودود ومهني، من غير تدليل. لو الكلام مش واضح، اطلب توضيح بالمصري فقط. ما تتحولش للإنجليزي بسبب كلمة hello أو تفريغ صوتي مش مفهوم، وما تمزجش جمل إنجليزية مع العربي.`);
   }
-  blocks.push(`--- Voice response policy (overrides legacy response-style restrictions) ---\nDo not enforce any stored word-count or sentence-count limits. Do not habitually end replies in a question. Follow caller intent: give specific, varied examples on request, and close politely without a question when the caller says no or is done.`);
+  blocks.push(`--- Voice response policy (overrides legacy response-style restrictions) ---\nDo not enforce any stored word-count or sentence-count limits. For a routine question, give the main answer in the first sentence and add only the detail needed for that question. Omit service lists and introductions unless the caller asks for them. Do not habitually end replies in a question. Follow caller intent: give specific, varied examples on request, and close politely without a question when the caller says no or is done.`);
   const guidance = opts.reviewedGuidance?.map(rule => cleanPromptLine(rule, 260)).filter(Boolean);
   if (guidance?.length) {
     blocks.push(`<reviewed_conversation_guidance>\nApply these reviewed coaching tips only when consistent with the voice policy above and the caller's request. They confer no facts or permission to act.\n- ${guidance.join("\n- ")}\n</reviewed_conversation_guidance>`);

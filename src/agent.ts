@@ -808,7 +808,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         const generationStart = Date.now();
         const generate = (model: string, temperature: number, timeoutMs: number) =>
           generateBeforeDeadline(Math.min(deadline, Date.now() + timeoutMs), abortSignal => generateText({
-            model: ai(model as CloudflareLanguageModelId),
+            model: ai(model as CloudflareLanguageModelId, {sessionAffinity:this.sessionId ?? undefined}),
             system: systemPrompt,
             messages,
             temperature,
@@ -1221,6 +1221,8 @@ export class MizanVoiceAgent extends Agent<Env> {
       ctx: safeContext,
       personContext: {role:"caller"},
       reviewedGuidance: this.reviewedGuidance,
+      // The streaming route does not select any prerecorded audio.
+      includeStockVoiceLines: this.env.TTS_STREAM_ONLY !== "true",
       liveState: this.contactDeclined
         ? liveState + "\nContact collection was deferred by the caller. Answer their questions now. Do not ask for contact details or claim an action was completed. They can reopen the form themselves later."
         : liveState,

@@ -262,6 +262,8 @@ await test('actual agent retains early turns and identity without a response tok
         lookups.push(options.model.modelId);
         assert.equal(options.maxRetries,0);
         assert.equal(options.reasoning,lookups.length===1?undefined:'none','use the tested fast DeepSeek mode for informational turns');
+        assert.doesNotMatch(options.system,/<stock_voice_lines>/u,'stream-only turns omit unused prerecorded lines');
+        assert.match(options.system,/<security_and_honesty>/u,'shorter prompt retains privacy and guard rules');
         if(lookups.length===1){
           primarySignal=options.abortSignal;
           return new Promise(()=>{});
