@@ -118,12 +118,29 @@ try {
   const slotOutcome=await (await importTs('src/lib/conversation-manager/manager.ts')).executeTool(agent.createToolDeps(),agent.cmSession,'update_slots',{slots:{phone:'01111111111',name:'Injected Name'},confirmed_slots:['phone']});
   assert.ok(slotOutcome.rejected>=2);assert.equal(agent.cmSession.slots.phone.value,normalized.phone);
   // Open a new uncompleted request to cover cancel/expiry without accidentally executing it.
+  agent.privateContact=null;
   agent.cmSession.actionResult=null;agent.cmSession.intent='book_appointment';agent.cmSession.state='DATA_COLLECTION';
   await agent.onMessage(connection,JSON.stringify({type:'contact_request'}));const pending=agent.contactPending;assert.ok(pending);
   pending.expires=Date.now()-1;
   await agent.onMessage(connection,JSON.stringify({type:'contact_submit',requestId:pending.id,confirmed:true,contact:privateData}));assert.equal(pending.phase,'editing');assert.equal(agent.contactPaused,true);
+  // The conversation may have changed while the form was open. A matching cancel
+  // can still release the microphone, but a mismatched submit cannot save data.
+  agent.cmSession.intent='inquiry';agent.cmSession.state='ACTION';
+  const controlMessages=()=>sent.filter(m=>typeof m==='string').map(m=>JSON.parse(m));
   await agent.onMessage(connection,JSON.stringify({type:'contact_cancel',requestId:pending.id}));assert.equal(agent.contactPaused,true);
+  await agent.onMessage(connection,JSON.stringify({type:'contact_cancel',requestId:pending.id}));
+  assert.equal(controlMessages().filter(m=>m.type==='contact_result'&&m.requestId===pending.id&&m.cancelled).length,2);
   await agent.onMessage(connection,JSON.stringify({type:'contact_resume',requestId:pending.id}));await tick();await tick();assert.equal(agent.contactPaused,false);
+  await agent.onMessage(connection,JSON.stringify({type:'contact_resume',requestId:pending.id}));
+  assert.equal(controlMessages().filter(m=>m.type==='contact_resumed'&&m.requestId===pending.id).length,2);
+  const newQuestionStart=modelRequests.length;
+  const formCount=controlMessages().filter(m=>m.type==='contact_required').length;
+  await agent.handleFinalTranscript(connection,'لا، أعملها في آخر المكالمة. اشرح لي الخدمات الأول','ar');
+  assert.equal(modelRequests.length,newQuestionStart+1,'a declined form must not hold subsequent questions');
+  assert.match(modelRequests.at(-1).system,/Contact collection was deferred/);
+  assert.equal(controlMessages().filter(m=>m.type==='contact_required').length,formCount);
+  const denied=await agent.createToolDeps().runAction('book_appointment',{},'declined-contact');
+  assert.equal(denied.ok,false);
   const controlUrl='/api/client/sessions/'+ticket.sessionId;
   assert.equal((await worker.fetch(request(controlUrl+'/handoff','POST',{}, {Cookie:clientCookie}),env,ctx)).status,200);
   await agent.syncOperations(connection);assert.equal(agent.aiPaused,true);
@@ -131,11 +148,19 @@ try {
   await agent.onMessage(connection,pcm);await agent.handleFinalTranscript(connection,'سؤال أثناء التدخل البشري','ar');
   assert.equal(modelRequests.length,pausedModelCount);assert.equal(sockets.reduce((n,s)=>n+s.binary.length,0),pausedFrames);
   await agent.onMessage(connection,JSON.stringify({type:'contact_request'}));const humanForm=agent.contactPending;assert.ok(humanForm);
+  assert.equal(humanForm.intent,'book_appointment','the caller can open their deferred request manually');
   await worker.fetch(request(controlUrl+'/resume','POST',{}, {Cookie:clientCookie}),env,ctx);await agent.syncOperations(connection);
   assert.equal(agent.aiPaused,false);assert.equal(agent.contactPaused,true);assert.equal(agent.deepgramSession,null,'human resume cannot bypass private form');
+  agent.cmSession.slots.time={value:'14:00',confirmed:true,source:'caller',setAtTurn:agent.cmSession.totalTurns};
   await agent.onMessage(connection,JSON.stringify({type:'contact_cancel',requestId:humanForm.id}));
   await agent.onMessage(connection,JSON.stringify({type:'contact_resume',requestId:humanForm.id}));await tick();await tick();
   assert.equal(agent.contactPaused,false);
+  assert.equal(agent.cmSession.intent,'inquiry');
+  await agent.onMessage(connection,JSON.stringify({type:'contact_request'}));
+  const reopened=agent.contactPending;
+  assert.equal(agent.cmSession.slots.time.value,'14:00','reopening restores the non-contact details of the deferred request');
+  await agent.onMessage(connection,JSON.stringify({type:'contact_cancel',requestId:reopened.id}));
+  await agent.onMessage(connection,JSON.stringify({type:'contact_resume',requestId:reopened.id}));await tick();await tick();
   // A pause/resume while the model is running invalidates its stale output.
   let releaseModel,modelStarted;const started=new Promise(resolve=>modelStarted=resolve);
   globalThis.__mizanGenerate=options=>{modelRequests.push(structuredClone(options));modelStarted();return new Promise(resolve=>releaseModel=resolve);};

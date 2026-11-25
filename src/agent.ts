@@ -127,6 +127,7 @@ const MAX_TOOL_ROUNDS = 3;
 const PRIMARY_LLM_TIMEOUT_MS = 5_000;
 const FALLBACK_LLM_TIMEOUT_MS = 4_000;
 const TURN_GENERATION_BUDGET_MS = 11_000;
+const DEEPSEEK_VOICE_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
@@ -174,7 +175,9 @@ export class MizanVoiceAgent extends Agent<Env> {
   private privateContact: PrivateContact | null = null;
   private spokenNames: string[] = [];
   private contactPaused = false;
-  private contactPending: {id:string;expires:number;intent:string|null;phase:"editing"|"saving"|"saved"|"resuming"} | null = null;
+  private contactPending: {id:string;expires:number;intent:string;phase:"editing"|"saving"|"saved"|"resuming";cancelled?:boolean} | null = null;
+  private lastResumedContactId: string | null = null;
+  private deferredContact: {intent: string; slots: Session["slots"]} | null = null;
   private contactDeclined = false;
   private turnCount = 0;
   private callStartTime = 0;
@@ -439,9 +442,11 @@ export class MizanVoiceAgent extends Agent<Env> {
           if (this.sessionClosed || this.deepgramSession !== session) return;
           if (status === "connected" && this.contactPending?.phase === "resuming") {
             const id=this.contactPending.id; this.contactPending=null; this.contactPaused=false;
+            this.lastResumedContactId=id;
             connection.send(JSON.stringify({type:"contact_resumed",requestId:id}));
             return;
           }
+          if (status === "unavailable" && this.contactPending?.phase === "resuming") this.stopStt();
           try { connection.send(JSON.stringify({ type: "status", status: `stt_${status}` })); }
           catch { /* caller disconnected */ }
         }
@@ -451,7 +456,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     this.deepgramSession = session;
     this.smartTurn = detector;
-    void session.connect();
+    this.ctx.waitUntil(session.connect());
   }
 
   private stopStt(): void {
@@ -485,24 +490,64 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(this.contactPending || this.sessionClosed) return;
     const spec=this.intents.find(i=>i.id===this.cmSession.intent);
     if(!spec?.action || this.cmSession.actionResult?.ok) return;
-    this.contactPending={id:crypto.randomUUID(),expires:Date.now()+300000,intent:this.cmSession.intent,phase:"editing"};
+    this.contactPending={id:crypto.randomUUID(),expires:Date.now()+300000,intent:spec.id,phase:"editing"};
+    this.contactDeclined=false;
     this.contactPaused=true;
+    this.speechAbort?.abort();
     this.stopStt();
     connection.send(JSON.stringify({type:"contact_required",requestId:this.contactPending.id,fields:["name","phone",...(spec.slots.some(s=>s.name==="email")?["email"]:[])],requiredFields:spec.slots.filter(s=>s.required).map(s=>s.name)}));
   }
 
   private async handleContactControl(connection:Connection,control:Record<string,unknown>) {
-    if(control.type==="contact_request") { this.contactDeclined=false; this.requestContact(connection); return; }
-    const pending=this.contactPending;
-    if(!pending || control.requestId!==pending.id || pending.intent!==this.cmSession.intent) return;
-    if(control.type==="contact_resume" && pending.phase==="saved") {
-      pending.phase="resuming"; if(!this.aiPaused)this.startStt(connection); return;
+    if(control.type==="contact_request") {
+      const deferred = this.deferredContact;
+      if (!this.contactPending && deferred &&
+          !this.intents.some(intent => intent.id === this.cmSession.intent && intent.action)) {
+        await executeTool(this.createToolDeps(), this.cmSession, "update_slots", {intent:deferred.intent});
+        if (this.cmSession.intent === deferred.intent) {
+          Object.assign(this.cmSession.slots, deferred.slots);
+          autoAdvance(this.cmSession, this.intents);
+        }
+      }
+      this.requestContact(connection);
+      return;
     }
-    if(control.type==="contact_cancel" && pending.phase==="editing") {
-      pending.phase="saved"; this.contactDeclined=true;
-      connection.send(JSON.stringify({type:"contact_result",requestId:pending.id,ok:true,cancelled:true})); return;
+    const pending=this.contactPending;
+    if (!pending) {
+      if (control.type === "contact_resume" && this.lastResumedContactId && control.requestId === this.lastResumedContactId) {
+        connection.send(JSON.stringify({type:"contact_resumed",requestId:this.lastResumedContactId}));
+      }
+      return;
+    }
+    if (control.requestId !== pending.id) return;
+    if (control.type === "contact_resume" && (pending.phase === "saved" || pending.phase === "resuming")) {
+      pending.phase = "resuming";
+      if (!this.aiPaused && !this.deepgramSession) this.startStt(connection);
+      return;
+    }
+    if (control.type === "contact_cancel") {
+      if (pending.phase === "editing") {
+        pending.phase = "saved";
+        pending.cancelled = true;
+        this.contactDeclined = true;
+        const sameIntent = this.cmSession.intent === pending.intent;
+        const slots = sameIntent
+          ? Object.fromEntries(Object.entries(this.cmSession.slots).filter(([key]) => !["name","phone","email"].includes(key)))
+          : {};
+        this.deferredContact = {intent:pending.intent,slots};
+        this.speechAbort?.abort();
+        if (sameIntent && !this.cmSession.actionResult?.ok) {
+          await executeTool(this.createToolDeps(), this.cmSession, "update_slots", {intent:"inquiry"});
+        }
+      }
+      if (pending.cancelled) connection.send(JSON.stringify({type:"contact_result",requestId:pending.id,ok:true,cancelled:true}));
+      return;
     }
     if(control.type!=="contact_submit" || pending.phase!=="editing") return;
+    if (pending.intent !== this.cmSession.intent) {
+      connection.send(JSON.stringify({type:"contact_result",requestId:pending.id,ok:false,message:"موضوع الطلب اتغيّر. اقفل الاستمارة وكمل المكالمة."}));
+      return;
+    }
     if(Date.now()>pending.expires || control.confirmed!==true) {
       connection.send(JSON.stringify({type:"contact_result",requestId:pending.id,ok:false,message:"راجع تأكيد البيانات أو ألغِ النموذج لطلب نموذج جديد."})); return;
     }
@@ -518,7 +563,9 @@ export class MizanVoiceAgent extends Agent<Env> {
         else delete this.cmSession.slots[field];
       }
       this.contactDeclined=false; autoAdvance(this.cmSession,this.intents);
+      this.deferredContact=null;
       pending.phase="saved";
+      this.speechAbort?.abort();
       // Remove earlier incidental contact occurrences before any later provider request.
       this.conversation=this.conversation.map(turn=>({...turn,content:this.protect(turn.content)}));
       connection.send(JSON.stringify({type:"contact_result",requestId:pending.id,ok:true}));
@@ -680,7 +727,9 @@ export class MizanVoiceAgent extends Agent<Env> {
       runAction: async (action, slots, idempotencyKey) => {
         if(this.activeConnection)await this.syncOperations(this.activeConnection);
         if(this.aiPaused || this.sessionClosed)return {ok:false,detail:'Session paused or ended'};
-        if (!this.privateContact) return Promise.resolve({ok:false,detail:"Complete the private on-screen contact form before executing this request."});
+        if (this.contactPaused || this.contactDeclined || !this.privateContact) {
+          return {ok:false,detail:"Complete the private on-screen contact form before executing this request."};
+        }
         const privateSlots={...slots,...this.privateContact};
         const calendar=action==='book_appointment' ? await calendarBooking(this.env,this.tenantSlug!,this.sessionId!,idempotencyKey,privateSlots) : null;
         if(calendar && !calendar.ok)return calendar;
@@ -732,17 +781,19 @@ export class MizanVoiceAgent extends Agent<Env> {
     }).catch(() => console.error("Could not queue caller turn")));
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
-    const needsContact=Boolean(actionSpec?.action && !this.privateContact && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
+    const needsContact=Boolean(actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
     let llmMs: number | null = null;
+    let formInstructionId: string | undefined;
 
     // 3. Hard emergency override (REG-06): immediate ambulance 123 directive without asking for booking slots
     if (this.cmSession.emergencyDetected) {
       const escalationHint = this.escalationPhone ? ` أو تواصل فوراً مع طوارئ المكان على ${this.escalationPhone}` : "";
       reply = `سلامتك، الأعراض دي محتاجة تدخل طبي فوري. من فضلك اتصل بالإسعاف حالاً على رقم 123 أو توجه لأقرب مستشفى طوارئ${escalationHint}.`;
     } else if(needsContact) {
-      if (!this.contactDeclined) this.requestContact(connection);
-      reply=this.contactDeclined ? "نقدر نكمل كلامنا عادي. لو حبيت تكمل الطلب، افتح الاستمارة من زر إدخال البيانات كتابة." : "اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها. بعد ما تبعتها والميكروفون يشتغل تاني، قولي نكمّل.";
+      this.requestContact(connection);
+      formInstructionId=this.contactPending?.id;
+      reply="الاستمارة ظهرت والمايك متوقف. ممكن تملاها دلوقتي، أو تقفلها وتكمل كلامك.";
     } else {
       const buildPrompt = () => this.buildSystemPrompt(this.responseLanguage);
 
@@ -761,6 +812,7 @@ export class MizanVoiceAgent extends Agent<Env> {
             system: systemPrompt,
             messages,
             temperature,
+            reasoning: model === DEEPSEEK_VOICE_MODEL && (!actionSpec?.action || this.contactDeclined) ? "none" : undefined,
             abortSignal,
             maxRetries: 0
           }));
@@ -816,8 +868,9 @@ export class MizanVoiceAgent extends Agent<Env> {
               parsedTool.input ?? {}
             ));
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
-            if (!this.privateContact && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
+            if (!this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
               this.requestContact(connection);
+              formInstructionId=this.contactPending?.id;
               reply="اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها.";
               break;
             }
@@ -878,6 +931,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (!reply) reply = "ممكن توضح لي طلبك أكتر؟";
 
     if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
+    if (formInstructionId && (this.contactPending?.id !== formInstructionId || this.contactPending.phase === "saved" || this.contactPending.phase === "resuming")) return;
     this.ctx.waitUntil(captureKnowledgeGap(this.env, this.tenantSlug, this.sessionId, this.turnCount,
       this.protect(transcript), this.protect(reply)).catch(() => console.error("Could not record knowledge gap")));
     this.conversation.push({ role: "user", content: transcript }, { role: "assistant", content: reply });
@@ -1167,7 +1221,9 @@ export class MizanVoiceAgent extends Agent<Env> {
       ctx: safeContext,
       personContext: {role:"caller"},
       reviewedGuidance: this.reviewedGuidance,
-      liveState,
+      liveState: this.contactDeclined
+        ? liveState + "\nContact collection was deferred by the caller. Answer their questions now. Do not ask for contact details or claim an action was completed. They can reopen the form themselves later."
+        : liveState,
       language
     });
   }

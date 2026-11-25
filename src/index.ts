@@ -1070,14 +1070,14 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     const privateContact=MizanPrivateContact.mount({
       send:message=>{if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(message))},
       pause:pauseMicrophone,
-      resume:resumeMicrophone,
+      resume:()=>{discardReplyAudio=true;replyStreaming=false;stopPlayback();return resumeMicrophone()},
       isActive:()=>calling
     });
     function pauseMicrophone(){document.getElementById('wave').classList.add('idle');if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=false});if(audioSource)audioSource.disconnect();if(audioNode){audioNode.port.onmessage=null;audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}}
     function resumeMicrophone(){if(!calling||!stream||humanPaused||privateContact.paused)return false;stream.getAudioTracks().forEach(track=>{track.enabled=!muted});connectMicrophone();document.getElementById('status').textContent='متصل — تحدث الآن';return true}
-    function requestPrivateContact(){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'contact_request'}))}
+    function requestPrivateContact(){if(privateContact.paused){privateContact.retry();return}if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'contact_request'}))}
     function connectMicrophone(){
-      if(!audioCtx||!audioSource||privateContact.paused||humanPaused)return;
+      if(!audioCtx||!audioSource||audioNode||privateContact.paused||humanPaused)return;
       const fresh=audioNode=new AudioWorkletNode(audioCtx,'pcm-processor');
       audioSource.connect(fresh);
       audioSink=audioCtx.createGain();audioSink.gain.value=0;fresh.connect(audioSink);audioSink.connect(audioCtx.destination);

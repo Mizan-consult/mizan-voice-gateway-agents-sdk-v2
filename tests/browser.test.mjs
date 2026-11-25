@@ -134,7 +134,10 @@ try {
       send(value){if(typeof value!=='string'){this.frames++;return;}const msg=JSON.parse(value);this.sent.push(msg);
         if(msg.type==='contact_request')this.emit({type:'contact_required',requestId:this.requestId,fields:['name','phone','email']});
         if(msg.type==='contact_submit'||msg.type==='contact_cancel')this.emit({type:'contact_result',requestId:msg.requestId,ok:true});
-        if(msg.type==='contact_resume')setTimeout(()=>this.emit({type:'contact_resumed',requestId:msg.requestId}),30);
+        if(msg.type==='contact_resume'){
+          if(this.dropNextResume){this.dropNextResume=false;return;}
+          setTimeout(()=>this.emit({type:'contact_resumed',requestId:msg.requestId}),30);
+        }
       }
       close(){this.readyState=3;this.onclose?.({});}
     }
@@ -236,6 +239,20 @@ try {
   assert.equal(await page.evaluate(()=>stream.getAudioTracks()[0].enabled),true);
   await page.waitForTimeout(250);assert.ok(await page.evaluate(count=>window.__voiceSockets[0].frames>count,pausedCount));
   assert.equal(await page.evaluate(()=>document.querySelector('#private-contact-form [name=name]').value),'');
+  await page.locator('#open-contact').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const beforeClosing=await page.evaluate(()=>{
+    const socket=window.__voiceSockets[0];socket.dropNextResume=true;
+    socket.emit({type:'status',status:'speaking'});
+    document.getElementById('private-contact').close();
+    return {frames:socket.frames,cancelCount:socket.sent.filter(msg=>msg.type==='contact_cancel').length};
+  });
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await expect(page.getByRole('button',{name:'استئناف الصوت'})).toBeVisible();
+  await expect(page.locator('#privacy-call-status')).toContainText('عاد',{timeout:7000});
+  await expect.poll(()=>page.evaluate(previous=>window.__voiceSockets[0].frames>previous,beforeClosing.frames)).toBe(true);
+  assert.equal(await page.evaluate(()=>window.__voiceSockets[0].sent.filter(m=>m.type==='contact_cancel').length),beforeClosing.cancelCount+1);
+  assert.equal(await page.evaluate(()=>window.__voiceSockets.length),1,'dismissal resumes the same call');
   await page.locator('#muteBtn').click();
   await page.locator('#open-contact').click();await page.getByRole('button',{name:'إلغاء واستكمال الاستفسارات'}).click();
   await expect(page.locator('#privacy-call-status')).toContainText('عاد');assert.equal(await page.evaluate(()=>stream.getAudioTracks()[0].enabled),false,'manual mute must survive form cancel');

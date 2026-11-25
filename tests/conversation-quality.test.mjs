@@ -261,6 +261,7 @@ await test('actual agent retains early turns and identity without a response tok
       globalThis.__mizanTestGenerate=async options=>{
         lookups.push(options.model.modelId);
         assert.equal(options.maxRetries,0);
+        assert.equal(options.reasoning,lookups.length===1?undefined:'none','use the tested fast DeepSeek mode for informational turns');
         if(lookups.length===1){
           primarySignal=options.abortSignal;
           return new Promise(()=>{});
