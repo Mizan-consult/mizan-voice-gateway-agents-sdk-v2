@@ -808,7 +808,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     let formInstructionId: string | undefined;
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
     const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
-      !!this.env.GOOGLE_TTS_API_KEY?.trim() && this.tenantIndustry === "general" &&
+      !!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt && this.tenantIndustry === "general" &&
       this.cmSession.intent === "inquiry" && !actionSpec?.action && !this.contactPending &&
       !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
     const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
@@ -1155,7 +1155,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       if (streamOnly && chirp) {
         attempts.push({ provider: "google", model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
       }
-      if (googleFirst && Date.now() >= this.googleRetryAt) {
+      if (googleFirst && (!elevenConfig || Date.now() >= this.googleRetryAt)) {
         attempts.push({ provider: "google", model: preferredModel,
           startupMs: streamOnly ? PRIMARY_STREAM_TIMEOUT_MS : GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
       }
@@ -1210,7 +1210,7 @@ export class MizanVoiceAgent extends Agent<Env> {
             googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
             if (error instanceof Error && error.message === "Google streaming TTS HTTP 429") {
               if (preview) audio.rateLimitedPreviewModel = model;
-              if (model === preferredModel && elevenConfig) this.googleRetryAt = Date.now() + GOOGLE_RATE_LIMIT_COOLDOWN_MS;
+              this.googleRetryAt = Date.now() + GOOGLE_RATE_LIMIT_COOLDOWN_MS;
             }
           }
           console.warn(provider === "google" ? "Google streaming unavailable" : "ElevenLabs streaming unavailable", {

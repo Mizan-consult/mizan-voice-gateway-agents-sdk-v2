@@ -341,6 +341,7 @@ await test('informational replies begin speaking before generation completes, wi
   globalThis.__mizanTestGenerate = async () => { throw new Error('Unexpected model retry'); };
   try {
     for (const scenario of ['early', 'false-confirmation', 'private-data', 'rate-limit', 'generation-error', 'interrupt']) {
+      agent.googleRetryAt = 0;
       messages.length = 0;
       requests.length = 0;
       failPreview = scenario === 'rate-limit';
@@ -391,6 +392,18 @@ await test('informational replies begin speaking before generation completes, wi
       if (scenario === 'rate-limit') {
         assert.deepEqual(requests.map(entry=>entry.text),[first,first+tail]);
         assert.notEqual(requests[0].model,requests[1].model);
+        assert.ok(agent.googleRetryAt > Date.now());
+        const streamModel = globalThis.__mizanTestStream;
+        let streamedDuringCooldown = false;
+        globalThis.__mizanTestStream = () => { streamedDuringCooldown = true; throw new Error('Unexpected stream'); };
+        globalThis.__mizanTestGenerate = async () => ({text:first+tail,finishReason:'stop'});
+        failPreview = false;
+        requests.length = 0;
+        await agent.respondToTranscript(connection,'قولي كمان عن خدمات ميزان');
+        assert.equal(streamedDuringCooldown,false,'wait out the cooldown before trying an early sentence again');
+        assert.deepEqual(requests.map(entry=>entry.text),[first+tail]);
+        globalThis.__mizanTestStream = streamModel;
+        globalThis.__mizanTestGenerate = async () => { throw new Error('Unexpected model retry'); };
       }
       if (scenario === 'generation-error') assert.deepEqual(requests.map(entry=>entry.text),[first]);
       assert.doesNotMatch(requests.map(entry=>entry.text).join(' '),/حجزتلك|01012345678/);
