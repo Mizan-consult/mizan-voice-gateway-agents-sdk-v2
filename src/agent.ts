@@ -4,7 +4,7 @@
 // ============================================================================
 
 import { Agent, routeAgentRequest, type Connection } from "agents";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
 import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, elevenLabsTtsKey, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
@@ -99,6 +99,7 @@ export interface Env extends TracingEnv {
   TTS_PROVIDER?: string;
   TTS_FALLBACK_PROVIDER?: string;
   TTS_STREAM_ONLY?: string;
+  VOICE_STREAM_FIRST_SENTENCE?: string;
   LEARNING_OBSERVATION_TENANT?: string;
   LEARNING_APPLICATION_TENANT?: string;
   SMART_TURN_TENANT?: string;
@@ -122,6 +123,14 @@ interface CallBackgroundMessage {
 }
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
+type VoicePlayback = {
+  controller: AbortController;
+  bytes: number;
+  chunks: number;
+  provider?: TtsProviderId;
+  rateLimitedPreviewModel?: string;
+};
+type VoicePlaybackResult = "complete" | "partial" | "unavailable" | "interrupted";
 
 const MAX_TOOL_ROUNDS = 3;
 const PRIMARY_LLM_TIMEOUT_MS = 5_000;
@@ -153,6 +162,16 @@ async function generateBeforeDeadline<T>(deadline: number, generate: (signal: Ab
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Wait for a natural sentence boundary and the first word of a continuation.
+// Contact details, markup, and action claims go through whole-reply handling.
+function firstInformationalSentence(text: string): string | undefined {
+  const sentence = text.trimStart().match(/^[^.!؟?\n]*[.!؟?](?=\s+\S)/u)?.[0];
+  if (!sentence || !/^[\p{L}\p{M} ،,]{16,180}[.!]$/u.test(sentence)) return;
+  if (guardUnconfirmedActionClaim(sentence, { actionConfirmed: false, hasValidPhone: false }).blockedClaim ||
+    guardUnconfirmedBookingClaim(sentence, false) !== sentence) return;
+  return sentence;
 }
 
 export class MizanVoiceAgent extends Agent<Env> {
@@ -679,6 +698,8 @@ export class MizanVoiceAgent extends Agent<Env> {
         }
       }
     } finally {
+      this.speechAbort?.abort();
+      this.speechAbort = null;
       this.ctx.waitUntil(voiceTrace.finish());
       this.processingTurn = false;
       if (!this.sessionClosed) {
@@ -785,6 +806,14 @@ export class MizanVoiceAgent extends Agent<Env> {
     let reply = "";
     let llmMs: number | null = null;
     let formInstructionId: string | undefined;
+    const streamOnly = this.env.TTS_STREAM_ONLY === "true";
+    const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
+      !!this.env.GOOGLE_TTS_API_KEY?.trim() && this.tenantIndustry === "general" &&
+      this.cmSession.intent === "inquiry" && !actionSpec?.action && !this.contactPending &&
+      !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
+    const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
+    let early: { text: string; playback: Promise<VoicePlaybackResult> } | undefined;
+    let incompleteGeneration = false;
 
     // 3. Hard emergency override (REG-06): immediate ambulance 123 directive without asking for booking slots
     if (this.cmSession.emergencyDetected) {
@@ -806,25 +835,61 @@ export class MizanVoiceAgent extends Agent<Env> {
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         const systemPrompt = buildPrompt();
         const generationStart = Date.now();
-        const generate = (model: string, temperature: number, timeoutMs: number) =>
-          generateBeforeDeadline(Math.min(deadline, Date.now() + timeoutMs), abortSignal => generateText({
-            model: ai(model as CloudflareLanguageModelId, {sessionAffinity:this.sessionId ?? undefined}),
-            system: systemPrompt,
-            messages,
-            temperature,
-            reasoning: model === DEEPSEEK_VOICE_MODEL && (!actionSpec?.action || this.contactDeclined) ? "none" : undefined,
-            abortSignal,
-            maxRetries: 0
-          }));
+        const generate = (model: string, temperature: number, timeoutMs: number, stream = false) =>
+          generateBeforeDeadline(Math.min(deadline, Date.now() + timeoutMs), async abortSignal => {
+            const signal = stream ? AbortSignal.any([abortSignal, audio.controller.signal]) : abortSignal;
+            const options = {
+              model: ai(model as CloudflareLanguageModelId, {sessionAffinity:this.sessionId ?? undefined}),
+              system: systemPrompt,
+              messages,
+              temperature,
+              reasoning: model === DEEPSEEK_VOICE_MODEL && (!actionSpec?.action || this.contactDeclined) ? "none" as const : undefined,
+              abortSignal: signal,
+              maxRetries: 0
+            };
+            if (!stream) return generateText(options);
+
+            const result = streamText({ ...options, onError: () => {} });
+            let text = "";
+            let checkedFirstSentence = false;
+            for await (const delta of result.textStream) {
+              signal.throwIfAborted();
+              text += delta;
+              if (checkedFirstSentence || !/[.!؟?]\s+\S/u.test(text)) continue;
+              checkedFirstSentence = true;
+              const raw = firstInformationalSentence(text);
+              if (!raw) continue;
+              // If any rule rewrites this sentence, evaluate the complete response before speaking.
+              if (this.guardSpokenReply(raw, false) !== raw) continue;
+              early = { text: raw, playback: this.playVoicePart(connection, raw, voiceTrace, audio,
+                turnStart, Date.now() - generationStart, operationsEpoch, streamOnly, true) };
+            }
+            const finishReason = await result.finishReason;
+            if (finishReason === "error" || !text.trim()) throw new Error("Voice generation stream failed");
+            return { text, finishReason, usage: await result.totalUsage };
+          });
         try {
           const result = await voiceTrace.step("generate-response", "generation",
-            () => generate(this.env.PRIMARY_LLM, 0, PRIMARY_LLM_TIMEOUT_MS),
+            () => generate(this.env.PRIMARY_LLM, 0, PRIMARY_LLM_TIMEOUT_MS, canStreamReply && round === 0),
             {"langfuse.observation.model.name":this.env.PRIMARY_LLM}, generationUsage);
           reply = result.text.trim();
           console.info("LLM response metadata", { model: this.env.PRIMARY_LLM, finishReason: result.finishReason,
             inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
           this.metrics.llmConsecutive = 0;
         } catch (primaryError) {
+          if (audio.controller.signal.aborted) {
+            await early?.playback;
+            return;
+          }
+          if (early && await early.playback !== "unavailable") {
+            // A fallback model could repeat speech the caller already heard.
+            reply = early.text;
+            incompleteGeneration = true;
+            this.metrics.llmErrors++;
+            this.metrics.llmConsecutive++;
+            console.warn("Voice generation ended after speech was started");
+            break;
+          }
           if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
           console.error("Primary LLM failed", {timeout: primaryError instanceof DOMException && primaryError.name === "TimeoutError"});
           try {
@@ -847,11 +912,21 @@ export class MizanVoiceAgent extends Agent<Env> {
         } finally {
           llmMs = (llmMs ?? 0) + Date.now() - generationStart;
         }
-        if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
+        if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) {
+          audio.controller.abort();
+          await early?.playback;
+          return;
+        }
 
         // Support optional structured `<tool_call>{"name":...,"input":...}</tool_call>` blocks if emitted by the model
+        // The live inquiry path only speaks text. Defer tool-bearing output to the
+        // buffered path if no speech has been sent, or discard the late tool block.
         const toolMatch = reply.match(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/u);
         if (!toolMatch) break;
+        if (early && await early.playback !== "unavailable") {
+          reply = reply.slice(0, toolMatch.index).trim();
+          break;
+        }
 
         const toolReply = reply;
         reply = reply.replace(toolMatch[0], "").trim();
@@ -886,49 +961,18 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
     }
 
-    if (!reply) {
-      reply =
-        this.responseLanguage === "en"
-          ? "Could you please clarify what you need?"
-          : "ممكن توضح لي طلبك أكتر؟";
-    }
-
-    if(this.tenantSlug === "mizan-hq" && /(?:شركة\s+مسجلة|ذات مسؤولية محدودة|منشأة فردية مقيدة|امتثال كامل|معتمدون رسميًا)/u.test(reply)) reply="Mizan Consult مؤسسة ميزان (تحت التأسيس) في الإسكندرية، مصر. بنحدد ضوابط حماية البيانات حسب كل مشروع، ومش بندّعي تسجيل شركة أو امتثال قانوني كامل. تقدر تراجع صفحات التعريف والخصوصية والشروط على الموقع.";
-    // Unclear Arabic must never produce a mixed-language clarification.
-    if(this.responseLanguage === "ar") {
-      const withoutIdentifiers=reply.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]+/giu,"");
-      const englishWords=withoutIdentifiers.match(/\b[A-Za-z]{2,}\b/gu)?.length ?? 0;
-      const arabicWords=withoutIdentifiers.match(/[\u0621-\u064a]{2,}/gu)?.length ?? 0;
-      if(englishWords>=5 && englishWords>arabicWords/2)reply="معلش، الكلام ما وصلنيش واضح. ممكن تقولّي طلبك تاني؟";
-    }
-    reply=this.protect(reply);
-    // 4. Deterministic output guard: strip banned honorifics, track violations, and block false action claims
-    const sanitized = sanitizeForSpeechWithViolations(reply, this.personTitleContext);
-    this.metrics.honorificHits += sanitized.violations.length;
-    const msaViolations = detectNonEgyptian(sanitized.text);
-    this.metrics.msaHits += msaViolations.length;
-
-    const currentIntentSpec = this.intents.find((i) => i.id === this.cmSession.intent) ?? null;
-    const missingLabels = currentIntentSpec
-      ? getMissingRequiredSlots(this.cmSession, currentIntentSpec).map((s) => s.label)
-      : [];
-    const awaitingLabels = currentIntentSpec
-      ? getAwaitingConfirmSlots(this.cmSession, currentIntentSpec).map((s) => s.label)
-      : [];
-
-    const actionGuarded = guardUnconfirmedActionClaim(sanitized.text, {
-      actionConfirmed: Boolean(this.cmSession.actionResult?.ok),
-      hasValidPhone: Boolean(this.cmSession.slots.phone?.value),
-      awaitingConfirmationLabels: awaitingLabels,
-      missingSlotLabels: missingLabels,
-      informational: this.cmSession.intent === "inquiry"
-    });
-
-    const bookingSafeText = this.cmSession.intent === "book_appointment"
-      ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true)
-      : actionGuarded.text;
-    reply = sanitizeForSpeech(bookingSafeText, this.personTitleContext);
-    if (!reply) reply = "ممكن توضح لي طلبك أكتر؟";
+    const earlyResult = await early?.playback;
+    if (earlyResult === "interrupted") return;
+    const playedEarly = earlyResult === "complete" || earlyResult === "partial" ? early : undefined;
+    // Evaluate the continuation independently. Strip any incomplete model tool markup.
+    const continuation = playedEarly && reply.startsWith(playedEarly.text)
+      ? reply.slice(playedEarly.text.length).split("<", 1)[0].trim()
+      : "";
+    const remainingSpeech = playedEarly
+      ? (earlyResult === "complete" && continuation ? this.guardSpokenReply(continuation) : "")
+      : this.guardSpokenReply(reply);
+    if (playedEarly) this.metrics.msaHits += detectNonEgyptian(playedEarly.text).length;
+    reply = playedEarly ? [playedEarly.text, remainingSpeech].filter(Boolean).join(" ") : remainingSpeech;
 
     if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
     if (formInstructionId && (this.contactPending?.id !== formInstructionId || this.contactPending.phase === "saved" || this.contactPending.phase === "resuming")) return;
@@ -962,7 +1006,6 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     if (this.sessionClosed) return;
 
-    const streamOnly = this.env.TTS_STREAM_ONLY === "true";
     if (!streamOnly) {
       connection.send(JSON.stringify({ type: "transcript", speaker: "agent", text: reply }));
       connection.send(
@@ -973,31 +1016,130 @@ export class MizanVoiceAgent extends Agent<Env> {
         }))
       );
     }
-    const speechAbort = new AbortController();
-    this.speechAbort = speechAbort;
-    connection.send(JSON.stringify({ type: "status", status: "speaking" }));
+    const playbackResult = remainingSpeech
+      ? await this.playVoicePart(connection, remainingSpeech, voiceTrace, audio, turnStart, llmMs, operationsEpoch, streamOnly)
+      : earlyResult;
+    if (!this.sessionClosed && !this.aiPaused && operationsEpoch === this.operationsEpoch && !audio.controller.signal.aborted) {
+      if (audio.chunks && (playbackResult !== "complete" || incompleteGeneration)) {
+        connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
+      } else if (audio.chunks) {
+        connection.send(JSON.stringify({type: "status", status: "audio_sent",
+          bytes: audio.bytes, chunks: audio.chunks, ttsProvider: audio.provider}));
+      } else {
+        connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
+      }
+    }
 
-    const ttsStart = Date.now();
+    if((this.cmSession.handoff || this.cmSession.emergencyDetected) && !this.sessionClosed){
+      const target=this.cmSession.emergencyDetected?'123':this.escalationPhone;
+      this.hadHumanHandoff=true;this.aiPaused=true;this.handoffHoldRevision=this.operationsRevision;this.operationsEpoch++;
+      this.stopStt();
+      connection.send(JSON.stringify({type:'handoff',status:'human_required',target,auto_dial:false}));
+      await this.env.DB.batch([
+        this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,ai_paused,escalation_target,revision) VALUES(?,?,1,?,1)
+          ON CONFLICT(session_id,tenant_slug) DO UPDATE SET ai_paused=1,escalation_target=excluded.escalation_target,revision=call_operations.revision+1`).bind(this.sessionId,this.tenantSlug,target),
+        this.env.DB.prepare('UPDATE call_sessions SET handed_off=1 WHERE id=? AND tenant_slug=?').bind(this.sessionId,this.tenantSlug)
+      ]);
+      await this.syncOperations(connection);
+    } else if (this.cmSession.state === "ENDED" && !this.sessionClosed) {
+      try {
+        connection.send(
+          JSON.stringify({
+            type: "control",
+            command: this.cmSession.handoff ? "transfer" : "end_call",
+            reason: this.cmSession.handoff?.reason ?? this.cmSession.endRequest?.reason ?? "agent_end"
+          })
+        );
+      } catch {
+        // Ignore if client already closed
+      }
+    }
+  }
+
+  private guardSpokenReply(reply: string, recordMetrics = true): string {
+    if (!reply) {
+      reply =
+        this.responseLanguage === "en"
+          ? "Could you please clarify what you need?"
+          : "ممكن توضح لي طلبك أكتر؟";
+    }
+
+    if(this.tenantSlug === "mizan-hq" && /(?:شركة\s+مسجلة|ذات مسؤولية محدودة|منشأة فردية مقيدة|امتثال كامل|معتمدون رسميًا)/u.test(reply)) reply="Mizan Consult مؤسسة ميزان (تحت التأسيس) في الإسكندرية، مصر. بنحدد ضوابط حماية البيانات حسب كل مشروع، ومش بندّعي تسجيل شركة أو امتثال قانوني كامل. تقدر تراجع صفحات التعريف والخصوصية والشروط على الموقع.";
+    // Unclear Arabic must never produce a mixed-language clarification.
+    if(this.responseLanguage === "ar") {
+      const withoutIdentifiers=reply.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]+/giu,"");
+      const englishWords=withoutIdentifiers.match(/\b[A-Za-z]{2,}\b/gu)?.length ?? 0;
+      const arabicWords=withoutIdentifiers.match(/[\u0621-\u064a]{2,}/gu)?.length ?? 0;
+      if(englishWords>=5 && englishWords>arabicWords/2)reply="معلش، الكلام ما وصلنيش واضح. ممكن تقولّي طلبك تاني؟";
+    }
+    reply=this.protect(reply);
+    // 4. Deterministic output guard: strip banned honorifics, track violations, and block false action claims
+    const sanitized = sanitizeForSpeechWithViolations(reply, this.personTitleContext);
+    if (recordMetrics) {
+      this.metrics.honorificHits += sanitized.violations.length;
+      this.metrics.msaHits += detectNonEgyptian(sanitized.text).length;
+    }
+
+    const currentIntentSpec = this.intents.find((i) => i.id === this.cmSession.intent) ?? null;
+    const missingLabels = currentIntentSpec
+      ? getMissingRequiredSlots(this.cmSession, currentIntentSpec).map((s) => s.label)
+      : [];
+    const awaitingLabels = currentIntentSpec
+      ? getAwaitingConfirmSlots(this.cmSession, currentIntentSpec).map((s) => s.label)
+      : [];
+
+    const actionGuarded = guardUnconfirmedActionClaim(sanitized.text, {
+      actionConfirmed: Boolean(this.cmSession.actionResult?.ok),
+      hasValidPhone: Boolean(this.cmSession.slots.phone?.value),
+      awaitingConfirmationLabels: awaitingLabels,
+      missingSlotLabels: missingLabels,
+      informational: this.cmSession.intent === "inquiry"
+    });
+
+    const bookingSafeText = this.cmSession.intent === "book_appointment"
+      ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true)
+      : actionGuarded.text;
+    reply = sanitizeForSpeech(bookingSafeText, this.personTitleContext);
+    if (!reply) reply = "ممكن توضح لي طلبك أكتر؟";
+    return reply;
+  }
+
+  private async playVoicePart(
+    connection: Connection, reply: string, voiceTrace: VoiceTrace, audio: VoicePlayback,
+    turnStart: number, llmMs: number | null, operationsEpoch: number, streamOnly: boolean, preview = false
+  ): Promise<VoicePlaybackResult> {
+    const speechAbort = audio.controller;
     const canSendAudio = () => !speechAbort.signal.aborted && !this.sessionClosed && !this.aiPaused &&
       operationsEpoch === this.operationsEpoch;
+    if (!canSendAudio()) return "interrupted";
+    const ttsStart = Date.now();
     let googleAttemptMs: number | null = null;
-    const sendFirstAudio = (audio: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
+    const forwardAudio = (frame: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
       audioReadyAt: number, googleFirstAudioMs: number | null, model?: string) => {
+      if (audio.chunks++) {
+        connection.send(frame);
+        return;
+      }
+      audio.provider = provider;
       const turnToFirstAudioMs = Date.now() - turnStart;
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
       connection.send(JSON.stringify({
         type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode, ttsModel: model,
-        turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs
+        turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs, llmStreaming: preview
       }));
-      connection.send(audio);
+      connection.send(frame);
       this.env.VOICE_METRICS?.writeDataPoint({
-        blobs: [this.tenantSlug, this.sessionId, "turn_to_audio", provider, mode, model ?? ""],
+        blobs: [this.tenantSlug, this.sessionId, "turn_to_audio", provider, mode, model ?? "", preview ? "early" : "full"],
         doubles: [turnToFirstAudioMs, llmMs ?? -1, ttsToFirstAudioMs, googleFirstAudioMs ?? -1, googleAttemptMs ?? -1],
         indexes: [this.tenantSlug]
       });
     };
 
     try {
+      if (this.speechAbort !== speechAbort) {
+        this.speechAbort = speechAbort;
+        connection.send(JSON.stringify({ type: "status", status: "speaking" }));
+      }
       const googleKey = this.env.GOOGLE_TTS_API_KEY?.trim() ?? "";
       const elevenKey = elevenLabsTtsKey(this.env);
       const googleFirst = Boolean(googleKey) &&
@@ -1029,22 +1171,21 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
 
       let sentChunks = 0;
-      let streamed = false;
       const deadline = Date.now() + STREAM_RECOVERY_BUDGET_MS;
-      for (const {provider, model, startupMs} of attempts) {
+      // Limit the speculative first sentence to one TTS request. If it fails
+      // without audio, the complete reply uses the ordinary recovery path.
+      for (const {provider, model, startupMs} of preview ? attempts.slice(0, 1) : attempts) {
+        if (provider === "google" && model === audio.rateLimitedPreviewModel) continue;
         const startedAt = Date.now();
         const remaining = deadline - startedAt;
         if (remaining <= 0 || !canSendAudio()) break;
         const firstAudioTimeoutMs = Math.min(remaining, startupMs);
         const forward = (audio: ArrayBuffer) => {
           if (!canSendAudio() || this.activeConnection !== connection) throw new Error("Voice session no longer active");
-          if (sentChunks++ === 0) {
-            const audioReadyAt = Date.now();
-            sendFirstAudio(audio, provider, "streaming", audioReadyAt,
-              provider === "google" ? audioReadyAt - startedAt : null, model);
-          } else {
-            connection.send(audio);
-          }
+          sentChunks++;
+          const audioReadyAt = Date.now();
+          forwardAudio(audio, provider, "streaming", audioReadyAt,
+            provider === "google" ? audioReadyAt - startedAt : null, model);
         };
 
         try {
@@ -1061,16 +1202,15 @@ export class MizanVoiceAgent extends Agent<Env> {
                 }, forward),
             {"langfuse.observation.metadata.tts_model": model, "langfuse.observation.metadata.tts_provider": provider},
             result => ({"langfuse.observation.metadata.audio_bytes": result.bytes}));
-          if (canSendAudio()) connection.send(JSON.stringify({type: "status", status: "audio_sent",
-            bytes: stats.bytes, chunks: stats.chunks, ttsProvider: provider}));
-          streamed = true;
-          break;
+          audio.bytes += stats.bytes;
+          return canSendAudio() ? "complete" : "interrupted";
         } catch (error) {
           if (!canSendAudio()) break;
           if (provider === "google") {
             googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
-            if (error instanceof Error && error.message === "Google streaming TTS HTTP 429" && model === preferredModel && elevenConfig) {
-              this.googleRetryAt = Date.now() + GOOGLE_RATE_LIMIT_COOLDOWN_MS;
+            if (error instanceof Error && error.message === "Google streaming TTS HTTP 429") {
+              if (preview) audio.rateLimitedPreviewModel = model;
+              if (model === preferredModel && elevenConfig) this.googleRetryAt = Date.now() + GOOGLE_RATE_LIMIT_COOLDOWN_MS;
             }
           }
           console.warn(provider === "google" ? "Google streaming unavailable" : "ElevenLabs streaming unavailable", {
@@ -1079,66 +1219,29 @@ export class MizanVoiceAgent extends Agent<Env> {
             reason: error instanceof Error ? error.message.slice(0, 100) : "unknown"
           });
           // After the first frame, another provider would repeat part of the reply.
-          if (sentChunks > 0) {
-            if (canSendAudio()) connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
-            streamed = true;
-            break;
-          }
+          if (sentChunks > 0) return "partial";
         }
       }
-      if (!streamed && streamOnly && canSendAudio()) {
-        connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
-      } else if (!streamed && !streamOnly && canSendAudio()) {
+      if (!canSendAudio()) return "interrupted";
+      if (!streamOnly) {
         const speech = await voiceTrace.step("synthesize-speech", "span",
           () => this.synthesizeAgentSpeech(reply, googleFirst), {},
           result => ({ "langfuse.observation.metadata.audio_bytes": result?.audio.byteLength ?? 0,
             "langfuse.observation.metadata.tts_provider": result?.provider ?? "unavailable" }));
         const audioReadyAt = Date.now();
         if (this.activeConnection) await this.syncOperations(connection);
-        if (!canSendAudio()) return;
+        if (!canSendAudio()) return "interrupted";
         if (speech) {
-          sendFirstAudio(speech.audio, speech.provider, speech.provider === "library" ? "library" : "buffered",
+          forwardAudio(speech.audio, speech.provider, speech.provider === "library" ? "library" : "buffered",
             audioReadyAt, speech.provider === "google" ? speech.providerMs ?? null : null);
-          connection.send(JSON.stringify({type: "status", status: "audio_sent",
-            bytes: speech.audio.byteLength, ttsProvider: speech.provider}));
-        } else {
-          connection.send(JSON.stringify({type: "status", status: "audio_unavailable"}));
+          audio.bytes += speech.audio.byteLength;
+          return "complete";
         }
       }
-    } catch (ttsError) {
-      console.error("Voice TTS failed", ttsError instanceof Error ? ttsError.message : "unknown");
-      if (!this.sessionClosed) {
-        connection.send(JSON.stringify({
-          type: "error", stage: "tts", message: "تعذر تشغيل صوت ميزان حاليًا."
-        }));
-      }
-    } finally {
-      this.speechAbort = null;
-    }
-
-    if((this.cmSession.handoff || this.cmSession.emergencyDetected) && !this.sessionClosed){
-      const target=this.cmSession.emergencyDetected?'123':this.escalationPhone;
-      this.hadHumanHandoff=true;this.aiPaused=true;this.handoffHoldRevision=this.operationsRevision;this.operationsEpoch++;
-      this.stopStt();
-      connection.send(JSON.stringify({type:'handoff',status:'human_required',target,auto_dial:false}));
-      await this.env.DB.batch([
-        this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,ai_paused,escalation_target,revision) VALUES(?,?,1,?,1)
-          ON CONFLICT(session_id,tenant_slug) DO UPDATE SET ai_paused=1,escalation_target=excluded.escalation_target,revision=call_operations.revision+1`).bind(this.sessionId,this.tenantSlug,target),
-        this.env.DB.prepare('UPDATE call_sessions SET handed_off=1 WHERE id=? AND tenant_slug=?').bind(this.sessionId,this.tenantSlug)
-      ]);
-      await this.syncOperations(connection);
-    } else if (this.cmSession.state === "ENDED" && !this.sessionClosed) {
-      try {
-        connection.send(
-          JSON.stringify({
-            type: "control",
-            command: this.cmSession.handoff ? "transfer" : "end_call",
-            reason: this.cmSession.handoff?.reason ?? this.cmSession.endRequest?.reason ?? "agent_end"
-          })
-        );
-      } catch {
-        // Ignore if client already closed
-      }
+      return "unavailable";
+    } catch {
+      console.error("Voice TTS failed");
+      return !canSendAudio() ? "interrupted" : audio.chunks ? "partial" : "unavailable";
     }
   }
 

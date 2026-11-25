@@ -8,7 +8,7 @@ const cache = new Map();
 const asUrl = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
 const externals = {
   agents: asUrl('export class Agent { constructor(ctx, env) { this.env=env; this.name=ctx.name; this.ctx={waitUntil:ctx.waitUntil??(()=>{})}; } } export function routeAgentRequest() {}'),
-  ai: asUrl('export async function generateText(options) { return globalThis.__mizanTestGenerate(options); }'),
+  ai: asUrl('export async function generateText(options) { return globalThis.__mizanTestGenerate(options); } export function streamText(options) { return globalThis.__mizanTestStream(options); }'),
   'agents/models/ai-sdk': asUrl('export function createAI() { return id => ({modelId:id}); }')
 };
 function loadUrl(file) {
@@ -312,6 +312,94 @@ await test('actual agent retains early turns and identity without a response tok
       assert.doesNotMatch(lastReply.text,/يا معاك|يا أحمد/,'invented caller name reached UI');
     }
   } finally { globalThis.fetch=oldFetch;delete globalThis.__mizanTestGenerate; }
+});
+await test('informational replies begin speaking before generation completes, with guarded recovery', async () => {
+  const first = 'ميزان بيساعد الشركات في الرد على العملاء.';
+  const tail = ' والمساعد يقدر يرد على الأسئلة الشائعة.';
+  const requests = [], messages = [];
+  const responseAudio = 'data: ' + JSON.stringify({event_type:'step.delta',
+    delta:{type:'audio',data:Buffer.alloc(240).toString('base64')}}) + '\n\n' +
+    'data: {"event_type":"interaction.completed","interaction":{"status":"completed"}}\n\n';
+  const env = {PRIMARY_LLM:'@cf/deepseek-ai/deepseek-v4.1-flash-1017', FALLBACK_LLM:'fallback', AI:{},
+    TTS_STREAM_ONLY:'true', VOICE_STREAM_FIRST_SENTENCE:'true', GOOGLE_TTS_API_KEY:'local-only',
+    BACKGROUND_QUEUE:{send:async()=>{}}, VOICE_METRICS:{writeDataPoint(){}},
+    DB:{prepare:()=>({bind:()=>({all:async()=>({results:[]})})})}};
+  const agent = new MizanVoiceAgent({name:'mizan-hq:call-test'},env);
+  const connection = {send:message=>messages.push(message)};
+  Object.assign(agent,{tenantSlug:'mizan-hq',sessionId:'call-test',initialized:true,callContext:context(),activeConnection:connection});
+  agent.syncOperations = async () => {};
+  const statuses = () => messages.filter(message=>typeof message==='string').map(message=>JSON.parse(message).status);
+  const oldFetch = globalThis.fetch;
+  let failPreview = false;
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url),/\/interactions$/);
+    const request = JSON.parse(options.body);
+    requests.push({model:request.model,text:request.input[0].content[0].text});
+    if (failPreview && requests.length === 1) return new Response(null,{status:429});
+    return new Response(responseAudio);
+  };
+  globalThis.__mizanTestGenerate = async () => { throw new Error('Unexpected model retry'); };
+  try {
+    for (const scenario of ['early', 'false-confirmation', 'private-data', 'rate-limit', 'generation-error', 'interrupt']) {
+      messages.length = 0;
+      requests.length = 0;
+      failPreview = scenario === 'rate-limit';
+      const head = scenario === 'false-confirmation' ? 'حجزتلك معاد بكرة.' : scenario === 'private-data'
+        ? 'رقم العميل 01012345678.' : first;
+      let openTail;
+      let generationAborted = false;
+      const waitForTail = new Promise(resolve=>{openTail=resolve});
+      globalThis.__mizanTestStream = options => {
+        assert.equal(options.reasoning,'none');
+        return {textStream:(async function*(){
+          yield head;
+          yield ' و';
+          await waitForTail;
+          if (scenario === 'generation-error') throw new Error('Synthetic model interruption');
+          generationAborted = options.abortSignal.aborted;
+          yield tail.slice(2);
+        })(), finishReason:Promise.resolve('stop'), totalUsage:Promise.resolve({})};
+      };
+      const turn = agent.respondToTranscript(connection,'عايز أعرف إيه خدمات ميزان');
+      try {
+        for (let n=0; n<60 && !requests.length; n++) await new Promise(resolve=>setImmediate(resolve));
+        if (['early','generation-error','interrupt'].includes(scenario)) {
+          for (let n=0; n<60 && !statuses().includes('audio_first_chunk'); n++) await new Promise(resolve=>setImmediate(resolve));
+          assert.deepEqual(requests.map(entry=>entry.text),[first]);
+          assert.ok(messages.some(message=>message instanceof ArrayBuffer),'speech must be sent before model completes');
+          assert.ok(!statuses().includes('audio_sent'));
+          if (scenario === 'interrupt') await agent.onMessage(connection,JSON.stringify({type:'interrupt_audio'}));
+        } else if (scenario === 'rate-limit') {
+          assert.deepEqual(requests.map(entry=>entry.text),[first]);
+          assert.ok(!statuses().includes('audio_first_chunk'));
+        } else {
+          assert.equal(requests.length,0,'an unsafe first sentence must wait for the full guard');
+        }
+      } finally {
+        openTail();
+        await turn;
+      }
+      assert.equal(statuses().filter(status=>status==='audio_first_chunk').length,1);
+      if (scenario === 'interrupt') {
+        assert.ok(generationAborted,'stopping speech must also stop streaming inference');
+        assert.deepEqual(requests.map(entry=>entry.text),[first]);
+        assert.ok(!statuses().some(status=>status==='audio_sent'||status==='audio_incomplete'));
+        continue;
+      }
+      assert.equal(statuses().at(-1),scenario==='generation-error'?'audio_incomplete':'audio_sent');
+      if (scenario === 'early') assert.deepEqual(requests.map(entry=>entry.text),[first,tail.trim()]);
+      if (scenario === 'rate-limit') {
+        assert.deepEqual(requests.map(entry=>entry.text),[first,first+tail]);
+        assert.notEqual(requests[0].model,requests[1].model);
+      }
+      if (scenario === 'generation-error') assert.deepEqual(requests.map(entry=>entry.text),[first]);
+      assert.doesNotMatch(requests.map(entry=>entry.text).join(' '),/حجزتلك|01012345678/);
+    }
+  } finally {
+    globalThis.fetch = oldFetch;
+    delete globalThis.__mizanTestStream;
+    delete globalThis.__mizanTestGenerate;
+  }
 });
 console.log(`Conversation quality: ${passed} passed, ${failures} failed; mocked services, no live model or TTS call.`);
 process.exitCode=failures?1:0;
