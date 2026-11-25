@@ -76,6 +76,7 @@ const ARABIC_LANGUAGE_REQUEST = new RegExp(
   `^(?:(?:لو سمحت|من فضلك) )?(?:ممكن )?(?:(?:اتكلم|تكلم(?:ني)?|ب?تتكلم(?:ي)?|رد|ترد|جاوب(?:ني)?|تجاوب|كمل|نكمل|نتكلم|حول|تحول|خلي الرد) (?:(?:معايا|عليا) )?ب?|ب)(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
 );
 // Recover common clipped short requests without switching on a full conditional sentence.
+const BARE_LANGUAGE_REQUEST = /^(english|arabic)[.!?؟]*$/u;
 const REPEATED_LANGUAGE_REQUEST = /^(english)[،,]? english[,.!?؟]*$/u;
 const CLIPPED_LANGUAGE_REQUEST = /^when you speak (english)[,؟.!?]+$/u;
 
@@ -84,7 +85,7 @@ export function requestedVoiceLanguage(text: string): { language: "ar" | "en"; s
   const request = norm(text).toLowerCase().trim().replace(/\s+/gu, " ")
     .replace(/^(?:(?:good morning|good afternoon|good evening|hello|hi|okay|ok|and|اهلا|طيب|تمام|ماشي)[،,.!?؟]? )+/u, "");
   const match = ENGLISH_LANGUAGE_REQUEST.exec(request) ?? ARABIC_LANGUAGE_REQUEST.exec(request) ?? POLITE_LANGUAGE_REQUEST.exec(request)
-    ?? REPEATED_LANGUAGE_REQUEST.exec(request) ?? CLIPPED_LANGUAGE_REQUEST.exec(request);
+    ?? BARE_LANGUAGE_REQUEST.exec(request) ?? REPEATED_LANGUAGE_REQUEST.exec(request) ?? CLIPPED_LANGUAGE_REQUEST.exec(request);
   if (!match) return undefined;
   const language = /english|انجليزي|انجلش/u.test(match[1] ?? match[2]) ? "en" : "ar";
   const rest = request.slice(match[0].length).replace(/^[\s،,.!؟?]+|[\s،,.!؟?]+$/gu, "");

@@ -53,13 +53,13 @@ await test('natural introductions, requested short names and explicit correction
 });
 
 await test('mixed-language calls keep Egyptian Arabic until a clear language request', async () => {
-  for (const phrase of ['English, please.', 'Can we continue in English?', 'Hi, can you answer in English?', 'And can you speak English?', 'Speak English', 'When you speak English,', 'english english', 'بتتكلم انجليزي؟', 'ممكن ترد بالإنجليزي؟', 'إنجليزي من فضلك', 'ممكن تتكلم معايا بالإنجليزي؟']) {
+  for (const phrase of ['English.', 'English, please.', 'Can we continue in English?', 'Hi, can you answer in English?', 'And can you speak English?', 'Speak English', 'When you speak English,', 'english english', 'بتتكلم انجليزي؟', 'ممكن ترد بالإنجليزي؟', 'إنجليزي من فضلك', 'ممكن تتكلم معايا بالإنجليزي؟']) {
     assert.deepEqual(guard.requestedVoiceLanguage(phrase),{language:'en',standalone:true},phrase);
   }
-  for (const phrase of ['Arabic, please.', 'ممكن ترد بالمصري؟', 'ممكن ترد بالمصر', 'كمل بالعربي']) {
+  for (const phrase of ['Arabic', 'Arabic, please.', 'ممكن ترد بالمصري؟', 'ممكن ترد بالمصر', 'كمل بالعربي']) {
     assert.deepEqual(guard.requestedVoiceLanguage(phrase),{language:'ar',standalone:true},phrase);
   }
-  for (const phrase of ['Hello', 'Good morning.', 'English', 'When you speak English, what accent do you use?', 'What does English support mean?', 'هل المنتج بيشتغل بالإنجليزي؟']) {
+  for (const phrase of ['Hello', 'Good morning.', 'When you speak English, what accent do you use?', 'What does English support mean?', 'هل المنتج بيشتغل بالإنجليزي؟']) {
     assert.equal(guard.requestedVoiceLanguage(phrase),undefined,phrase);
   }
   assert.deepEqual(guard.requestedVoiceLanguage('And can you speak English? What services do you offer?'),{language:'en',standalone:false});
@@ -112,7 +112,7 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
     assert.equal(requests.length,turns.length);
     assert.doesNotMatch(JSON.stringify(model),/Alice|Example, what/);
     rateLimited = true;
-    await agent.handleFinalTranscript(connection,'Speak English','en');
+    await agent.handleFinalTranscript(connection,'English.','en');
     const unavailable = () => messages.filter(message=>typeof message==='string').map(message=>JSON.parse(message)).findLast(message=>message.status==='audio_unavailable');
     assert.equal(agent.responseLanguage,'en');
     assert.deepEqual(unavailable()?.localCue,{language:'en',text:"Sure, I'll speak English."});
