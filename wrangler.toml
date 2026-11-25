@@ -32,6 +32,7 @@ FALLBACK_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 TTS_STREAM_ONLY = "true"
 ELEVENLABS_TTS_ENABLED = "false"
 GOOGLE_TTS_STREAM_MODEL = "gemini-3.8-flash-lite-tts"
+LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
 
 # Workers AI — LLM inference
 [ai]

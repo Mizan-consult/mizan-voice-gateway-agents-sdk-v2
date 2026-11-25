@@ -84,10 +84,19 @@ export class VoiceTrace {
   }
 
   async finish(): Promise<void> {
-    this.root?.end();
+    if (!this.root || !this.provider) return;
+    this.root.end();
+    const traceId = this.root.spanContext().traceId;
     // The caller awaits this export or attaches it to the Durable Object's lifetime.
-    try { await this.provider?.shutdown(); }
-    catch { console.warn("Langfuse trace export failed"); }
+    try {
+      await this.provider.shutdown();
+      console.log("Langfuse trace exported", { traceId });
+    } catch (error) {
+      const status = error instanceof Error && "code" in error && typeof error.code === "number"
+        ? error.code
+        : undefined;
+      console.warn("Langfuse trace export failed", { traceId, status });
+    }
   }
 }
 
