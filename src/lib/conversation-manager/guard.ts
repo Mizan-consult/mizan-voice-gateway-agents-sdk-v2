@@ -69,21 +69,26 @@ const norm = (s: string): string =>
 // Deepgram can drop the final letter in the spoken request "بالمصري".
 const VOICE_LANGUAGE_NAMES = "english|egyptian arabic|arabic|المصر|(?:ال)?(?:انجليزيه?|انجلش|مصريه?|عربيه?)";
 const ENGLISH_LANGUAGE_REQUEST = new RegExp(
-  `^(?:(?:please )?(?:(?:can|could|would) (?:you|we) )?(?:speak|talk|answer|reply|respond|continue|switch)(?: to me)? (?:in |to )?|(?:please )?in )(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
+  `^(?:(?:please )?(?:(?:can|could|would) (?:you|we) (?:please )?)?(?:speak|talk|answer|reply|respond|continue|switch)(?: to me)? (?:in |to )?|(?:please )?in )(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
 );
 const POLITE_LANGUAGE_REQUEST = new RegExp(`^(?:(?:please|لو سمحت|من فضلك) (${VOICE_LANGUAGE_NAMES})|(${VOICE_LANGUAGE_NAMES})[،,]? (?:please|لو سمحت|من فضلك))[.!?؟]*$`, "u");
 const ARABIC_LANGUAGE_REQUEST = new RegExp(
-  `^(?:(?:لو سمحت|من فضلك) )?(?:ممكن )?(?:(?:اتكلم|تكلم(?:ني)?|تتكلم(?:ي)?|رد|ترد|جاوب(?:ني)?|تجاوب|كمل|نكمل|نتكلم|حول|تحول|خلي الرد) (?:(?:معايا|عليا) )?)?ب(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
+  `^(?:(?:لو سمحت|من فضلك) )?(?:ممكن )?(?:(?:اتكلم|تكلم(?:ني)?|ب?تتكلم(?:ي)?|رد|ترد|جاوب(?:ني)?|تجاوب|كمل|نكمل|نتكلم|حول|تحول|خلي الرد) (?:(?:معايا|عليا) )?ب?|ب)(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
 );
+// Recover common clipped short requests without switching on a full conditional sentence.
+const REPEATED_LANGUAGE_REQUEST = /^(english)[،,]? english[,.!?؟]*$/u;
+const CLIPPED_LANGUAGE_REQUEST = /^when you speak (english)[,؟.!?]+$/u;
 
 /** A language mention in a question or an isolated greeting does not change the call's language. */
-export function requestedVoiceLanguage(text: string): "ar" | "en" | undefined {
+export function requestedVoiceLanguage(text: string): { language: "ar" | "en"; standalone: boolean } | undefined {
   const request = norm(text).toLowerCase().trim().replace(/\s+/gu, " ")
-    .replace(/^(?:hello|hi|okay|ok|اهلا|طيب|تمام|ماشي)[،,.!?؟]? /u, "");
-  const match = ENGLISH_LANGUAGE_REQUEST.exec(request) ?? ARABIC_LANGUAGE_REQUEST.exec(request) ?? POLITE_LANGUAGE_REQUEST.exec(request);
-  const language = match?.[1] ?? match?.[2];
-  if (!language) return undefined;
-  return /english|انجليزي|انجلش/u.test(language) ? "en" : "ar";
+    .replace(/^(?:(?:good morning|good afternoon|good evening|hello|hi|okay|ok|and|اهلا|طيب|تمام|ماشي)[،,.!?؟]? )+/u, "");
+  const match = ENGLISH_LANGUAGE_REQUEST.exec(request) ?? ARABIC_LANGUAGE_REQUEST.exec(request) ?? POLITE_LANGUAGE_REQUEST.exec(request)
+    ?? REPEATED_LANGUAGE_REQUEST.exec(request) ?? CLIPPED_LANGUAGE_REQUEST.exec(request);
+  if (!match) return undefined;
+  const language = /english|انجليزي|انجلش/u.test(match[1] ?? match[2]) ? "en" : "ar";
+  const rest = request.slice(match[0].length).replace(/^[\s،,.!؟?]+|[\s،,.!؟?]+$/gu, "");
+  return { language, standalone: !rest || /^(?:please|لو سمحت|من فضلك)$/u.test(rest) };
 }
 
 const TITLES = [

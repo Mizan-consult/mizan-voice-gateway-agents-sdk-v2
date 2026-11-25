@@ -1059,6 +1059,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     const debugLatency=new URLSearchParams(location.search).get('debug')==='latency';
     let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
+    let localSpeech=null,localSpeechTimer=null;
     let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,connecting=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,connectTimer=null,playbackTime=0,endTicket=null;
     function notifyCallEnd(ticket=endTicket){
       if(!ticket)return;if(ticket===endTicket)endTicket=null;
@@ -1190,7 +1191,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='stt_connected'){
               s.textContent='متصل — تحدث الآن';s.className='st';
             }
-            if(!privateContact.paused&&!humanPaused&&!playbackBusy&&!s.classList.contains('error')&&m.type==='status'&&m.status==='listening'){
+            if(!privateContact.paused&&!humanPaused&&!playbackBusy&&!s.classList.contains('error')&&!s.classList.contains('voice-notice')&&m.type==='status'&&m.status==='listening'){
               s.textContent='متصل — تحدث الآن';
               s.className='st';
             }
@@ -1205,10 +1206,12 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               replyStreaming=false;finishPlayback();
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_incomplete'){
-              s.textContent='الصوت اتقطع. ممكن تكرر طلبك.';s.className='st error';
+              s.textContent='جزء من الرد الصوتي اتقطع. المكالمة لسه مفتوحة.';s.className='st voice-notice';
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_unavailable'){
-              s.textContent='تعذر تشغيل الرد الصوتي. ممكن تحاول تاني.';s.className='st error';
+              s.textContent=m.localCue?.text||'تعذّر تشغيل الرد الصوتي مؤقتًا. المكالمة لسه مفتوحة.';
+              s.className='st voice-notice';
+              if(!discardReplyAudio&&m.localCue)playLocalCue(m.localCue);
             }
           }catch(err){console.warn('Unrecognized voice message:',err)}
         };
@@ -1232,11 +1235,30 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     function interruptAssistant(){discardReplyAudio=true;replyStreaming=false;stopPlayback();if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'interrupt_audio'}));if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent='اتفضل، قولّي طلبك';}
     function stopPlayback(){
       playbackEpoch++;playbackPending=0;
+      if(localSpeech){localSpeech=null;clearTimeout(localSpeechTimer);window.speechSynthesis.cancel()}
       for(const source of playbackSources){try{source.stop()}catch(err){}}
       playbackSources.clear();
       playbackDecodeQueue=Promise.resolve();
       finishPlayback();
       playbackTime=audioCtx?audioCtx.currentTime:0;
+    }
+    function playLocalCue(cue){
+      const synth=window.speechSynthesis;
+      if(!calling||!synth||!window.SpeechSynthesisUtterance||localSpeech)return;
+      // Only the server's fixed greetings and language acknowledgements may use a device voice.
+      const voice=synth.getVoices().find(v=>v.localService&&v.lang.toLowerCase().split('-')[0]===cue.language);
+      if(!voice)return;
+      const utterance=new SpeechSynthesisUtterance(cue.text);
+      utterance.voice=voice;utterance.lang=voice.lang;
+      const finish=()=>{
+        if(localSpeech!==utterance)return;
+        localSpeech=null;clearTimeout(localSpeechTimer);playbackPending--;finishPlayback();
+      };
+      utterance.onend=utterance.onerror=finish;
+      localSpeech=utterance;playbackBusy=true;playbackPending++;
+      document.getElementById('interruptBtn').hidden=false;
+      localSpeechTimer=setTimeout(()=>{if(localSpeech===utterance){finish();synth.cancel()}},7000);
+      try{synth.speak(utterance)}catch{finish()}
     }
     function showAudioTiming(timing,receivedAt,startAt){
       const timestamp=audioCtx.getOutputTimestamp?.();

@@ -221,6 +221,30 @@ try {
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'handoff',status:'resumed'}));
   assert.equal(await page.evaluate(()=>stream.getAudioTracks()[0].enabled),true);
   console.log('PASS real WAV full playback despite echo VAD, microphone echo gating, natural completion and explicit interruption');
+  await page.evaluate(()=>{
+    const socket=window.__voiceSockets[0];
+    const voices=[{lang:'en-US',localService:false},{lang:'en-GB',localService:true}];
+    Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>voices,speak:utterance=>{window.__localCue=utterance;},cancel(){}},configurable:true});
+    window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+    socket.emit({type:'status',status:'speaking'});
+    socket.emit({type:'status',status:'audio_unavailable',localCue:{text:"Sure, I'll speak English.",language:'en'}});
+    socket.emit({type:'status',status:'listening'});
+  });
+  await expect(page.locator('#status')).toContainText("Sure, I'll speak English.");
+  assert.equal(await page.locator('#status').evaluate(node=>getComputedStyle(node).clipPath),'none');
+  assert.equal(await page.evaluate(()=>window.__localCue.voice.localService),true);
+  assert.equal(await page.evaluate(()=>playbackBusy),true);
+  await page.evaluate(()=>window.__localCue.onend());
+  assert.equal(await page.evaluate(()=>playbackBusy),false);
+  await page.evaluate(()=>{
+    delete window.__localCue;
+    window.__voiceSockets[0].emit({type:'status',status:'audio_unavailable'});
+    window.__voiceSockets[0].emit({type:'status',status:'listening'});
+  });
+  await expect(page.locator('#status')).toContainText('المكالمة لسه مفتوحة');
+  assert.equal(await page.evaluate(()=>window.__localCue),undefined);
+  await expect(page.locator('#callBtn')).toHaveClass(/active/);
+  console.log('PASS provider errors keep the call open and only fixed cues use the local browser voice');
   await page.locator('#open-contact').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.locator('#wave')).toHaveClass(/idle/);

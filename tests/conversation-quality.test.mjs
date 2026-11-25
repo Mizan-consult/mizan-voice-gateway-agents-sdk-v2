@@ -53,30 +53,34 @@ await test('natural introductions, requested short names and explicit correction
 });
 
 await test('mixed-language calls keep Egyptian Arabic until a clear language request', async () => {
-  for (const phrase of ['English, please.', 'Can we continue in English?', 'Hi, can you answer in English?', 'ممكن ترد بالإنجليزي؟', 'إنجليزي من فضلك', 'ممكن تتكلم معايا بالإنجليزي؟']) {
-    assert.equal(guard.requestedVoiceLanguage(phrase),'en',phrase);
+  for (const phrase of ['English, please.', 'Can we continue in English?', 'Hi, can you answer in English?', 'And can you speak English?', 'Speak English', 'When you speak English,', 'english english', 'بتتكلم انجليزي؟', 'ممكن ترد بالإنجليزي؟', 'إنجليزي من فضلك', 'ممكن تتكلم معايا بالإنجليزي؟']) {
+    assert.deepEqual(guard.requestedVoiceLanguage(phrase),{language:'en',standalone:true},phrase);
   }
   for (const phrase of ['Arabic, please.', 'ممكن ترد بالمصري؟', 'ممكن ترد بالمصر', 'كمل بالعربي']) {
-    assert.equal(guard.requestedVoiceLanguage(phrase),'ar',phrase);
+    assert.deepEqual(guard.requestedVoiceLanguage(phrase),{language:'ar',standalone:true},phrase);
   }
-  for (const phrase of ['Hello', 'English', 'What does English support mean?', 'هل المنتج بيشتغل بالإنجليزي؟']) {
+  for (const phrase of ['Hello', 'Good morning.', 'English', 'When you speak English, what accent do you use?', 'What does English support mean?', 'هل المنتج بيشتغل بالإنجليزي؟']) {
     assert.equal(guard.requestedVoiceLanguage(phrase),undefined,phrase);
   }
+  assert.deepEqual(guard.requestedVoiceLanguage('And can you speak English? What services do you offer?'),{language:'en',standalone:false});
   const bilingual = 'بنربط Open Source CRM وCustomer Support Dashboard بموقعك.';
   const turns = [
+    ['Good morning.', 'en', 'ar', 'صباح النور، معاك ميزان. أقدر أساعدك إزاي؟', true],
     ['Hello', 'en', 'ar', 'أهلا بيك.'],
     ['إزاي أربط API وCRM؟', 'ar', 'ar', bilingual],
-    ['Can you answer in English?', 'en', 'en', 'Sure. I can continue in English.'],
+    ['And can you speak English?', 'en', 'en', "Sure, I'll speak English.", true],
     ['My name is Alice Example, what services do you offer?', 'en', 'en', 'I can walk you through our voice services.'],
     ['عايز أعرف أكتر عن الـCRM.', 'ar', 'en', 'The CRM can organize customer requests.'],
-    ['ممكن ترد بالمصر', 'ar', 'ar', 'أكيد نقدر نكمل بالمصري.'],
+    ['ممكن ترد بالمصر', 'ar', 'ar', 'تمام، هنكمل بالمصري.', true],
     ['What else can the CRM do?', 'en', 'ar', 'ممكن تستخدمه لتنظيم شغل فريقك.']
   ];
   const requests = [], model = [];
   const oldFetch = globalThis.fetch;
   let generated = '';
+  let rateLimited = false;
   globalThis.__mizanTestGenerate = async options => {model.push(options);return {text:generated,finishReason:'stop'};};
   globalThis.fetch = async (_url, options) => {
+    if (rateLimited) return new Response(null,{status:429});
     const speech = JSON.parse(options.body).input[0].content[0];
     requests.push(speech);
     return new Response('data: '+JSON.stringify({event_type:'step.delta',delta:{type:'audio',data:Buffer.alloc(240).toString('base64')}})+'\n\n'+
@@ -89,22 +93,32 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
   Object.assign(agent,{tenantSlug:'mizan-hq',sessionId:'call-test',initialized:true,callContext:context(),activeConnection:connection});
   agent.syncOperations = async () => {};
   try {
-    for (const [caller, detected, expected, answer] of turns) {
+    for (const [caller, detected, expected, answer, fixed] of turns) {
       generated = answer;
+      const before = model.length;
       await agent.handleFinalTranscript(connection,caller,detected);
+      assert.equal(model.length,before+(fixed?0:1));
       assert.equal(agent.responseLanguage,expected,caller);
       assert.equal(requests.at(-1)?.text,answer,caller);
       if (expected==='ar') {
-        assert.match(model.at(-1).system,/هنربط الـAPI بالـCRM/);
+        if (!fixed) assert.match(model.at(-1).system,/هنربط الـAPI بالـCRM/);
         assert.match(requests.at(-1).annotations[0].style,/Cairo Egyptian.*Pronounce English terms/);
       } else {
-        assert.match(model.at(-1).system,/caller has requested English/);
+        if (!fixed) assert.match(model.at(-1).system,/caller has requested English/);
         assert.equal(requests.at(-1).annotations,undefined);
       }
       assert.ok(messages.some(message=>message instanceof ArrayBuffer));
     }
     assert.equal(requests.length,turns.length);
     assert.doesNotMatch(JSON.stringify(model),/Alice|Example, what/);
+    rateLimited = true;
+    await agent.handleFinalTranscript(connection,'Speak English','en');
+    const unavailable = () => messages.filter(message=>typeof message==='string').map(message=>JSON.parse(message)).findLast(message=>message.status==='audio_unavailable');
+    assert.equal(agent.responseLanguage,'en');
+    assert.deepEqual(unavailable()?.localCue,{language:'en',text:"Sure, I'll speak English."});
+    generated = 'This answer can only be played by the normal voice service.';
+    await agent.handleFinalTranscript(connection,'What does the dashboard do?','en');
+    assert.equal(unavailable()?.localCue,undefined);
   } finally {
     globalThis.fetch=oldFetch;
     delete globalThis.__mizanTestGenerate;

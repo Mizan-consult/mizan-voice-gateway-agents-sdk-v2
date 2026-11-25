@@ -416,10 +416,11 @@ export class DeepgramStreamingSession {
       const alt = result.channel?.alternatives?.[0];
       const transcript = (alt?.transcript ?? "").trim();
       const confidence = typeof alt?.confidence === "number" ? alt.confidence : 1;
+      const endsUtterance = result.speech_final || (result.is_final && result.from_finalize);
 
       if (!transcript) {
         // Even if the final chunk itself is empty, speech_final may mark the end of previously accumulated segments.
-        if (result.speech_final && this.finalSegments.length > 0) {
+        if (endsUtterance && this.finalSegments.length > 0) {
           this.emitAccumulatedFinal();
         }
         return;
@@ -442,7 +443,7 @@ export class DeepgramStreamingSession {
         }
       }
 
-      if (result.speech_final && this.finalSegments.length > 0) {
+      if (endsUtterance && this.finalSegments.length > 0) {
         this.emitAccumulatedFinal();
       }
       return;

@@ -477,7 +477,7 @@ body {
 }
 
 /* Surface actionable messages and announce routine changes to assistive technology. */
-.st:not(.error):not(.action-needed) {
+.st:not(.error):not(.action-needed):not(.voice-notice) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -491,7 +491,7 @@ body {
   border-color: rgba(230, 162, 60, .45);
   background: rgba(230, 162, 60, .11);
 }
-.st.action-needed::before { display: none; }
+.st.action-needed::before, .st.voice-notice::before { display: none; }
 .ft { margin-top: auto; padding-top: 18px; }
 @media (min-width: 521px) {
   .vp { min-height: min(680px, calc(100svh - 40px)); }

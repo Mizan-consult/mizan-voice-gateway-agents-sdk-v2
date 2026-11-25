@@ -354,6 +354,13 @@ class MockDeepgramSocket {
   assert.equal(finalOutputs.length, 2);
   assert.equal(finalOutputs[1], "عايز أعرف عنوان العيادة فين");
 
+  mockSocket.emitDeepgramJson({
+    type: "Results", is_final: true, speech_final: false, from_finalize: true,
+    channel: { alternatives: [{ transcript: "Speak English.", confidence: 0.97 }] }
+  });
+  assert.equal(finalOutputs.length, 3, "Explicit Finalize must release a finalized transcript");
+  assert.equal(finalOutputs[2], "Speak English.");
+
   // (f) Closing the session sends `CloseStream` and blocks all subsequent audio or transcript events
   session.close();
   assert.ok(
@@ -369,7 +376,7 @@ class MockDeepgramSocket {
     speech_final: true,
     channel: { alternatives: [{ transcript: "كلام بعد قفل المكالمة", confidence: 0.99 }] }
   });
-  assert.equal(finalOutputs.length, 2, "No speech may be processed after session is closed");
+  assert.equal(finalOutputs.length, 3, "No speech may be processed after session is closed");
   console.log("[PASS] 3. Repetition, silence, background noise UtteranceEnd, and post-close lifecycle tests verified");
 }
 
