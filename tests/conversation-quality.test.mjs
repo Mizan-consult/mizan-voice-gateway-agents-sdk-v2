@@ -56,7 +56,7 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
   for (const phrase of ['English, please.', 'Can we continue in English?', 'Hi, can you answer in English?', 'ممكن ترد بالإنجليزي؟', 'إنجليزي من فضلك', 'ممكن تتكلم معايا بالإنجليزي؟']) {
     assert.equal(guard.requestedVoiceLanguage(phrase),'en',phrase);
   }
-  for (const phrase of ['Arabic, please.', 'ممكن ترد بالمصري؟', 'كمل بالعربي']) {
+  for (const phrase of ['Arabic, please.', 'ممكن ترد بالمصري؟', 'ممكن ترد بالمصر', 'كمل بالعربي']) {
     assert.equal(guard.requestedVoiceLanguage(phrase),'ar',phrase);
   }
   for (const phrase of ['Hello', 'English', 'What does English support mean?', 'هل المنتج بيشتغل بالإنجليزي؟']) {
@@ -69,7 +69,8 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
     ['Can you answer in English?', 'en', 'en', 'Sure. I can continue in English.'],
     ['My name is Alice Example, what services do you offer?', 'en', 'en', 'I can walk you through our voice services.'],
     ['عايز أعرف أكتر عن الـCRM.', 'ar', 'en', 'The CRM can organize customer requests.'],
-    ['ممكن ترد بالمصري؟', 'ar', 'ar', 'أكيد نقدر نكمل بالمصري.']
+    ['ممكن ترد بالمصر', 'ar', 'ar', 'أكيد نقدر نكمل بالمصري.'],
+    ['What else can the CRM do?', 'en', 'ar', 'ممكن تستخدمه لتنظيم شغل فريقك.']
   ];
   const requests = [], model = [];
   const oldFetch = globalThis.fetch;

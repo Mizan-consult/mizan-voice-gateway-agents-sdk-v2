@@ -66,7 +66,8 @@ const norm = (s: string): string =>
     .replace(/ى/gu, "ي")
     .replace(/ة/gu, "ه");
 
-const VOICE_LANGUAGE_NAMES = "english|egyptian arabic|arabic|(?:ال)?(?:انجليزيه?|انجلش|مصري|عربيه?)";
+// Deepgram can drop the final letter in the spoken request "بالمصري".
+const VOICE_LANGUAGE_NAMES = "english|egyptian arabic|arabic|المصر|(?:ال)?(?:انجليزيه?|انجلش|مصريه?|عربيه?)";
 const ENGLISH_LANGUAGE_REQUEST = new RegExp(
   `^(?:(?:please )?(?:(?:can|could|would) (?:you|we) )?(?:speak|talk|answer|reply|respond|continue|switch)(?: to me)? (?:in |to )?|(?:please )?in )(${VOICE_LANGUAGE_NAMES})(?=$|[\\s،,.!?؟])`, "u"
 );
