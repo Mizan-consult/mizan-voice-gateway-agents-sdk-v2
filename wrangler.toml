@@ -61,8 +61,20 @@ ENVIRONMENT = "production"
 MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
 # Host the public voice page opens its WebSocket against (/c/<slug> builds
 # `${WS_BASE}/agents/mizan-voice-agent/<slug>`). Must be a hostname that resolves
-# and that this worker serves. www.mizanconsult.com is the canonical host.
-VOICE_WS_BASE = "wss://www.mizanconsult.com"
+# and that this worker actually answers on /agents/*.
+#
+# Deliberately the apex, not www and not voice.:
+#   - voice.mizanconsult.com still has a proxied DNS record but no route or
+#     Custom Domain behind it, so it answers 530 / error 1016. It only worked
+#     while the old `voice.mizanconsult.com/*` route existed in the dashboard.
+#   - www.mizanconsult.com/agents/* sits behind a Cloudflare Access application
+#     and returns 401 to every request under that prefix, including the
+#     WebSocket upgrade, so the browser can never open the socket there.
+#   - mizanconsult.com/agents/* reaches this worker (404 to a non-upgrade GET)
+#     and has no Access policy in front of it.
+# The worker trusts both https://mizanconsult.com and https://www.mizanconsult.com
+# as origins, so a page served on either host may open the socket here.
+VOICE_WS_BASE = "wss://mizanconsult.com"
 PRIMARY_LLM = "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
 FALLBACK_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 DEEPGRAM_LANGUAGE = "multi"
