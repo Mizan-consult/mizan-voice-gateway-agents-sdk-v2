@@ -1076,6 +1076,11 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     const GATE_ARM_MS=250;        // ignore the start of playback while AEC settles
     const GATE_CONFIRM_FRAMES=3;  // ~192 ms of sustained speech before cutting
     let gateBuffer=[],gateLoudFrames=0,gateArmedAt=0,gateWasGated=false;
+    // A phone hands the audio session to the device voice when it speaks, and on
+    // iOS our AudioContext is interrupted and does not resume by itself. That
+    // leaves the microphone silent for the rest of the call, which looks exactly
+    // like the agent having stopped listening. lastFrameAt lets a watchdog notice.
+    let lastFrameAt=0,micWatchInt=null;
     let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,connecting=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,connectTimer=null,playbackTime=0,endTicket=null;
     function notifyCallEnd(ticket=endTicket){
       if(!ticket)return;if(ticket===endTicket)endTicket=null;
@@ -1092,6 +1097,14 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     });
     function pauseMicrophone(){document.getElementById('wave').classList.add('idle');if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=false});if(audioSource)audioSource.disconnect();if(audioNode){audioNode.port.onmessage=null;audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}}
     function resumeMicrophone(){if(!calling||!stream||humanPaused||privateContact.paused)return false;stream.getAudioTracks().forEach(track=>{track.enabled=!muted});connectMicrophone();document.getElementById('status').textContent='متصل — تحدث الآن';return true}
+    // Puts the audio pipeline back the way it should be. Cheap to call often: it
+    // does nothing when the context is already running and the worklet is alive.
+    function ensureAudioRunning(){
+      if(!audioCtx||!calling)return;
+      if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+      if(!audioNode&&!privateContact.paused&&!humanPaused)connectMicrophone();
+      if(stream){const track=stream.getAudioTracks()[0];if(track&&!track.enabled&&!muted&&!privateContact.paused&&!humanPaused)track.enabled=true}
+    }
     function requestPrivateContact(){if(privateContact.paused){privateContact.retry();return}if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'contact_request'}))}
     function connectMicrophone(){
       if(!audioCtx||!audioSource||audioNode||privateContact.paused||humanPaused)return;
@@ -1104,6 +1117,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         let energy=0;
         for(let i=0;i<samples.length;i+=8)energy+=samples[i]*samples[i];
         const now=performance.now();
+        lastFrameAt=now;
         const level=samples.length?Math.sqrt(8*energy/samples.length):0;
         const agentTalking=replyStreaming||playbackBusy||now<playbackResumeAt;
         if(GATE_ENABLED){
@@ -1157,6 +1171,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         const AudioContextClass=window.AudioContext||window.webkitAudioContext;
         if(!AudioContextClass)throw new Error('المتصفح لا يدعم Web Audio API');
         const context=audioCtx=new AudioContextClass({sampleRate:16000});
+        context.onstatechange=()=>{if(audioCtx===context&&calling&&context.state!=='running')context.resume().catch(()=>{})};
         const loadWorklet=async()=>{
           await context.resume();
           if(attempt!==callAttempt)return;
@@ -1187,6 +1202,12 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
           document.getElementById('open-contact').hidden=false;
           s.textContent='متصل — تحدث الآن';s.className='st';c.classList.add('visible');
           startT=Date.now();timerInt=setInterval(()=>{const e=Math.floor((Date.now()-startT)/1000);document.getElementById('timer').textContent=String(Math.floor(e/60)).padStart(2,'0')+':'+String(e%60).padStart(2,'0')},1000);
+          lastFrameAt=performance.now();
+          micWatchInt=setInterval(()=>{
+            if(!calling||muted||humanPaused||privateContact.paused)return;
+            if(replyStreaming||playbackBusy||localSpeech)return;
+            if(performance.now()-lastFrameAt>2500){console.warn('Microphone stalled; restarting audio pipeline');ensureAudioRunning();lastFrameAt=performance.now()}
+          },2000);
         };
         socket.onmessage=e=>{
           if(attempt!==callAttempt||!calling)return;
@@ -1259,13 +1280,14 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     }
     function endCall(errorText){notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
       setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';document.getElementById('latencyMetric').hidden=true;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
-      if(timerInt){clearInterval(timerInt);timerInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
+      if(timerInt){clearInterval(timerInt);timerInt=null}if(micWatchInt){clearInterval(micWatchInt);micWatchInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
     function finishPlayback(){
       if(replyStreaming||playbackSources.size||playbackPending)return;
       playbackBusy=false;playbackResumeAt=Date.now()+120;
       document.getElementById('interruptBtn').hidden=true;
       if(calling&&!humanPaused&&!privateContact.paused&&document.getElementById('status').textContent==='المساعد بيتكلم...')document.getElementById('status').textContent='متصل — تحدث الآن';
+      ensureAudioRunning();
     }
     function interruptAssistant(){discardReplyAudio=true;replyStreaming=false;stopPlayback();if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'interrupt_audio'}));if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent='اتفضل، قولّي طلبك';}
     function stopPlayback(){
@@ -1294,13 +1316,16 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       const finish=()=>{
         if(localSpeech!==utterance)return;
         localSpeech=null;clearTimeout(localSpeechTimer);playbackPending--;finishPlayback();
+        ensureAudioRunning();
       };
       utterance.onend=utterance.onerror=finish;
       localSpeech=utterance;playbackBusy=true;playbackPending++;
       document.getElementById('interruptBtn').hidden=false;
-      // A device voice reads a full reply, not just a one-line greeting, so the
-      // safety net has to grow with the text or a long answer gets cut off.
-      localSpeechTimer=setTimeout(()=>{if(localSpeech===utterance){finish();synth.cancel()}},Math.min(90000,7000+String(cue.text).length*160));
+      // Hard cap, deliberately short: while this timer runs the microphone is not
+      // being sent, so a device voice that never reports its end must not be able
+      // to hold the call silent. Better to cut a long answer short than to look
+      // like the agent stopped listening.
+      localSpeechTimer=setTimeout(()=>{if(localSpeech===utterance){finish();synth.cancel()}},Math.min(20000,6000+String(cue.text).length*90));
       try{synth.speak(utterance)}catch{finish()}
     }
     function showAudioTiming(timing,receivedAt,startAt){
