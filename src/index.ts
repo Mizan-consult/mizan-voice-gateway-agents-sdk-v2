@@ -1060,6 +1060,22 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
     let localSpeech=null,localSpeechTimer=null;
+    // Device voices are only listed after the first getVoices() call on some
+    // mobile browsers (iOS in particular), so warm the list at page load.
+    try{if(window.speechSynthesis)window.speechSynthesis.getVoices()}catch{}
+    // Caller break-in gate. Opt in per visit with ?gate=1 on the call page.
+    // While the agent is talking the microphone is already not being sent up, so
+    // today a caller who starts speaking loses their opening words. The gate
+    // keeps the last half second in memory on the phone and, on confirmed loud
+    // speech, stops playback and sends that half second up so nothing is lost.
+    // It is off by default because on a phone speaker the echo canceller can
+    // leak, and a leaking gate makes the agent interrupt itself.
+    const GATE_ENABLED=new URLSearchParams(location.search).get('gate')==='1';
+    const GATE_THRESHOLD=Math.max(400,Number(new URLSearchParams(location.search).get('gateThr'))||1000);
+    const GATE_BUFFER_FRAMES=8;   // 8 x 64 ms = ~512 ms kept for the flush
+    const GATE_ARM_MS=250;        // ignore the start of playback while AEC settles
+    const GATE_CONFIRM_FRAMES=3;  // ~192 ms of sustained speech before cutting
+    let gateBuffer=[],gateLoudFrames=0,gateArmedAt=0,gateWasGated=false;
     let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,connecting=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,connectTimer=null,playbackTime=0,endTicket=null;
     function notifyCallEnd(ticket=endTicket){
       if(!ticket)return;if(ticket===endTicket)endTicket=null;
@@ -1083,12 +1099,30 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       audioSource.connect(fresh);
       audioSink=audioCtx.createGain();audioSink.gain.value=0;fresh.connect(audioSink);audioSink.connect(audioCtx.destination);
       fresh.port.onmessage=e=>{
-        if(audioNode!==fresh||privateContact.paused||!calling||!ws||ws.readyState!==WebSocket.OPEN||muted||humanPaused||replyStreaming||playbackBusy||Date.now()<playbackResumeAt)return;
+        if(audioNode!==fresh||privateContact.paused||!calling||!ws||ws.readyState!==WebSocket.OPEN||muted||humanPaused)return;
         const samples=new Int16Array(e.data);
         let energy=0;
         for(let i=0;i<samples.length;i+=8)energy+=samples[i]*samples[i];
         const now=performance.now();
-        if(samples.length&&Math.sqrt(8*energy/samples.length)>420)lastVoiceAt=now;
+        const level=samples.length?Math.sqrt(8*energy/samples.length):0;
+        const agentTalking=replyStreaming||playbackBusy||now<playbackResumeAt;
+        if(GATE_ENABLED){
+          if(agentTalking){
+            if(!gateWasGated){gateWasGated=true;gateArmedAt=now;gateLoudFrames=0;gateBuffer=[]}
+            gateBuffer.push(e.data);
+            if(gateBuffer.length>GATE_BUFFER_FRAMES)gateBuffer.shift();
+            gateLoudFrames=(now-gateArmedAt>GATE_ARM_MS&&level>GATE_THRESHOLD)?gateLoudFrames+1:0;
+            if(gateLoudFrames>=GATE_CONFIRM_FRAMES){
+              const pending=gateBuffer;gateBuffer=[];gateLoudFrames=0;gateWasGated=false;
+              console.info('Caller break-in',{level:Math.round(level),frames:pending.length});
+              interruptAssistant();
+              if(ws&&ws.readyState===WebSocket.OPEN)for(const frame of pending)ws.send(frame);
+            }
+            return;
+          }
+          gateWasGated=false;gateBuffer.length=0;gateLoudFrames=0;
+        }else if(agentTalking)return;
+        if(level>420)lastVoiceAt=now;
         document.getElementById('wave').classList.toggle('idle',now-lastVoiceAt>180);
         ws.send(e.data);
       };
@@ -1209,7 +1243,8 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               s.textContent='جزء من الرد الصوتي اتقطع. المكالمة لسه مفتوحة.';s.className='st voice-notice';
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_unavailable'){
-              s.textContent=m.localCue?.text||'تعذّر تشغيل الرد الصوتي مؤقتًا. المكالمة لسه مفتوحة.';
+              const cueText=m.localCue&&String(m.localCue.text||'');
+              s.textContent=cueText&&cueText.length<=80?cueText:'تعذّر تشغيل الرد الصوتي مؤقتًا. المكالمة لسه مفتوحة.';
               s.className='st voice-notice';
               if(!discardReplyAudio&&m.localCue)playLocalCue(m.localCue);
             }
@@ -1244,9 +1279,15 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     }
     function playLocalCue(cue){
       const synth=window.speechSynthesis;
-      if(!calling||!synth||!window.SpeechSynthesisUtterance||localSpeech)return;
-      // Only the server's fixed greetings and language acknowledgements may use a device voice.
-      const voice=synth.getVoices().find(v=>v.localService&&v.lang.toLowerCase().split('-')[0]===cue.language);
+      if(!calling||!synth||!window.SpeechSynthesisUtterance||localSpeech||!cue||!cue.text)return;
+      // The device voice is the last resort when Google's voice is unavailable.
+      // Prefer an on-device voice in the caller's language; accept a network
+      // voice in the same language if that is all the phone has. A voice in the
+      // wrong language would read Arabic as gibberish, so never fall back to it.
+      const lang=String(cue.language||'ar').toLowerCase().split('-')[0];
+      const voices=synth.getVoices()||[];
+      const voice=voices.find(v=>v.localService&&String(v.lang||'').toLowerCase().split('-')[0]===lang)
+        ||voices.find(v=>String(v.lang||'').toLowerCase().split('-')[0]===lang);
       if(!voice)return;
       const utterance=new SpeechSynthesisUtterance(cue.text);
       utterance.voice=voice;utterance.lang=voice.lang;
@@ -1257,7 +1298,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       utterance.onend=utterance.onerror=finish;
       localSpeech=utterance;playbackBusy=true;playbackPending++;
       document.getElementById('interruptBtn').hidden=false;
-      localSpeechTimer=setTimeout(()=>{if(localSpeech===utterance){finish();synth.cancel()}},7000);
+      // A device voice reads a full reply, not just a one-line greeting, so the
+      // safety net has to grow with the text or a long answer gets cut off.
+      localSpeechTimer=setTimeout(()=>{if(localSpeech===utterance){finish();synth.cancel()}},Math.min(90000,7000+String(cue.text).length*160));
       try{synth.speak(utterance)}catch{finish()}
     }
     function showAudioTiming(timing,receivedAt,startAt){

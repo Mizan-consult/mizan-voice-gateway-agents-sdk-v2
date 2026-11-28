@@ -194,6 +194,19 @@ test, and no per-tenant rate limit on the LLM path.
   WAV packet and the call page keeps routine activity in its microphone visualizer. If the
   stream is unavailable or incomplete, the caller sees a retry message. Diagnostic deployments
   may omit this flag to use the clip and buffered-provider fallbacks.
+- A turn that produces no audio at all is never left silent. The worker sends the reply text as
+  `localCue` on the `audio_unavailable` status and the call page speaks it with the phone's own
+  voice, preferring an on-device voice in the caller's language. The cue is trimmed to one short
+  answer (~280 characters), because a device voice reading a long paragraph is worse than a short
+  one. This is the free-tier safety net: when Google refuses the request, the caller still hears
+  an answer instead of silence.
+- Caller break-in is opt-in per visit with `?gate=1` on the call page (`&gateThr=1200` raises the
+  loudness floor). While the agent speaks, microphone frames are deliberately not sent upstream,
+  so a caller who starts talking loses their opening words. With the gate on, the page keeps the
+  last ~512 ms in memory, and when loudness stays above the floor for three consecutive frames
+  (~192 ms) it stops playback, tells the worker to abort the reply, and sends the kept frames so
+  the first syllable is not lost. It is off by default: on a phone speaker the echo canceller can
+  leak, and a leaking gate makes the agent interrupt itself.
 - Production prefers `gemini-3.8-flash-lite-tts` through the stateless
   [Google Interactions streaming API](https://aistudio.google.com/docs/speech-generation).
   If the stream fails before audio begins, Gemini 3.8 Flash can stream the approved reply.

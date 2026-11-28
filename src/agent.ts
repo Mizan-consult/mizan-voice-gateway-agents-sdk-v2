@@ -1056,7 +1056,12 @@ export class MizanVoiceAgent extends Agent<Env> {
         connection.send(JSON.stringify({type: "status", status: "audio_sent",
           bytes: audio.bytes, chunks: audio.chunks, ttsProvider: audio.provider}));
       } else {
-        const localCue = shortReply ? { text: shortReply, language: this.responseLanguage } : undefined;
+        // No audio came back for this turn. Rather than leave the caller in
+        // silence — which sounds exactly like a dropped call — hand the page the
+        // words so the phone's own voice can say them. Only the text already
+        // shown on screen is passed; nothing about the caller is added.
+        const cueText = shortReply || this.deviceVoiceCue(reply);
+        const localCue = cueText ? { text: cueText, language: this.responseLanguage } : undefined;
         connection.send(JSON.stringify({type: "status", status: "audio_unavailable", localCue}));
       }
     }
@@ -1142,6 +1147,26 @@ export class MizanVoiceAgent extends Agent<Env> {
     reply = sanitizeForSpeech(bookingSafeText, this.personTitleContext);
     if (!reply) reply = this.responseLanguage === "en" ? "Could you please clarify what you need?" : "ممكن توضح لي طلبك أكتر؟";
     return reply;
+  }
+
+  // Trims a reply down to something a phone's built-in voice can say in one go.
+  // A device voice reading a long paragraph sounds worse than a short answer, so
+  // this keeps the opening sentences and stops on a sentence boundary.
+  private deviceVoiceCue(reply: string): string {
+    const text = (reply || "").replace(/\s+/g, " ").trim();
+    if (!text) return "";
+    if (text.length <= 280) return text;
+    const clipped = text.slice(0, 280);
+    const boundary = Math.max(
+      clipped.lastIndexOf("."),
+      clipped.lastIndexOf("?"),
+      clipped.lastIndexOf("!"),
+      clipped.lastIndexOf("؟"),
+      clipped.lastIndexOf("।"),
+    );
+    if (boundary > 80) return clipped.slice(0, boundary + 1);
+    const space = clipped.lastIndexOf(" ");
+    return space > 80 ? `${clipped.slice(0, space)}…` : `${clipped}…`;
   }
 
   private async playVoicePart(
