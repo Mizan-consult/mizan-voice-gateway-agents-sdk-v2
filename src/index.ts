@@ -1287,7 +1287,12 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
     function finishPlayback(){
       if(replyStreaming||playbackSources.size||playbackPending)return;
-      playbackBusy=false;playbackResumeAt=Date.now()+120;
+      // Must be the same clock the microphone frame handler compares against.
+      // performance.now() is milliseconds since the page loaded; Date.now() is
+      // a wall-clock epoch about 1.7e12 ms larger, so a Date.now() value here
+      // makes every later frame look like it arrived mid-playback and the
+      // microphone silently stops sending for the rest of the page's life.
+      playbackBusy=false;playbackResumeAt=performance.now()+120;
       document.getElementById('interruptBtn').hidden=true;
       if(calling&&!humanPaused&&!privateContact.paused&&document.getElementById('status').textContent==='المساعد بيتكلم...')document.getElementById('status').textContent='متصل — تحدث الآن';
       ensureAudioRunning();
