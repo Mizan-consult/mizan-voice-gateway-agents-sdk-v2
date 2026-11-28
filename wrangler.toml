@@ -84,6 +84,23 @@ ELEVENLABS_TTS_ENABLED = "false"
 GOOGLE_TTS_STREAM_MODEL = "gemini-3.8-flash-lite-tts"
 LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
 
+# Smart-turn v2 (Workers AI) listens for a pause and judges whether the caller
+# has finished or is only breathing. It is inert unless BOTH of these are set:
+# the tenant must match exactly, and the mode must be "shadow" or "assist".
+#
+# "shadow" only logs. It changes nothing the caller hears, so it is the safe
+# starting point: after a few real calls the Workers Logs `smart_turn` entries
+# (outcome, latencyMs, probability) say whether the model is reliable enough in
+# Egyptian Arabic to use as a guard. "assist" additionally ends the caller's
+# turn itself when it is confident, which is the only mode that can change
+# timing — and can cut a caller off mid-sentence if it is wrong.
+#
+# Note it is not a latency shortcut on its own: it fires after 160 ms of quiet
+# plus one Workers AI inference, so it generally lands later than the 200 ms
+# Deepgram endpointing timer. Its real use is to let endpointing go lower later.
+SMART_TURN_MODE = "shadow"
+SMART_TURN_TENANT = "mizan-hq"
+
 # Workers AI — LLM inference
 [ai]
 binding = "AI"

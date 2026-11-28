@@ -422,7 +422,13 @@ export class MizanVoiceAgent extends Agent<Env> {
       encoding: "linear16",
       sampleRate: 16000,
       channels: 1,
-      endpointingMs: 300,
+      // Silence Deepgram waits for before it calls the caller's turn finished.
+      // Every millisecond here is paid on every single turn, so this is the
+      // cheapest latency knob in the pipeline. 200 ms is a normal value and
+      // still tolerates the short breath pauses of Egyptian Arabic; below that
+      // the recogniser starts closing turns mid-thought. If callers report the
+      // agent answering half a question, this is the first number to put back.
+      endpointingMs: 200,
       utteranceEndMs: 1000,
       language: this.env.DEEPGRAM_LANGUAGE?.trim() || "ar",
       ...this.deepgramConfigOverride
