@@ -1265,9 +1265,12 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='audio_unavailable'){
               const cueText=m.localCue&&String(m.localCue.text||'');
-              s.textContent=cueText&&cueText.length<=80?cueText:'تعذّر تشغيل الرد الصوتي مؤقتًا. المكالمة لسه مفتوحة.';
+              // The phone's own voice is only for short lines. A whole answer read
+              // through it sounds wrong, so anything longer is shown as text on
+              // screen and never spoken aloud.
+              s.textContent=cueText||'تعذّر تشغيل الرد الصوتي مؤقتًا. المكالمة لسه مفتوحة.';
               s.className='st voice-notice';
-              if(!discardReplyAudio&&m.localCue)playLocalCue(m.localCue);
+              if(!discardReplyAudio&&m.localCue&&cueText.length<=120)playLocalCue(m.localCue);
             }
           }catch(err){console.warn('Unrecognized voice message:',err)}
         };

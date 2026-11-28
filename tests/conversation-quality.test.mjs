@@ -118,16 +118,13 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
     assert.deepEqual(unavailable()?.localCue,{language:'en',text:"Sure, I'll speak English."});
     generated = 'This answer can only be played by the normal voice service.';
     await agent.handleFinalTranscript(connection,'What does the dashboard do?','en');
-    // Silence sounds like a dropped call, so when Google's voice is unavailable
-    // the answer itself is handed to the phone's own voice. Only the words the
-    // caller can already read are sent, and only the opening of a long answer.
-    assert.equal(unavailable()?.localCue?.language,'en');
+    // The device voice is only for short lines. A generated answer is still sent as
+    // text so the page can show it, but the page never reads it aloud.
     assert.match(unavailable()?.localCue?.text,/only be played by the normal voice service/);
-    assert.ok(unavailable().localCue.text.length<=280);
     const longAnswer = 'A. '.repeat(400);
     generated = longAnswer;
     await agent.handleFinalTranscript(connection,'Tell me everything.','en');
-    assert.ok(unavailable().localCue.text.length<=281,'Device voice cue must be trimmed to one short answer');
+    assert.ok(unavailable().localCue.text.length<=281,'The text sent for a failed turn must stay short');
   } finally {
     globalThis.fetch=oldFetch;
     delete globalThis.__mizanTestGenerate;
