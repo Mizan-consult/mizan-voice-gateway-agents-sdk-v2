@@ -17,16 +17,45 @@ main = "src/index.ts"
 compatibility_date = "2026-11-08"
 compatibility_flags = ["nodejs_compat"]
 
-routes = [
-  { pattern = "mizanconsult.com/*", zone_name = "mizanconsult.com" },
-  { pattern = "*.mizanconsult.com/*", zone_name = "mizanconsult.com" },
-  { pattern = "voice.mizanconsult.com/*", zone_name = "mizanconsult.com" }
-]
+# Production triggers — mirror of the dashboard's Domains & Routes card.
+# `wrangler deploy` makes this list the worker's COMPLETE set of triggers, so
+# anything present in the dashboard and missing here is removed, and anything
+# here and missing from the dashboard is created.
+#
+# The dashboard registers mizanconsult.com and www.mizanconsult.com as Custom
+# Domains (not as zone routes), so they are declared here with custom_domain.
+# Custom Domains match one exact hostname each, so apex and www need one entry
+# apiece — a single apex entry would not answer www.
+#
+# Previously this file declared three zone routes that the dashboard does not
+# have: `mizanconsult.com/*`, `*.mizanconsult.com/*` and
+# `voice.mizanconsult.com/*`. Deploying them would have created them for real.
+# The wildcard is the dangerous one: a route is evaluated ahead of a Custom
+# Domain, and this worker does not dispatch on hostname, so it would have sat in
+# front of ai./query./manage.mizanconsult.com and stopped serving them properly.
+# `voice.mizanconsult.com` has no DNS record, so that route could never fire.
+[[routes]]
+pattern = "mizanconsult.com"
+custom_domain = true
+
+[[routes]]
+pattern = "www.mizanconsult.com"
+custom_domain = true
+
+# Deliberately off: the only public hostnames are the two Custom Domains above.
+# Do not set this to true; a second workers.dev hostname serving the same app is
+# not wanted. Note that scripts/check-staging-config.mjs still requires
+# workers_dev = true in STAGING configs — that rule is about the staging worker,
+# not this one.
+workers_dev = false
 
 [vars]
 ENVIRONMENT = "production"
 MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
-VOICE_WS_BASE = "wss://voice.mizanconsult.com"
+# Host the public voice page opens its WebSocket against (/c/<slug> builds
+# `${WS_BASE}/agents/mizan-voice-agent/<slug>`). Must be a hostname that resolves
+# and that this worker serves. www.mizanconsult.com is the canonical host.
+VOICE_WS_BASE = "wss://www.mizanconsult.com"
 PRIMARY_LLM = "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
 FALLBACK_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 DEEPGRAM_LANGUAGE = "multi"
