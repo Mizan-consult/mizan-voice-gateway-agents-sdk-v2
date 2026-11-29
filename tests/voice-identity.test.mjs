@@ -34,7 +34,7 @@ assert.equal((await tenant.resolveTenant('mizan-hq',staleCache)).name,MIZAN_PROF
 assert.equal((await tenant.resolveTenantByDomain('mizanconsult.com',staleCache)).name,MIZAN_PROFILE.status);
 for(const route of ['/','/about','/privacy','/terms']){
   const html=renderPublicPage(route);
-  assert.ok(html.includes('مؤسسة ميزان (تحت التأسيس)'));
+  assert.ok(!html.includes('مؤسسة ميزان (تحت التأسيس)'));assert.ok(!html.includes('الإسكندرية'));
   assert.doesNotMatch(html,/مؤمن|رزق/);
 }
 assert.doesNotMatch(JSON.stringify(MIZAN_PROFILE)+prompt.STATIC_MASTER_RULES,/مؤمن|رزق/);
