@@ -24,7 +24,7 @@
     "test:zoho": "node tests/zoho-integrations.test.mjs",
     "test:zoho:browser": "node tests/zoho-browser.test.mjs",
     "test:call-cleanup": "node tests/call-cleanup.test.mjs",
-    "test:company": "node tests/company.test.mjs",
+    "test:company": "node tests/company.test.mjs && node tests/messenger.test.mjs",
     "preview:company": "node scripts/company-preview.mjs",
     "test:company:browser": "node tests/company-browser.test.mjs"
   },
