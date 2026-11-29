@@ -28,13 +28,14 @@ const day = 86400000;
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers: {'Cache-Control':'no-store'}});
 
 export async function whatsappWebhook(req: Request, env: WhatsAppEnv) {
-  if (!env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID || !env.META_APP_SECRET || !env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:503});
+  if (!env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID || !env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:503});
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
     if (q.get('hub.mode') !== 'subscribe' || q.get('hub.verify_token') !== env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:403});
     return new Response(q.get('hub.challenge'), {headers:{'Content-Type':'text/plain','Cache-Control':'no-store'}});
   }
   if (req.method !== 'POST') return new Response(null, {status:405});
+  if (!env.META_APP_SECRET) return new Response(null, {status:503});
   const signature = /^sha256=([a-f0-9]{64})$/.exec(req.headers.get('x-hub-signature-256') || '');
   if (!signature) return new Response(null, {status:403});
   const raw = await req.arrayBuffer();
