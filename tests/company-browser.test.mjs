@@ -34,6 +34,10 @@ try{
  await page.getByLabel('المنشأة',{exact:true}).selectOption('demo-b');
  await expect(page.getByText('لسه مفيش مهام للمنشأة دي.')).toBeVisible();
  await expect(page.getByText('مفيش صفحة متصلة')).toBeVisible();
+ await page.getByLabel('الدور').selectOption('business-pulse');
+ await expect(page.getByLabel('المطلوب')).toBeHidden();
+ await page.getByRole('button',{name:'إضافة لقائمة التنفيذ'}).click();
+ await expect(async()=>{await page.getByRole('button',{name:'تحديث الحالة'}).click();await expect(page.getByText(/فترة المكالمات/)).toBeVisible({timeout:500});}).toPass({timeout:20000});
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Mobile horizontal overflow');
  console.log('PASS mobile RTL company portal, approval, simulated Facebook publishing and tenant switch');
 }finally{await browser?.close();await preview.close();}

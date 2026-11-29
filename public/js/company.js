@@ -9,6 +9,7 @@ const failureMessages={
  execution_timeout:'انتهت مهلة التنفيذ. راجع نتيجة المهمة قبل أي محاولة جديدة.',
  delivery_unknown:'راجع المنشورات في فيسبوك للتأكد من التسليم قبل أي محاولة جديدة.'
 };
+let reportRoles=new Set();
 let settings={},manuals=[],generation=0,loadedTenant='',unavailableRoles=new Set();
 for(const [key,name] of Object.entries(roles))el('role').add(new Option(name,key));
 async function api(url,body){
@@ -57,6 +58,13 @@ async function load(){
   const data=await api(endpoint(slug));
   if(rev!==generation)return;
   el('tick').hidden=!data.preview;
+  for(const [id,label] of Object.entries(data.businessSkills||{})){
+   if(!Object.hasOwn(roles,id)){
+    roles[id]=label;
+    el('role').add(new Option(label,id));
+   }
+  }
+  reportRoles=new Set(data.reportRoles||[]);
   settings=data.settings||{};
   manuals=data.manuals||[];
   unavailableRoles=new Set(data.unavailableRoles||[]);
@@ -66,6 +74,7 @@ async function load(){
   }
   const firstAvailable=[...el('role').options].find(option=>!option.disabled);
   if(el('role').selectedOptions[0]?.disabled)el('role').value=firstAvailable?.value||'';
+  updateBriefField();
   el('create-task').disabled=!firstAvailable;
   el('manuals').textContent=manuals.map(m=>m.name+' · v'+m.revision).join('، ')||'مفيش مراجع معتمدة لسه.';
   render(data.tasks);el('workspace').disabled=false;el('status').textContent='تم تحديث الحالة';
@@ -86,7 +95,17 @@ async function mutate(action,body){
  finally{el('tenant').disabled=false;el('token').value='';}
 }
 el('tenant').onchange=load;el('refresh').onclick=load;
-el('create').onsubmit=e=>{e.preventDefault();mutate('create',{role:el('role').value,brief:el('brief').value});};
+function updateBriefField(){
+ const isReport=reportRoles.has(el('role').value);
+ el('brief').parentElement.hidden=isReport;
+ el('brief').required=!isReport;
+}
+el('role').onchange=updateBriefField;
+el('create').onsubmit=e=>{
+ e.preventDefault();
+ const role=el('role').value;
+ mutate('create',{role,brief:reportRoles.has(role)?roles[role]:el('brief').value});
+};
 el('connect').onsubmit=e=>{e.preventDefault();mutate('connect',{page_id:el('pageid').value,token:el('token').value});};
 el('disconnect').onclick=()=>mutate('disconnect',{});
 el('schedule').onclick=()=>mutate('schedule',{enabled:!settings.scheduled});
