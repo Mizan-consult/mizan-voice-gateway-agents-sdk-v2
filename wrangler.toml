@@ -58,6 +58,10 @@ custom_domain = true
 
 [vars]
 ENVIRONMENT = "production"
+COMPANY_OPERATIONS = "enabled"
+META_GRAPH_VERSION = "v27.0"
+WHATSAPP_TENANT = "mizan-hq"
+WHATSAPP_PHONE_ID = "1500769083116474"
 MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
 # Host the public voice page opens its WebSocket against (/c/<slug> builds
 # `${WS_BASE}/agents/mizan-voice-agent/<slug>`). Must be a hostname that resolves
