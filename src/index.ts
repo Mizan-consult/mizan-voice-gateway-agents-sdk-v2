@@ -36,6 +36,7 @@ import { UUID, privateVoiceKey, reserveVoiceCall, verifyCallTicket, verifyEndTic
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
+import {whatsappWebhook} from './lib/whatsapp';
 import {companyApi,runCompany,type FleetBindings} from './lib/company';
 
 interface Env extends FleetBindings {
@@ -88,6 +89,8 @@ const corsHeaders = {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
 
     // CORS preflight
     if (request.method === "OPTIONS") {

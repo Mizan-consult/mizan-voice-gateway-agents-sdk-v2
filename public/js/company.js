@@ -43,6 +43,7 @@ function render(tasks){
 }
 async function load(){
  const slug=el('tenant').value,rev=++generation;
+ el('wa-box').replaceChildren();
  el('workspace').disabled=true;
  if(slug!==loadedTenant){
   loadedTenant=slug;settings={};manuals=[];
@@ -93,3 +94,35 @@ api('/api/admin/tenants').then(({tenants})=>{for(const t of tenants)el('tenant')
 el('manual').onsubmit=e=>{e.preventDefault();const name=el('manualname').value;mutate('manual',{name,body:el('manualbody').value,revision:manuals.find(m=>m.name===name)?.revision||0});};
 
 el('tick').onclick=()=>mutate('tick',{});
+
+el('wa-read').onclick=async()=>{
+ const slug=el('tenant').value, rev=generation, box=el('wa-box');
+ try {
+  const {messages,phoneId}=await api(endpoint(slug,'whatsapp'));
+  if(rev!==generation)return;
+  box.replaceChildren();
+  if(!messages.length)box.textContent='مفيش رسائل نصية مستلمة للرقم.';
+  for(const item of messages){
+   const row=document.createElement('article'), title=document.createElement('h3'), message=document.createElement('p');
+   title.textContent='محادثة '+item.sender+' · '+('واتساب · '+phoneId);
+   message.textContent=item.text;
+   row.append(title,message);
+   if(item.state==='open' && item.expires>Date.now()){
+    const label=document.createElement('label'), draft=document.createElement('textarea'), send=document.createElement('button');
+    label.textContent='راجع نص الرد الخاص'; draft.maxLength=2000; label.append(draft);
+    send.type='button'; send.textContent='اعتماد وإرسال رد خاص';
+    send.onclick=async()=>{
+     const text=draft.value.trim();
+     if(!text || rev!==generation || !confirm('إرسال إلى '+item.sender+' من '+('واتساب · '+phoneId)+'؟\n'+text))return;
+     await mutate('whatsreply',{phone_id:phoneId,mid:item.mid,text});
+    };
+    row.append(label,send);
+   }else{
+    const status=document.createElement('p');
+    status.textContent=item.state==='accepted'?'قبلت Meta الرد · '+item.deliveryId:item.state==='open'?'انتهت مهلة الرد':'راجع التسليم في واتساب';
+    row.append(status);
+   }
+   box.append(row);
+  }
+ }catch(e){if(rev===generation)el('status').textContent=e.message;}
+};
