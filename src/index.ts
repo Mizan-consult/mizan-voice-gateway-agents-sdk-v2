@@ -37,10 +37,10 @@ import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain,
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
 import {messengerWebhook} from './lib/messenger';
+import {whatsappWebhook} from './lib/whatsapp';
 import {companyApi,runCompany,type FleetBindings} from './lib/company';
 
 interface Env extends FleetBindings {
-  META_APP_SECRET?: string;
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -92,7 +92,9 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request, env);
+    if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
+
+    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env);
 
     // CORS preflight
     if (request.method === "OPTIONS") {
