@@ -1,3 +1,4 @@
+import {messengerInbox,sendMessengerReply} from './messenger';
 import {whatsappInbox,sendWhatsAppReply,type WhatsAppSettings} from './whatsapp';
 import {encryptPII,decryptPII,redactPII} from './crypto';
 import {aggregateStats} from './operations';
@@ -52,9 +53,11 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
   const unavailableRoles=(Object.keys(roles) as Role[]).filter(role=>!env[executorBinding(role)]);
   return reply({settings,tasks:rows.results,manuals:manuals.results,unavailableRoles,preview:env.ENVIRONMENT==='preview'});
  }
+ if(req.method==='GET' && action==='inbox') return messengerInbox(env,slug);
  if(req.method==='GET' && action==='whatsapp') return whatsappInbox(env,slug);
  if(req.method!=='POST')return reply({error:'طريقة غير مدعومة'},405);
  const body=await req.json<Record<string,unknown>>();
+ if(action==='reply') return sendMessengerReply(env,slug,actor,body,graph(env));
  if(action==='whatsreply') return sendWhatsAppReply(env,slug,actor,body,graph(env));
  if(action==='tick' && env.ENVIRONMENT==='preview'){
   await runCompany(env,new Date(),slug);

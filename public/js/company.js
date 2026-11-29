@@ -43,6 +43,7 @@ function render(tasks){
 }
 async function load(){
  const slug=el('tenant').value,rev=++generation;
+ el('inbox').replaceChildren();
  el('wa-box').replaceChildren();
  el('workspace').disabled=true;
  if(slug!==loadedTenant){
@@ -120,6 +121,38 @@ el('wa-read').onclick=async()=>{
    }else{
     const status=document.createElement('p');
     status.textContent=item.state==='accepted'?'قبلت Meta الرد · '+item.deliveryId:item.state==='open'?'انتهت مهلة الرد':'راجع التسليم في واتساب';
+    row.append(status);
+   }
+   box.append(row);
+  }
+ }catch(e){if(rev===generation)el('status').textContent=e.message;}
+};
+
+el('read-inbox').onclick=async()=>{
+ const slug=el('tenant').value, rev=generation, box=el('inbox');
+ try {
+  const {messages}=await api(endpoint(slug,'inbox'));
+  if(rev!==generation)return;
+  box.replaceChildren();
+  if(!messages.length)box.textContent='مفيش رسائل نصية مستلمة للصفحة.';
+  for(const item of messages){
+   const row=document.createElement('article'), title=document.createElement('h3'), message=document.createElement('p');
+   title.textContent='محادثة '+item.sender+' · '+settings.page_name;
+   message.textContent=item.text;
+   row.append(title,message);
+   if(item.state==='open' && item.expires>Date.now()){
+    const label=document.createElement('label'), draft=document.createElement('textarea'), send=document.createElement('button');
+    label.textContent='راجع نص الرد الخاص'; draft.maxLength=2000; label.append(draft);
+    send.type='button'; send.textContent='اعتماد وإرسال رد خاص';
+    send.onclick=async()=>{
+     const text=draft.value.trim();
+     if(!text || rev!==generation || !confirm('إرسال إلى '+item.sender+' من '+settings.page_name+'؟\n'+text))return;
+     await mutate('reply',{page_id:settings.page_id,mid:item.mid,text});
+    };
+    row.append(label,send);
+   }else{
+    const status=document.createElement('p');
+    status.textContent=item.state==='accepted'?'قبلت Meta الرد · '+item.deliveryId:item.state==='open'?'انتهت مهلة الرد':'راجع التسليم في صندوق الصفحة';
     row.append(status);
    }
    box.append(row);
