@@ -1,19 +1,27 @@
-// src/webhook-test.ts
-// Simple test endpoint to debug webhook issues
+/**
+ * @telegram-bot mizan-voice-gateway
+ * Telekbot endpoint: https://mizanconsult.com/webhook-test
+ */
 
-export async function onRequestGet(context: { env: any }) {
-  console.log('📡 Webhook test called!');
-  return new Response('Webhook test working!', { status: 200 });
-}
-
-export async function onRequestPost(context: { env: any }) {
-  const body = await context.request.json();
-  console.log('📩 Incoming Telegram message:', JSON.stringify(body, null, 2));
+export async function onRequestPost(context: { request: Request, env: any }) {
+  const { request, env } = context;
   
-  // Echo back
+  // Parse telegram message
+  const body = await request.json();
+  const message = body.message?.text || body.edited_message?.text;
+  
+  // Log in worker
+  console.log('📩 Telegram Message Received:', {
+    text: message,
+    chat_id: body.message?.chat?.id,
+    timestamp: new Date().toISOString()
+  });
+
+  // Return success
   return Response.json({
     ok: true,
     answered: true,
-    result: { message: 'Webhook received!' }
+    message: 'Telegram webhook received ✅',
+    body.update_id
   });
 }
