@@ -24,7 +24,7 @@ export async function ensureTelegramSchema(db: any): Promise<void> {
 }
 
 export function telegramSecretOk(request: Request, env: any): boolean {
-  const expected = env.TELEGRAM_WEBHOOK_SECRET;
+  const expected = env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN;
   if (!expected) return false;
   const got = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
   return got === expected;
@@ -76,7 +76,7 @@ export async function setTelegramWebhook(env: any, url: string): Promise<{ ok: b
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         url,
-        secret_token: env.TELEGRAM_WEBHOOK_SECRET || undefined,
+        secret_token: env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN || undefined,
         allowed_updates: ["message", "edited_message"],
       }),
     });
