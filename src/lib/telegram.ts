@@ -23,8 +23,15 @@ export async function ensureTelegramSchema(db: any): Promise<void> {
   schemaReady = true;
 }
 
+// Telegram only accepts A-Z a-z 0-9 _ - in a secret token, so the value is
+// normalised once here and the same normalised value is registered and checked.
+export function telegramSecret(env: any): string {
+  const raw = String((env && (env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN)) || "");
+  return raw.replace(/[^A-Za-z0-9_-]/g, "");
+}
+
 export function telegramSecretOk(request: Request, env: any): boolean {
-  const expected = env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN;
+  const expected = telegramSecret(env);
   if (!expected) return false;
   const got = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
   return got === expected;
@@ -70,13 +77,15 @@ export async function sendTelegramMessage(env: any, chatId: string, text: string
 export async function setTelegramWebhook(env: any, url: string): Promise<{ ok: boolean; detail: string }> {
   const token = env.TELEGRAM_BOT_TOKEN;
   if (!token) return { ok: false, detail: "TELEGRAM_BOT_TOKEN is not set." };
+  const secret = telegramSecret(env);
+  if (!secret) return { ok: false, detail: "TELEGRAM_WEBHOOK_SECRET (or TELEGRAM_VERIFY_TOKEN) is empty after removing characters Telegram rejects. Use letters, digits, _ and - only." };
   try {
     const res = await fetch("https://api.telegram.org/bot" + token + "/setWebhook", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         url,
-        secret_token: env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN || undefined,
+        secret_token: telegramSecret(env),
         allowed_updates: ["message", "edited_message"],
       }),
     });
