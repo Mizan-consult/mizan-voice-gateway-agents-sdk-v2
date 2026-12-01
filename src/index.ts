@@ -14,6 +14,7 @@
 import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./agent";
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
+import { ensureSupportSchema, listSupportMessages, addSupportMessage, tenantMessagesToday, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
 import { parseSearchInput, searchClientData, searchAdminData } from "./lib/search";
@@ -128,6 +129,8 @@ export default {
     }
 
     // Public patient voice page: /c/:slug
+    const manifestMatch = url.pathname.match(/^\/c\/([\w-]+)\/manifest\.webmanifest$/);
+    if (manifestMatch) return handleTenantManifest(env, manifestMatch[1]);
     const publicMatch = url.pathname.match(/^\/c\/([\w-]+)(\/embed)?\/?$/);
     if (publicMatch) {
       return handlePublicVoicePage(request, env, publicMatch[1], Boolean(publicMatch[2]));
@@ -406,6 +409,29 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
 
+  // Support chat. One thread per tenant, agent answers from fixed facts only.
+  if (path === "/api/client/support") {
+    await ensureSupportSchema(env.DB);
+    if (request.method === "GET") {
+      return json({ messages: await listSupportMessages(env.DB, slug) });
+    }
+    if (request.method === "POST") {
+      let payload: any = null;
+      try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+      const checked = validateSupportBody(payload && payload.body);
+      if (checked.error) return json({ error: checked.error }, 400);
+      if ((await tenantMessagesToday(env.DB, slug)) >= 20) {
+        return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
+      }
+      await addSupportMessage(env.DB, slug, "tenant", checked.body as string);
+      const history = await listSupportMessages(env.DB, slug);
+      const reply = await generateSupportReply(env, slug, history);
+      await addSupportMessage(env.DB, slug, "mizan", reply.body);
+      return json({ messages: await listSupportMessages(env.DB, slug), escalated: reply.escalate });
+    }
+    return json({ error: "Method not allowed" }, 405);
+  }
+
   // Search is scoped exclusively to the tenant from the signed session.
   if (path === "/api/client/search" && request.method === "GET") {
     const params = parseSearchInput(url, ["all", "knowledge", "calls"]);
@@ -677,6 +703,23 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(opsMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+opsMatch[2];
     return await operationsApi(new Request(mapped,request),env,opsMatch[1],user.role) ?? json({error:'Not found'},404);
+  }
+
+  // Support threads across tenants.
+  if (path === "/api/admin/support" && request.method === "GET") {
+    await ensureSupportSchema(env.DB);
+    return json({ threads: await listSupportThreads(env.DB) });
+  }
+  if (path === "/api/admin/support" && request.method === "POST") {
+    await ensureSupportSchema(env.DB);
+    let payload: any = null;
+    try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+    const target = payload && typeof payload.slug === "string" ? payload.slug.trim() : "";
+    const checked = validateSupportBody(payload && payload.body);
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(target)) return json({ error: "slug غير صالح." }, 400);
+    if (checked.error) return json({ error: checked.error }, 400);
+    await addSupportMessage(env.DB, target, "mizan", checked.body as string);
+    return json({ messages: await listSupportMessages(env.DB, target) });
   }
 
   if (path === "/api/admin/quote-requests" && request.method === "GET") return json({requests:await listQuotes(env,url.searchParams.get("status") || undefined)});
@@ -967,6 +1010,31 @@ function safeLogoUrl(raw: string | null | undefined, base: string): string | nul
   catch { return null; }
 }
 
+function handleTenantManifest(env, slug) {
+  const body = {
+    name: "ميزان — المساعد الصوتي",
+    short_name: "ميزان",
+    description: "مساعد صوتي عربي بيجاوب من كلام النشاط.",
+    lang: "ar",
+    dir: "rtl",
+    start_url: "/c/" + slug,
+    scope: "/",
+    display: "standalone",
+    orientation: "portrait",
+    background_color: "#0B2D4B",
+    theme_color: "#0B2D4B",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" }
+    ]
+  };
+  return new Response(JSON.stringify(body), {
+    headers: {
+      "Content-Type": "application/manifest+json; charset=utf-8",
+      "Cache-Control": "public, max-age=300"
+    }
+  });
+}
+
 async function handlePublicVoicePage(request: Request, env: Env, slug: string, embedded=false): Promise<Response> {
   const tenant = await resolveTenant(slug, env);
   if (!tenant) {
@@ -1014,6 +1082,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${safeName} — مساعد صوتي">
   <meta name="twitter:description" content="تحدث الآن مع المساعد الصوتي لـ ${safeName}.">
+  <link rel="manifest" href="/c/${tenant.slug}/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/css/voice.css">
   <link rel="stylesheet" href="/css/call-button.css">
   <style>
@@ -1396,6 +1467,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       });
     }
   </script>
+  <script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){})})}</script>
 </body></html>`;
 
   const headers: Record<string,string>={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",...securityHeaders};
