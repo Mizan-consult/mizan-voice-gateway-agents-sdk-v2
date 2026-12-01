@@ -15,6 +15,7 @@ import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./ag
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, tenantMessagesToday, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
+import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
 import { parseSearchInput, searchClientData, searchAdminData } from "./lib/search";
@@ -93,6 +94,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === '/webhooks/telegram') return handleTelegramWebhook(request, env);
     if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
 
     if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env);
@@ -705,6 +707,27 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     return await operationsApi(new Request(mapped,request),env,opsMatch[1],user.role) ?? json({error:'Not found'},404);
   }
 
+  // Telegram: link a chat to a tenant, and register the webhook.
+  if (path === "/api/admin/telegram/link" && request.method === "POST") {
+    await ensureTelegramSchema(env.DB);
+    let payload: any = null;
+    try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+    const chatId = payload && typeof payload.chatId === "string" ? payload.chatId.trim() : "";
+    const slug = payload && typeof payload.slug === "string" ? payload.slug.trim() : "";
+    if (!/^-?[0-9]{3,20}$/.test(chatId)) return json({ error: "chatId غير صالح." }, 400);
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug)) return json({ error: "slug غير صالح." }, 400);
+    await linkChat(env.DB, chatId, slug);
+    return json({ ok: true, chatId, slug });
+  }
+  if (path === "/api/admin/telegram/set-webhook" && request.method === "POST") {
+    let payload: any = null;
+    try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+    const url = payload && typeof payload.url === "string" ? payload.url.trim() : "";
+    if (!/^https:\/\/[a-z0-9.-]+\//i.test(url)) return json({ error: "العنوان لازم يبقى https." }, 400);
+    const result = await setTelegramWebhook(env, url);
+    return json(result, result.ok ? 200 : 502);
+  }
+
   // Support threads across tenants.
   if (path === "/api/admin/support" && request.method === "GET") {
     await ensureSupportSchema(env.DB);
@@ -1008,6 +1031,32 @@ function safeLogoUrl(raw: string | null | undefined, base: string): string | nul
   if (!raw) return null;
   try { const u = new URL(raw, base); return u.protocol === "https:" ? u.toString() : null; }
   catch { return null; }
+}
+
+async function handleTelegramWebhook(request: Request, env: any): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  if (!telegramSecretOk(request, env)) return new Response("Unauthorized", { status: 401 });
+  let body: any = null;
+  try { body = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+
+  const update = parseTelegramUpdate(body);
+  if (!update) return new Response("ok", { status: 200 });
+
+  await ensureTelegramSchema(env.DB);
+  const slug = await tenantForChat(env.DB, update.chatId);
+  if (!slug) {
+    await sendTelegramMessage(env, update.chatId, "الشات ده مش مربوط بحساب. اطلب من ميزان يربطه.");
+    return new Response("ok", { status: 200 });
+  }
+
+  await ensureSupportSchema(env.DB);
+  await addSupportMessage(env.DB, slug, "tenant", update.text.slice(0, 2000));
+  const history = await listSupportMessages(env.DB, slug);
+  const reply = await generateSupportReply(env, slug, history);
+  await addSupportMessage(env.DB, slug, "mizan", reply.body);
+  await sendTelegramMessage(env, update.chatId, reply.body);
+
+  return new Response("ok", { status: 200 });
 }
 
 function handleTenantManifest(env, slug) {
