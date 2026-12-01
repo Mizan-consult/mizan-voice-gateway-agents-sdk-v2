@@ -1045,7 +1045,7 @@ async function handleTelegramWebhook(request: Request, env: any): Promise<Respon
   await ensureTelegramSchema(env.DB);
   const slug = await tenantForChat(env.DB, update.chatId);
   if (!slug) {
-    await sendTelegramMessage(env, update.chatId, "الشات ده مش مربوط بحساب. اطلب من ميزان يربطه.");
+    await sendTelegramMessage(env, update.chatId, "الشات ده مش مربوط بحساب.\nمعرّف الشات: " + update.chatId + "\nابعت الرقم ده لميزان عشان يربطه.");
     return new Response("ok", { status: 200 });
   }
 
