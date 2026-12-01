@@ -731,6 +731,11 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   // Support threads across tenants.
   if (path === "/api/admin/support" && request.method === "GET") {
     await ensureSupportSchema(env.DB);
+    const wanted = (url.searchParams.get("slug") || "").trim();
+    if (wanted) {
+      if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(wanted)) return json({ error: "slug غير صالح." }, 400);
+      return json({ slug: wanted, messages: await listSupportMessages(env.DB, wanted) });
+    }
     return json({ threads: await listSupportThreads(env.DB) });
   }
   if (path === "/api/admin/support" && request.method === "POST") {
