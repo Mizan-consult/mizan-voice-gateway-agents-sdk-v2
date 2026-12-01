@@ -118,11 +118,19 @@ export async function generateSupportReply(
 
   const model = env.PRIMARY_LLM || "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
   let text = "";
-  try {
-    const out: any = await env.AI.run(model, { messages, max_tokens: 400, temperature: 0.3 });
-    text = String((out && (out.response || (out.result && out.result.response))) || "").trim();
-  } catch {
-    text = "";
+  if (!env.AI) {
+    console.error("mizan-support: env.AI binding is missing");
+  } else {
+    try {
+      const out: any = await env.AI.run(model, { messages, max_tokens: 400, temperature: 0.3 });
+      text = String((out && (out.response || (out.result && out.result.response))) || "").trim();
+      if (!text) {
+        console.error("mizan-support: empty AI response", model, JSON.stringify(out).slice(0, 300));
+      }
+    } catch (e: any) {
+      console.error("mizan-support: AI call failed", model, String((e && e.message) || e).slice(0, 300));
+      text = "";
+    }
   }
 
   if (!text) {
