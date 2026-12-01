@@ -97,7 +97,7 @@ export default {
     if (url.pathname === '/webhooks/telegram') return handleTelegramWebhook(request, env);
     if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
 
-    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env);
+    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env,ctx);
 
     // CORS preflight
     if (request.method === "OPTIONS") {
