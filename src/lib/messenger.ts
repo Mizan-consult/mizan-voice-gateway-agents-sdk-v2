@@ -1,5 +1,4 @@
 import { decryptPII, encryptPII } from './crypto';
-import { ensureChannelSchema, addChannelMessage, generateChannelReply } from './channel-chat';
 
 interface MessengerEnv {
   DB: D1Database;
