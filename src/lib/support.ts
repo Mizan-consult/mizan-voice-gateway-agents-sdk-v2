@@ -4,7 +4,12 @@
 // One thread per tenant. The assistant speaks to the account owner as their own
 // assistant, in Mizan's voice, grounded in that business's own data. Anything it
 // cannot ground is handed to Mizan instead of guessed. No pricing, no dates.
+//
+// The model is called the same way agent.ts and business-skills.ts call it:
+// through the AI SDK wrapper, not through the legacy binding.run() shape.
 
+import { generateText } from "ai";
+import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import { renderOwnerChatPrompt, type AccountFacts } from "./mizan-persona";
 
 export type SupportRole = "tenant" | "mizan";
@@ -19,6 +24,7 @@ export interface SupportMessage {
 const ESCALATE = "ESCALATE:";
 const DAILY_LIMIT = 20;
 const MAX_BODY = 2000;
+const DEFAULT_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 
 let schemaReady = false;
 
@@ -110,19 +116,32 @@ export async function generateSupportReply(
   history: SupportMessage[]
 ): Promise<{ body: string; escalate: boolean }> {
   const account = await loadAccount(env, slug);
+  const modelId = (env.PRIMARY_LLM || DEFAULT_MODEL) as CloudflareLanguageModelId;
 
-  const messages: any[] = [{ role: "system", content: renderOwnerChatPrompt(account, ESCALATE) }];
-  for (const m of history.slice(-12)) {
-    messages.push({ role: m.role === "tenant" ? "user" : "assistant", content: m.body });
-  }
+  const transcript = history
+    .slice(-12)
+    .map((m) => (m.role === "tenant" ? "صاحب الحساب: " : "ميزان: ") + m.body)
+    .join("\n");
 
-  const model = env.PRIMARY_LLM || "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
   let text = "";
-  try {
-    const out: any = await env.AI.run(model, { messages, max_tokens: 400, temperature: 0.3 });
-    text = String((out && (out.response || (out.result && out.result.response))) || "").trim();
-  } catch {
-    text = "";
+  if (!env.AI) {
+    console.error("mizan-support: env.AI binding is missing");
+  } else {
+    try {
+      const result = await generateText({
+        model: createAI({ binding: env.AI })(modelId),
+        system: renderOwnerChatPrompt(account, ESCALATE),
+        prompt: transcript,
+        maxOutputTokens: 500,
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(20000),
+      });
+      text = String(result.text || "").trim();
+      if (!text) console.error("mizan-support: empty AI response", modelId);
+    } catch (e: any) {
+      console.error("mizan-support: AI call failed", modelId, String((e && e.message) || e).slice(0, 300));
+      text = "";
+    }
   }
 
   if (!text) {

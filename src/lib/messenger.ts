@@ -5,6 +5,9 @@ interface MessengerEnv {
   CONTACT_ENC_KEY: string;
   META_APP_SECRET?: string;
   META_VERIFY_TOKEN?: string;
+  META_GRAPH_VERSION?: string;
+  AI?: any;
+  PRIMARY_LLM?: string;
 }
 interface MetaEvent {
   sender?: {id?: string};
@@ -22,7 +25,7 @@ interface InboxRow {
 const day = 86400000;
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers: {'Cache-Control':'no-store'}});
 
-export async function messengerWebhook(req: Request, env: MessengerEnv) {
+export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: ExecutionContext) {
   if (!env.META_APP_SECRET || !env.META_VERIFY_TOKEN) return new Response(null, {status:503});
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
@@ -46,9 +49,14 @@ export async function messengerWebhook(req: Request, env: MessengerEnv) {
       if (!msg?.mid || msg.is_echo || !msg.text || !sender || event.recipient?.id !== entry.id ||
           !time || !Number.isSafeInteger(time) || time > Date.now() + 60000 || time <= Date.now() - day) continue;
       const encrypted = await encryptPII(JSON.stringify({sender,text:msg.text.slice(0,4000)}),env);
-      await env.DB.prepare(`INSERT OR IGNORE INTO messenger_inbox(tenant_slug,page_id,mid,received_ms,message_enc)
+      const inserted = await env.DB.prepare(`INSERT OR IGNORE INTO messenger_inbox(tenant_slug,page_id,mid,received_ms,message_enc)
         SELECT tenant_slug,page_id,?,?,? FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL`)
         .bind(msg.mid,time,encrypted,entry.id).run();
+      const fresh = Number(inserted && (inserted as any).meta && (inserted as any).meta.changes) || 0;
+      if (fresh > 0) {
+        const task = autoReply(env, entry.id, sender, msg.text);
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task); else await task;
+      }
     }
   }
   return new Response('OK');
@@ -91,4 +99,36 @@ export async function sendMessengerReply(env: MessengerEnv, slug: string, actor:
     }
   } catch { /* An ambiguous send must be reconciled in the Page inbox. */ }
   return json({error:'راجع المحادثة في فيسبوك للتحقق من نتيجة الإرسال'},502);
+}
+
+// The assistant answers on the Page. Reply only: it never books or confirms.
+async function autoReply(env: MessengerEnv, pageId: string, sender: string, text: string) {
+  const version = env.META_GRAPH_VERSION;
+  if (!version || !/^v\d{1,2}\.\d$/.test(version)) {
+    console.error('mizan-messenger: META_GRAPH_VERSION is not set');
+    return;
+  }
+  const row: any = await env.DB.prepare('SELECT tenant_slug,token_enc FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL').bind(pageId).first();
+  if (!row || !row.token_enc) return;
+  const slug = String(row.tenant_slug);
+
+  await ensureChannelSchema(env.DB);
+  await addChannelMessage(env.DB, 'messenger', sender, slug, 'customer', text.slice(0, 2000));
+  const reply = await generateChannelReply(env, slug, 'messenger', sender);
+  if (!reply) return;
+  await addChannelMessage(env.DB, 'messenger', sender, slug, 'mizan', reply);
+
+  const token = await decryptPII(row.token_enc, env);
+  try {
+    const res = await fetch('https://graph.facebook.com/' + version + '/' + pageId + '/messages', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: sender }, messaging_type: 'RESPONSE', message: { text: reply.slice(0, 2000) } }),
+    });
+    if (!res.ok) console.error('mizan-messenger: send failed', res.status);
+  } catch (e: any) {
+    console.error('mizan-messenger: send threw', String((e && e.message) || e).slice(0, 200));
+  }
 }
