@@ -1,4 +1,7 @@
 import { decryptPII, encryptPII } from './crypto';
+import { generateText } from 'ai';
+import { createAI, type CloudflareLanguageModelId } from 'agents/models/ai-sdk';
+import { renderOwnerChatPrompt, type AccountFacts } from './mizan-persona';
 
 interface MessengerEnv {
   DB: D1Database;
@@ -23,7 +26,67 @@ interface InboxRow {
   delivery_id: string | null;
 }
 const day = 86400000;
+const CHANNEL_SCHEMA_KEY = 'mizan_channel_schema_v1';
+let channelSchemaReady = false;
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers: {'Cache-Control':'no-store'}});
+
+async function ensureChannelSchema(db: D1Database): Promise<void> {
+  if (channelSchemaReady) return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS channel_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel TEXT NOT NOT NULL,
+    external_id TEXT NOT NULL,
+    tenant_slug TEXT NOT NULL,
+    role TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+  )`).run();
+  await db.prepare(`CREATE INDEX IF NOT EXISTS idx_channel_messages_thread
+    ON channel_messages(tenant_slug, channel, external_id, id)`).run();
+  channelSchemaReady = true;
+}
+
+async function addChannelMessage(db: D1Database, channel: string, externalId: string, slug: string, role: 'customer'|'mizan', body: string): Promise<void> {
+  await db.prepare(`INSERT INTO channel_messages(channel, external_id, tenant_slug, role, body)
+    VALUES(?,?,?,?,?)`).bind(channel, externalId, slug, role, body).run();
+}
+
+async function generateChannelReply(env: MessengerEnv, slug: string, channel: string, externalId: string): Promise<string | null> {
+  const rows = await env.DB.prepare(`SELECT role, body FROM channel_messages
+    WHERE tenant_slug=? AND channel=? AND external_id=?
+    ORDER BY id DESC LIMIT 12`).bind(slug, channel, externalId).all();
+  const history = ((rows.results as any[]) || []).reverse();
+  if (!env.AI) return null;
+
+  let businessName = 'النشاط';
+  let status = 'active';
+  const knowledge: string[] = [];
+  try {
+    const tenant = await env.DB.prepare('SELECT name,status FROM tenants WHERE slug=?').bind(slug).first();
+    if (tenant?.name) businessName = String(tenant.name);
+    if (tenant?.status) status = String(tenant.status);
+    const rows = await env.DB.prepare('SELECT category,faq_text FROM tenant_knowledge WHERE tenant_slug=? ORDER BY updated_at DESC LIMIT 20').bind(slug).all();
+    for (const row of ((rows.results as any[]) || [])) knowledge.push(`[${String(row.category)}] ${String(row.faq_text).slice(0,600)}`);
+  } catch {}
+
+  const account: AccountFacts = {businessName, status, knowledge};
+  const transcript = history.map((m: any) => (m.role === 'customer' ? 'العميل: ' : 'ميزان: ') + String(m.body)).join('\n');
+  try {
+    const result = await generateText({
+      model: createAI({binding: env.AI})(env.PRIMARY_LLM as CloudflareLanguageModelId),
+      system: renderOwnerChatPrompt(account, 'ESCALATE:'),
+      prompt: transcript,
+      maxOutputTokens: 500,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(20000),
+    });
+    const reply = String(result.text || '').trim();
+    return reply ? reply.replace(/^ESCALATE:\s*/i, 'مش قادر أرد دلوقتي. هسأل ميزان وأرجع لك.').slice(0,2000) : null;
+  } catch (error) {
+    console.error('mizan-messenger: AI reply failed', error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
 
 export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: ExecutionContext) {
   if (!env.META_APP_SECRET || !env.META_VERIFY_TOKEN) return new Response(null, {status:503});
@@ -76,8 +139,7 @@ export async function messengerInbox(env: MessengerEnv, slug: string) {
 export async function sendMessengerReply(env: MessengerEnv, slug: string, actor: string, body: Record<string,unknown>, base: string|null) {
   if (!base || typeof body.page_id !== 'string' || typeof body.mid !== 'string' ||
       typeof body.text !== 'string' || !body.text.trim() || body.text.length > 2000) return json({error:'راجع الصفحة ونص الرد'},400);
-  const page = await env.DB.prepare('SELECT token_enc FROM company_settings WHERE tenant_slug=? AND page_id=?')
-    .bind(slug,body.page_id).first<{token_enc:string}>();
+  const page = await env.DB.prepare('SELECT token_enc FROM company_settings WHERE tenant_slug=? AND page_id=?').bind(slug,body.page_id).first<{token_enc:string}>();
   if (!page?.token_enc) return json({error:'راجع الصفحة المتصلة'},409);
   const token = await decryptPII(page.token_enc,env);
   const claimed = await env.DB.prepare(`UPDATE messenger_inbox SET state='check_delivery',approved_by=?,reply_enc=?
@@ -88,47 +150,30 @@ export async function sendMessengerReply(env: MessengerEnv, slug: string, actor:
   if (!claimed) return json({error:'الرسالة اتعالجت أو انتهت مهلة الرد'},409);
   const {sender} = JSON.parse(await decryptPII(claimed.message_enc,env));
   try {
-    const res = await fetch(base+'/'+body.page_id+'/messages',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({recipient:{id:sender},messaging_type:'RESPONSE',message:{text:body.text}})});
+    const res = await fetch(base+'/'+body.page_id+'/messages',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({recipient:{id:sender},messaging_type:'RESPONSE',message:{text:body.text}})});
     const result = await res.json<{message_id?:string}>();
     if (res.ok && result.message_id) {
-      await env.DB.prepare("UPDATE messenger_inbox SET state='accepted',delivery_id=? WHERE tenant_slug=? AND page_id=? AND mid=?")
-        .bind(result.message_id,slug,body.page_id,body.mid).run();
+      await env.DB.prepare("UPDATE messenger_inbox SET state='accepted',delivery_id=? WHERE tenant_slug=? AND page_id=? AND mid=?").bind(result.message_id,slug,body.page_id,body.mid).run();
       return json({ok:true});
     }
-  } catch { /* An ambiguous send must be reconciled in the Page inbox. */ }
+  } catch {}
   return json({error:'راجع المحادثة في فيسبوك للتحقق من نتيجة الإرسال'},502);
 }
 
-// The assistant answers on the Page. Reply only: it never books or confirms.
 async function autoReply(env: MessengerEnv, pageId: string, sender: string, text: string) {
   const version = env.META_GRAPH_VERSION;
-  if (!version || !/^v\d{1,2}\.\d$/.test(version)) {
-    console.error('mizan-messenger: META_GRAPH_VERSION is not set');
-    return;
-  }
+  if (!version || !/^v\d{1,2}\.\d$/.test(version)) return;
   const row: any = await env.DB.prepare('SELECT tenant_slug,token_enc FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL').bind(pageId).first();
   if (!row || !row.token_enc) return;
   const slug = String(row.tenant_slug);
-
   await ensureChannelSchema(env.DB);
   await addChannelMessage(env.DB, 'messenger', sender, slug, 'customer', text.slice(0, 2000));
   const reply = await generateChannelReply(env, slug, 'messenger', sender);
   if (!reply) return;
   await addChannelMessage(env.DB, 'messenger', sender, slug, 'mizan', reply);
-
   const token = await decryptPII(row.token_enc, env);
   try {
-    const res = await fetch('https://graph.facebook.com/' + version + '/' + pageId + '/messages', {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10000),
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: sender }, messaging_type: 'RESPONSE', message: { text: reply.slice(0, 2000) } }),
-    });
+    const res = await fetch('https://graph.facebook.com/' + version + '/' + pageId + '/messages', {method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({recipient:{id:sender},messaging_type:'RESPONSE',message:{text:reply.slice(0,2000)}})});
     if (!res.ok) console.error('mizan-messenger: send failed', res.status);
-  } catch (e: any) {
-    console.error('mizan-messenger: send threw', String((e && e.message) || e).slice(0, 200));
-  }
+  } catch (e: any) { console.error('mizan-messenger: send threw', String((e && e.message) || e).slice(0,200)); }
 }
