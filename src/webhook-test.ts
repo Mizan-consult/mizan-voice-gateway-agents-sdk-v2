@@ -4,12 +4,12 @@
  */
 
 export async function onRequestPost(context: { request: Request, env: any }) {
-  const { request, env } = context;
-  
-  // Parse telegram message
+  const { request } = context;
+
+  // Parse Telegram message
   const body = await request.json();
   const message = body.message?.text || body.edited_message?.text;
-  
+
   // Log in worker
   console.log('📩 Telegram Message Received:', {
     text: message,
@@ -22,6 +22,6 @@ export async function onRequestPost(context: { request: Request, env: any }) {
     ok: true,
     answered: true,
     message: 'Telegram webhook received ✅',
-    body.update_id
+    update_id: body.update_id
   });
 }
