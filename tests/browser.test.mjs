@@ -46,7 +46,7 @@ try {
   const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['microphone']});
   const page=await context.newPage(),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(base);await expect(page.getByRole('heading',{name:/يتحوّل إلى عمل/})).toBeVisible();
+  await page.goto(base);await expect(page.getByRole('heading',{name:/كل مكالمة تقدر تبدأ منها خطوة واضحة/})).toBeVisible();
   await expect.poll(()=>page.locator('.brand-mark img').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
   assert.equal((await page.request.get(base+'/unknown-page')).status(),404);
   const callLink=page.getByRole('link',{name:'جرّب مكالمة صوتية'});
