@@ -1183,7 +1183,10 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         <span id="muteLabel">كتم</span>
       </button>
     </div>
-    <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت" hidden></output>
+    <details class="audio-diagnostics" id="audioDiagnostics" hidden>
+      <summary>قياس سرعة الرد الصوتي</summary>
+      <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت">اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.</output>
+    </details>
     <button type="button" class="mute-button" id="open-contact" hidden onclick="requestPrivateContact()">إدخال بيانات الطلب كتابة</button>
     <dialog id="private-contact" aria-labelledby="private-contact-title"><h2 id="private-contact-title">بيانات التواصل الآمنة</h2><p class="privacy-notice">الميكروفون متوقف مؤقتًا. ميزان مش هيسمعك وإنت بتملا الاستمارة.</p><form id="private-contact-form"><label>الاسم<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label><label>رقم الموبايل المصري<input name="phone" type="tel" autocomplete="tel" dir="ltr" required maxlength="30"></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email" dir="ltr" maxlength="254"></label><label class="privacy-confirm"><input name="confirmed" type="checkbox" required> راجعت البيانات وأؤكد استخدامها لاستكمال طلبي.</label><p>تُحفظ الحقول مشفّرة ولا تُرسل كنص إلى نموذج المحادثة أو مولّد الصوت. <a href="/privacy" target="_blank" rel="noopener">التفاصيل</a></p><p id="contact-feedback" role="status" aria-live="polite"></p><div class="privacy-actions"><button type="submit" id="contact-submit">حفظ واستكمال المكالمة</button><button type="button" id="contact-cancel">إلغاء واستكمال الاستفسارات</button></div></form></dialog>
     <div class="ft">بدعم من <a href="${MIZAN_PROFILE.website}">ميزان هيد كوارتر</a></div>
@@ -1192,7 +1195,8 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <script src="/js/private-contact-ui.js"></script>
   <script>
     const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)};
-    const debugLatency=new URLSearchParams(location.search).get('debug')==='latency';
+    const audioDiagnostics=document.getElementById('audioDiagnostics');
+    audioDiagnostics.open=new URLSearchParams(location.search).get('debug')==='latency';
     let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
     let localSpeech=null,localSpeechTimer=null;
@@ -1251,10 +1255,10 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         if(audioNode!==fresh||privateContact.paused||!calling||!ws||ws.readyState!==WebSocket.OPEN||muted||humanPaused)return;
         const samples=new Int16Array(e.data);
         let energy=0;
-        for(let i=0;i<samples.length;i+=8)energy+=samples[i]*samples[i];
+        for(let i=0;i<samples.length;i++)energy+=samples[i]*samples[i];
         const now=performance.now();
         lastFrameAt=now;
-        const level=samples.length?Math.sqrt(8*energy/samples.length):0;
+        const level=samples.length?Math.sqrt(energy/samples.length):0;
         const agentTalking=replyStreaming||playbackBusy||now<playbackResumeAt;
         if(GATE_ENABLED){
           if(agentTalking){
@@ -1336,7 +1340,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
           if(attempt!==callAttempt){socket.close();return}
           clearTimeout(connectTimer);connectTimer=null;connecting=false;calling=true;setCallState('active');
           document.getElementById('open-contact').hidden=false;
-          s.textContent='متصل — تحدث الآن';s.className='st';c.classList.add('visible');
+          s.textContent='متصل — تحدث الآن';s.className='st';c.classList.add('visible');audioDiagnostics.hidden=false;
           startT=Date.now();timerInt=setInterval(()=>{const e=Math.floor((Date.now()-startT)/1000);document.getElementById('timer').textContent=String(Math.floor(e/60)).padStart(2,'0')+':'+String(e%60).padStart(2,'0')},1000);
           lastFrameAt=performance.now();
           micWatchInt=setInterval(()=>{
@@ -1388,9 +1392,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             }
             if(m.type==='status'&&m.status==='speaking'){
               replyStreaming=true;document.getElementById('interruptBtn').hidden=false;
-              discardReplyAudio=false;firstAudioTiming=null;document.getElementById('latencyMetric').hidden=true;
+              discardReplyAudio=false;firstAudioTiming=null;
             }
-            if(debugLatency&&m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.turnToFirstAudioMs)){
+            if(m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.turnToFirstAudioMs)){
               firstAudioTiming=m;
             }
             if(m.type==='status'&&['audio_sent','audio_incomplete','audio_unavailable','listening'].includes(m.status)&&replyStreaming){
@@ -1418,7 +1422,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       }
     }
     function endCall(errorText){notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
-      setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';document.getElementById('latencyMetric').hidden=true;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
+      setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';audioDiagnostics.hidden=true;document.getElementById('latencyMetric').textContent='اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.';muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(micWatchInt){clearInterval(micWatchInt);micWatchInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
     function finishPlayback(){
@@ -1487,8 +1491,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         [browserPlaybackMs,'تشغيل المتصفح (تقديري)']
       ];
       const metric=document.getElementById('latencyMetric');
-      metric.textContent=values.filter(([ms])=>Number.isFinite(ms)).map(([ms,label])=>label+' '+Math.round(ms)+' مللي ثانية').join(' · ');
-      metric.hidden=false;
+      metric.textContent=values.filter(([ms])=>Number.isFinite(ms)&&ms>=0).map(([ms,label])=>label+' '+Math.round(ms)+' مللي ثانية').join(' · ');
       console.info('Voice latency',{...timing,browserPlaybackMs});
     }
     function play(blob,timing){

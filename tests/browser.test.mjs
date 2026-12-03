@@ -46,7 +46,7 @@ try {
   const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['microphone']});
   const page=await context.newPage(),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(base);await expect(page.getByRole('heading',{name:/يتحوّل إلى عمل/})).toBeVisible();
+  await page.goto(base);await expect(page.getByRole('heading',{name:/كل مكالمة تقدر تبدأ منها خطوة واضحة/})).toBeVisible();
   await expect.poll(()=>page.locator('.brand-mark img').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
   assert.equal((await page.request.get(base+'/unknown-page')).status(),404);
   const callLink=page.getByRole('link',{name:'جرّب مكالمة صوتية'});
@@ -155,7 +155,7 @@ try {
   assert.equal(missingTenant.status(),404);
   await expect(page.getByRole('heading',{name:'رابط المكالمة غير متاح'})).toBeVisible();
   await page.setViewportSize({width:390,height:844});
-  await page.goto(base+'/c/mizan-hq?debug=latency');
+  await page.goto(base+'/c/mizan-hq');
   await page.getByRole('button',{name:'ابدأ المكالمة',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.__micCalls),0);
   await expect(page.locator('#status')).toContainText('اقرأ تنبيه الخصوصية');
@@ -198,6 +198,8 @@ try {
   await page.evaluate(()=>window.__voiceSockets[0].emit({type:'status',status:'audio_first_chunk',
     ttsProvider:'google', turnToFirstAudioMs:1400,llmMs:600,googleFirstAudioMs:650,ttsToFirstAudioMs:650}));
   await emitAudio();await expect.poll(()=>page.evaluate(()=>playbackSources.size)).toBe(1);
+  await page.locator('#audioDiagnostics summary').click();
+  await expect(page.locator('#latencyMetric')).toBeVisible();
   await expect(page.locator('#latencyMetric')).toContainText('توليد النص 600');
   await expect(page.locator('#latencyMetric')).toContainText('أول صوت من Google 650');
   await expect(page.locator('#latencyMetric')).toContainText('تشغيل المتصفح');

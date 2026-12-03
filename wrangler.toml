@@ -6,7 +6,7 @@
 #
 # Architecture:
 #   - Deepgram Streaming STT (`wss://api.deepgram.com/v1/listen`, `nova-3`)
-#   - Workers AI LLM (`@cf/daily-co/phonellm-mini-alpha-2` + fallback)
+#   - Workers AI LLM (Gemma 4 primary, PhoneLLM fallback)
 #   - Google streaming TTS with ElevenLabs and Google buffered fallback
 #   - Queues for background work (`mizan-background`)
 #   - SQLite-backed DO (`MizanVoiceAgent`) for persistent conversation state
@@ -82,13 +82,13 @@ VOICE_WS_BASE = "wss://mizanconsult.com"
 # Workers Free guard: both models must be usable inside the 10,000 Neurons/day
 # allocation. Do not set a model marked "Paid access required" here (for example
 # @cf/deepseek-ai/deepseek-v4.1-flash-1017): inference fails on Workers Free.
-# "auto" uses OpenRouter only when OPENROUTER_API_KEY is configured, otherwise
-# it stays on Workers AI. Set "workers-ai" or "openrouter" to force a provider.
-VOICE_LLM_PROVIDER = "auto"
+# Workers AI is the production provider. OpenRouter requires explicit selection
+# via "openrouter", or "auto" with a configured OpenRouter key.
+VOICE_LLM_PROVIDER = "workers-ai"
 OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-PRIMARY_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
-FALLBACK_LLM = "@cf/google/gemma-4-26b-a4b-it"
+PRIMARY_LLM = "@cf/google/gemma-4-26b-a4b-it"
+FALLBACK_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 DEEPGRAM_LANGUAGE = "multi"
 TTS_STREAM_ONLY = "true"
 VOICE_STREAM_FIRST_SENTENCE = "true"

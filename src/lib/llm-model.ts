@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
+import { workersAiBinding } from "./workers-ai";
 import { generateOpenRouterReply, getOpenRouterModel, type OpenRouterEnv } from "./openrouter";
 
 export const DEFAULT_OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free";
@@ -17,15 +18,14 @@ export interface LlmEnv extends OpenRouterEnv {
 }
 
 function configuredProvider(env: LlmEnv): string {
-  return (env.VOICE_LLM_PROVIDER || "auto").trim().toLowerCase();
+  return (env.VOICE_LLM_PROVIDER || "workers-ai").trim().toLowerCase();
 }
 
 export function resolveLlmProvider(env: LlmEnv): LlmProvider {
   const configured = configuredProvider(env);
   const hasOpenRouterKey = Boolean(env.OPENROUTER_API_KEY?.trim());
-  if (configured === "workers-ai") return "workers-ai";
-  if (configured === "openrouter") return "openrouter";
-  return hasOpenRouterKey ? "openrouter" : "workers-ai";
+  if (configured === "openrouter" || (configured === "auto" && hasOpenRouterKey)) return "openrouter";
+  return "workers-ai";
 }
 
 export function openRouterModelId(env: LlmEnv): string {
@@ -38,7 +38,7 @@ function createWorkersAiModel(env: LlmEnv, role: LlmRole, sessionId?: string): L
     ? env.FALLBACK_LLM?.trim() || env.PRIMARY_LLM?.trim()
     : env.PRIMARY_LLM?.trim();
   if (!modelId) throw new Error(`${role === "fallback" ? "FALLBACK_LLM" : "PRIMARY_LLM"} is not set`);
-  return createAI({ binding: env.AI })(
+  return createAI({ binding: workersAiBinding(env.AI, modelId) })(
     modelId as CloudflareLanguageModelId,
     sessionId ? { sessionAffinity: sessionId } : undefined
   );
