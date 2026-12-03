@@ -2,6 +2,7 @@ import {InputError,readJsonBody} from '../request-validation';
 import {readCallContact} from '../private-contact';
 import {cairoStart} from '../calendar-providers';
 import {accessToken,connection,disconnect,saveConnection,serviceName,validId,ZohoError,zohoRequest,type ZohoEnv,type ZohoService} from './connection';
+import {createBillingDraft,submitBillingForReview,approveBilling,rejectBilling,getBillingStatus} from './billing';
 
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 async function reference(slug:string,session:string) {
@@ -80,10 +81,11 @@ export async function bookingAvailability(env:ZohoEnv,slug:string,date:string,fe
 /** Called only after the existing session authentication or super-admin gate. */
 export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:string,fetcher:typeof fetch=fetch):Promise<Response|null> {
  const url=new URL(request.url),p=url.pathname;
- const setup=p.match(/^\/api\/client\/integrations\/zoho\/(crm|desk|bookings)(?:\/(verify|availability))?$/);
- const exportMatch=p.match(/^\/api\/client\/sessions\/([\w-]{1,128})\/zoho\/(crm|desk)(?:\/(reconcile))?$/);
+ const setup=p.match(/^\/api\/client\/integrations\/zoho\/(crm|desk|bookings|billing)(?:\/(verify|availability))?$/);
+ const exportMatch=p.match(/^\/api\/client\/sessions\/([\w-]{1,128})\/zoho\/(crm|desk|billing)(?:\/(reconcile|review|approve|reject))?$/);
+ const billingStatus=p.match(/^\/api\/client\/sessions\/([\w-]{1,128})\/zoho\/billing$/);
  const history=p==='/api/client/integrations/zoho/exports';
- if(!setup&&!exportMatch&&!history)return null;
+ if(!setup&&!exportMatch&&!billingStatus&&!history)return null;
  if(!['super_admin','clinic_admin'].includes(role))return json({error:'Forbidden'},403);
  if(request.method!=='GET'&&request.headers.get('Origin')!==url.origin)return json({error:'Same-origin request required'},403);
  try {
@@ -103,13 +105,22 @@ export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:strin
    }
    if(action==='availability'&&service==='bookings'&&request.method==='GET')return json(await bookingAvailability(env,slug,url.searchParams.get('date')??'',fetcher));
   }
-  if(exportMatch&&request.method==='POST') {
-   const b=await readJsonBody(request,2048);
-   if(b.confirm!==true||Object.keys(b).some(k=>!['confirm','external_id'].includes(k)))throw new InputError('Explicit export confirmation required');
-   const service=exportMatch[2] as 'crm'|'desk';
-   return exportMatch[3]?await reconcile(env,slug,exportMatch[1],service,b.external_id,fetcher):await exportSession(env,slug,exportMatch[1],service,fetcher);
-  }
-  return json({error:'Method not allowed'},405);
+ if(exportMatch&&request.method==='POST') {
+    const b=await readJsonBody(request,2048) as Record<string,unknown>;
+    const service=exportMatch[2] as 'crm'|'desk'|'billing';
+    const action=exportMatch[3];
+    if(service==='billing') {
+     const reviewerId=String(b.reviewer_id??''),reviewerRole=role;
+     if(action==='review')return submitBillingForReview(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
+     if(action==='approve')return approveBilling(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
+     if(action==='reject')return rejectBilling(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
+     return createBillingDraft(env,slug,exportMatch[1],fetcher);
+    }
+    if(b.confirm!==true||Object.keys(b).some(k=>!['confirm','external_id'].includes(k)))throw new InputError('Explicit export confirmation required');
+    return action?await reconcile(env,slug,exportMatch[1],service,b.external_id,fetcher):await exportSession(env,slug,exportMatch[1],service,fetcher);
+   }
+   if(billingStatus&&request.method==='GET')return getBillingStatus(env,slug,billingStatus[1],fetcher);
+   return json({error:'Method not allowed'},405);
  }catch(error) {
   if(error instanceof InputError)return json({error:error.message},error.status);
   if(error instanceof ZohoError)return json({error:error.code},error.status);

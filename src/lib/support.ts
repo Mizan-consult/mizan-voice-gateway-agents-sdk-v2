@@ -9,7 +9,7 @@
 // through the AI SDK wrapper, not through the legacy binding.run() shape.
 
 import { generateText } from "ai";
-import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
+import { createLlmModel, openRouterModelId, resolveLlmProvider } from "./llm-model";
 import { renderOwnerChatPrompt, type AccountFacts } from "./mizan-persona";
 
 export type SupportRole = "tenant" | "mizan";
@@ -24,7 +24,6 @@ export interface SupportMessage {
 const ESCALATE = "ESCALATE:";
 const DAILY_LIMIT = 20;
 const MAX_BODY = 2000;
-const DEFAULT_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 
 let schemaReady = false;
 
@@ -116,8 +115,7 @@ export async function generateSupportReply(
   history: SupportMessage[]
 ): Promise<{ body: string; escalate: boolean }> {
   const account = await loadAccount(env, slug);
-  const modelId = (env.PRIMARY_LLM || DEFAULT_MODEL) as CloudflareLanguageModelId;
-
+  const modelId = resolveLlmProvider(env) === "openrouter" ? openRouterModelId(env) : env.PRIMARY_LLM;
   const transcript = history
     .slice(-12)
     .map((m) => (m.role === "tenant" ? "صاحب الحساب: " : "ميزان: ") + m.body)
@@ -129,7 +127,7 @@ export async function generateSupportReply(
   } else {
     try {
       const result = await generateText({
-        model: createAI({ binding: env.AI })(modelId),
+        model: createLlmModel(env, "primary"),
         system: renderOwnerChatPrompt(account, ESCALATE),
         prompt: transcript,
         maxOutputTokens: 500,

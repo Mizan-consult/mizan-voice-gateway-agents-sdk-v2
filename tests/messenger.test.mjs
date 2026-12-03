@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {registerHooks} from 'node:module';
 
 registerHooks({resolve(path,context,next){
-  return next(path === './crypto' && context.parentURL?.endsWith('/messenger.ts') ? './crypto.ts' : path,context);
+  return next(path.startsWith('.') && !path.endsWith('.ts') && context.parentURL?.endsWith('.ts') ? path+'.ts' : path,context);
 }});
 const {messengerWebhook,messengerInbox,sendMessengerReply}=await import('../src/lib/messenger.ts');
 const {encryptPII}=await import('../src/lib/crypto.ts');
