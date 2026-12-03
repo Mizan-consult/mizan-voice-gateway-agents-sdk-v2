@@ -9,7 +9,7 @@ import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
 import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, elevenLabsTtsKey, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
-import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
+import { createLlmModel, resolveLlmProvider } from "./lib/llm-model";
 import {
   resolveTenant,
   getGlobalVoiceConfig,
@@ -79,13 +79,17 @@ export interface Env extends TracingEnv {
   TENANT_CONFIG: KVNamespace;
   AUDIO_BUCKET?: R2Bucket;
   AI: Ai;
-  VOICE_METRICS: AnalyticsEngineDataset;
+  VOICE_METRICS?: AnalyticsEngineDataset;
   BACKGROUND_QUEUE: Queue<BackgroundMessage>;
   SESSION_SECRET: string;
   CONTACT_ENC_KEY: string;
   ADMIN_PASSKEY_HASH: string;
   PRIMARY_LLM: string;
   FALLBACK_LLM: string;
+  VOICE_LLM_PROVIDER?: string;
+  OPENROUTER_API_KEY?: string;
+  OPENROUTER_MODEL?: string;
+  OPENROUTER_BASE_URL?: string;
   DEEPGRAM_API_KEY?: string;
   DEEPGRAM_MODEL?: string;
   DEEPGRAM_LANGUAGE?: string;
@@ -856,7 +860,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       // active call instead of silently dropping everything before five exchanges.
       const messages: ChatMessage[] = [...this.conversation, { role: "user", content: transcript }];
       const deadline = Date.now() + TURN_GENERATION_BUDGET_MS;
-      const ai = createAI({ binding: this.env.AI });
+      const llmProvider = resolveLlmProvider(this.env);
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         const systemPrompt = buildPrompt();
@@ -865,13 +869,13 @@ export class MizanVoiceAgent extends Agent<Env> {
           generateBeforeDeadline(Math.min(deadline, Date.now() + timeoutMs), async abortSignal => {
             const signal = stream ? AbortSignal.any([abortSignal, audio.controller.signal]) : abortSignal;
             const options = {
-              model: ai(model as CloudflareLanguageModelId, {sessionAffinity:this.sessionId ?? undefined}),
+              model: createLlmModel(this.env, model === this.env.FALLBACK_LLM ? "fallback" : "primary", this.sessionId ?? undefined),
               system: stream
                 ? systemPrompt + "\nFor this informational reply, start with a short, self-contained statement that directly answers the question and ends with a period. Put any examples or requested details in the following sentences."
                 : systemPrompt,
               messages,
               temperature,
-              reasoning: model === DEEPSEEK_VOICE_MODEL && (!actionSpec?.action || this.contactDeclined) ? "none" as const : undefined,
+              reasoning: llmProvider === "workers-ai" && model === DEEPSEEK_VOICE_MODEL && (!actionSpec?.action || this.contactDeclined) ? "none" as const : undefined,
               abortSignal: signal,
               maxRetries: 0
             };

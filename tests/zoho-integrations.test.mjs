@@ -9,13 +9,12 @@ const {calendarBooking}=await importTs('src/lib/operations.ts');
 const auth=await importTs('src/lib/auth.ts');
 const {default:worker}=await importTs('src/index.ts');
 const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
-for(const file of ['schema.sql',...Array.from({length:8},(_,i)=>`migration-${String(i+1).padStart(3,'0')}.sql`)])db.exec(fs.readFileSync(file,'utf8'));
-db.exec(fs.readFileSync('migration-008.sql','utf8'));
+for(const file of ['schema.sql',...Array.from({length:13},(_,i)=>`migration-${String(i+1).padStart(3,'0')}.sql`)])db.exec(fs.readFileSync(file,'utf8'));
 function statement(sql,params=[]) {return {bind(...p){return statement(sql,p)},async first(){return db.prepare(sql).get(...params)||null},async all(){return {results:db.prepare(sql).all(...params)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...params).changes)}}}};}
 const env={DB:{prepare:statement,async batch(items){db.exec('BEGIN');try{const results=[];for(const item of items)results.push(await item.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}}},CONTACT_ENC_KEY:Buffer.alloc(32,12).toString('base64'),SESSION_SECRET:'zoho-test-session-secret-at-least-32-characters',TENANT_CONFIG:{get:async()=>null}};
 for(const slug of ['tenant-a','tenant-b'])db.prepare('INSERT INTO tenants(id,slug,name) VALUES(?,?,?)').run(slug,slug,slug);
 const creds={client_id:'client-test-example',client_secret:'secret-test-example',refresh_token:'refresh-test-example'};
-const configs={crm:{module:'Leads',external_id_field:'Mizan_Reference'},desk:{org_id:'123456',department_id:'234567'},bookings:{service_id:'345678',staff_id:'456789'}};
+const configs={crm:{module:'Leads',external_id_field:'Mizan_Reference'},desk:{org_id:'123456',department_id:'234567'},bookings:{service_id:'345678',staff_id:'456789'},billing:{org_id:'949604914'}};
 const req=(path,method='GET',body,origin='https://mizanconsult.com')=>new Request('https://mizanconsult.com/api/client/'+path,{method,headers:{Origin:origin,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
 let calls=[],behavior;
 const fakeFetch=async(url,init={})=>{
@@ -111,16 +110,23 @@ await test('concurrent exports claim one write, missing success ID stays pending
  await session('crm-no-confirm');behavior=async()=>Response.json({data:[{status:'error',message:creds.client_secret}]});
  const missing=await api('sessions/crm-no-confirm/zoho/crm','POST',{confirm:true});assert.equal(missing.status,202);assert.ok(!(await missing.text()).includes(creds.client_secret));
 });
-await test('Desk EU OAuth, org/department headers, native contact, no duplicate ticket and reconciliation',async()=>{
+await test('Desk EU OAuth accepts the regional API domain and sends tickets to the Desk host',async()=>{
  await configure('desk','tenant-a','eu');await session('desk-success');let ticket;
+ behavior=async()=>Response.json({access_token:'desk-access-token-123',expires_in:3600,api_domain:core.REGIONS.us.api});
+ assert.equal((await api('integrations/zoho/desk/verify','POST')).status,409,'Desk rejects another region');
+ behavior=async()=>Response.json({access_token:'desk-access-token-123',expires_in:3600,api_domain:core.REGIONS.eu.desk});
+ assert.equal((await api('integrations/zoho/desk/verify','POST')).status,200,'Desk still accepts its own regional domain');
  behavior=async(url,init)=>{
-  if(url.endsWith('/oauth/v2/token'))return Response.json({access_token:'desk-access-token-123',expires_in:3600,api_domain:'https://desk.zoho.eu'});
+  if(url.endsWith('/oauth/v2/token'))return Response.json({access_token:'desk-access-token-123',expires_in:3600,api_domain:core.REGIONS.eu.api});
   if(url.endsWith('/api/v1/tickets')) {
    assert.ok(url.startsWith('https://desk.zoho.eu/'));assert.equal(new Headers(init.headers).get('orgId'),'123456');ticket=JSON.parse(init.body);
    return Response.json({id:'444444'});
   }
  };
+ assert.equal((await api('integrations/zoho/desk/verify','POST')).status,200);
+ const beforeExport=calls.length;
  assert.equal((await api('sessions/desk-success/zoho/desk','POST',{confirm:true})).status,200);
+ assert.equal(calls.length,beforeExport+1,'Desk reuses the cached shared-grant token');
  assert.equal(ticket.departmentId,'234567');assert.equal(ticket.contact.lastName,'Synthetic Customer');assert.equal(ticket.contact.email,'synthetic@example.test');
  const n=calls.length;await api('sessions/desk-success/zoho/desk','POST',{confirm:true});assert.equal(calls.length,n);
  await session('desk-pending');let description;
@@ -175,22 +181,66 @@ await test('Bookings bridge refreshes OAuth, normalizes availability and uses ex
  assert.equal(db.prepare("SELECT provider FROM calendar_integrations WHERE tenant_slug='tenant-a'").get().provider,'webhook','disconnect must preserve a manually selected replacement');
 });
 await test('actual Worker requires signed session, rejects cross-tenant admin URLs and exposes no secrets',async()=>{
- const path='https://mizanconsult.com/api/client/integrations/zoho/crm';
- assert.equal((await worker.fetch(new Request(path),env,{waitUntil(){}})).status,401);
- const cookie=(await auth.createSessionResponse({id:'u',email:'operator@example.test',role:'clinic_admin',tenantSlug:'tenant-b'},env)).split(';')[0];
- const response=await worker.fetch(new Request(path,{headers:{Cookie:cookie}}),env,{waitUntil(){}});
- assert.equal(response.status,200);assert.equal((await response.json()).integration,null);
- assert.equal((await worker.fetch(new Request('https://mizanconsult.com/api/admin/tenants/tenant-a/integrations/zoho/crm',{headers:{Cookie:cookie}}),env,{waitUntil(){}})).status,403);
- const admin=(await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'tenant-a'},env)).split(';')[0];
- const adminResponse=await worker.fetch(new Request('https://mizanconsult.com/api/admin/tenants/tenant-a/integrations/zoho/crm',{headers:{Cookie:admin}}),env,{waitUntil(){}});
- assert.equal(adminResponse.status,200);assert.doesNotMatch(await adminResponse.text(),/secret-test|refresh-test|access-token/);
- const previousFetch=globalThis.fetch;globalThis.fetch=fakeFetch;
- try {
-  const verified=await worker.fetch(new Request('https://mizanconsult.com/api/client/integrations/zoho/crm/verify',{method:'POST',headers:{Cookie:admin,Origin:'https://mizanconsult.com','Content-Type':'application/json'},body:'{}'}),env,{waitUntil(){}});
-  assert.equal(verified.status,200,'actual Worker mutation guard accepts the portal JSON envelope');
- }finally{globalThis.fetch=previousFetch;}
- const history=await (await api('integrations/zoho/exports','GET',undefined,'tenant-b')).json();assert.equal(history.results.length,0);
- db.prepare("DELETE FROM call_sessions WHERE id='crm-success'").run();
- assert.equal(db.prepare("SELECT * FROM zoho_exports WHERE session_id='crm-success'").get(),undefined,'session retention also removes its Zoho export ledger');
+  const path='https://mizanconsult.com/api/client/integrations/zoho/crm';
+  assert.equal((await worker.fetch(new Request(path),env,{waitUntil(){}})).status,401);
+  const cookie=(await auth.createSessionResponse({id:'u',email:'operator@example.test',role:'clinic_admin',tenantSlug:'tenant-b'},env)).split(';')[0];
+  const response=await worker.fetch(new Request(path,{headers:{Cookie:cookie}}),env,{waitUntil(){}});
+  assert.equal(response.status,200);assert.equal((await response.json()).integration,null);
+  assert.equal((await worker.fetch(new Request('https://mizanconsult.com/api/admin/tenants/tenant-a/integrations/zoho/crm',{headers:{Cookie:cookie}}),env,{waitUntil(){}})).status,403);
+  const admin=(await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'tenant-a'},env)).split(';')[0];
+  const adminResponse=await worker.fetch(new Request('https://mizanconsult.com/api/admin/tenants/tenant-a/integrations/zoho/crm',{headers:{Cookie:admin}}),env,{waitUntil(){}});
+  assert.equal(adminResponse.status,200);assert.doesNotMatch(await adminResponse.text(),/secret-test|refresh-test|access-token/);
+  const previousFetch=globalThis.fetch;globalThis.fetch=fakeFetch;
+  try {
+   const verified=await worker.fetch(new Request('https://mizanconsult.com/api/client/integrations/zoho/crm/verify',{method:'POST',headers:{Cookie:admin,Origin:'https://mizanconsult.com','Content-Type':'application/json'},body:'{}'}),env,{waitUntil(){}});
+   assert.equal(verified.status,200,'actual Worker mutation guard accepts the portal JSON envelope');
+  }finally{globalThis.fetch=previousFetch;}
+  const history=await (await api('integrations/zoho/exports','GET',undefined,'tenant-b')).json();assert.equal(history.results.length,0);
+  db.prepare("DELETE FROM call_sessions WHERE id='crm-success'").run();
+  assert.equal(db.prepare("SELECT * FROM zoho_exports WHERE session_id='crm-success'").get(),undefined,'session retention also removes its Zoho export ledger');
+});
+await test('Billing config validation: org_id required, rejects unknown fields',async()=>{
+  assert.equal((await api('integrations/zoho/billing','PUT',{region:'us',config:{org_id:'949604914'},credentials:creds,share_contact:true})).status,200);
+  assert.equal((await api('integrations/zoho/billing','PUT',{region:'us',config:{org_id:'949604914',extra:'x'},credentials:creds,share_contact:true})).status,400);
+  assert.equal((await api('integrations/zoho/billing','PUT',{region:'us',config:{not_org_id:'949604914'},credentials:creds,share_contact:true})).status,400);
+  assert.equal((await api('integrations/zoho/billing','PUT',{region:'us',config:{org_id:'not-numeric'},credentials:creds,share_contact:true})).status,400);
+});
+await test('Billing draft creation, review, approve, reject flow with tenant isolation',async()=>{
+  await configure('billing');
+  await session('billing-draft');
+  let draft;
+  behavior=async(url,init)=>{
+   if(url.endsWith('/books/v3/invoices')) {
+    draft=JSON.parse(init.body);
+    return Response.json({invoice:{invoice_id:'777777'}});
+   }
+  };
+  const created=await api('sessions/billing-draft/zoho/billing','POST',{});assert.equal(created.status,200);
+  const createdJson=await created.json();assert.equal(createdJson.status,'draft');assert.ok(createdJson.invoice);assert.equal(createdJson.external_id,'777777');
+  assert.equal(draft.customer_name,'Synthetic Customer');assert.equal(draft.status,'draft');
+  assert.match(createdJson.invoice.custom_fields[0].value,/^mizan_[a-f0-9]{64}$/);
+  const replay=await api('sessions/billing-draft/zoho/billing','POST',{});assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+  assert.equal((await api('sessions/billing-draft/zoho/billing/review','POST',{reviewer_id:'reviewer-1'})).status,200);
+  const approved=await api('sessions/billing-draft/zoho/billing/approve','POST',{reviewer_id:'reviewer-1'});const approvedJson=await approved.json();assert.equal(approved.status,200);assert.equal(approvedJson.status,'sent');assert.equal(approvedJson.external_id,'777777');
+  const status=await api('sessions/billing-draft/zoho/billing','GET');assert.equal((await status.json()).billing.status,'sent');
+  await session('billing-reject','tenant-a');
+  await api('sessions/billing-reject/zoho/billing','POST',{});assert.equal((await api('sessions/billing-reject/zoho/billing/review','POST',{reviewer_id:'reviewer-2'})).status,200);
+  assert.equal((await api('sessions/billing-reject/zoho/billing/reject','POST',{reviewer_id:'reviewer-2'})).status,200);
+  assert.equal((await (await api('sessions/billing-reject/zoho/billing','GET')).json()).billing.status,'cancelled');
+  assert.equal((await (await api('sessions/billing-draft/zoho/billing','GET',undefined,'tenant-b')).json()).billing,null,'tenant isolation');
+});
+await test('Billing role enforcement: only admins can review/approve/reject',async()=>{
+  await configure('billing','tenant-a');
+  await session('billing-role');
+  assert.equal((await api('sessions/billing-role/zoho/billing/review','POST',{reviewer_id:'u'},'tenant-a','viewer')).status,403);
+  assert.equal((await api('sessions/billing-role/zoho/billing/approve','POST',{reviewer_id:'u'},'tenant-a','viewer')).status,403);
+  assert.equal((await api('sessions/billing-role/zoho/billing/reject','POST',{reviewer_id:'u'},'tenant-a','viewer')).status,403);
+  assert.equal((await api('sessions/billing-role/zoho/billing','GET',undefined,'tenant-a','viewer')).status,403);
+});
+await test('Billing verify forces token refresh',async()=>{
+  await configure('billing');
+  await core.accessToken(env,'tenant-a','billing',fakeFetch);await core.accessToken(env,'tenant-a','billing',fakeFetch);
+  assert.equal(calls.length,1,'cached token reused');
+  assert.equal((await api('integrations/zoho/billing/verify','POST')).status,200);assert.equal(calls.length,2,'verify forces refresh');
 });
 db.close();console.log(`Zoho integrations: ${groups} groups passed; real SQLite and Worker routing, mocked provider I/O only.`);

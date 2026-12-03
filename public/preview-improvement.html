@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مقياسichel — نموذج改进 لواجهة زوهو ولوحة التحكم</title>
+<style>
+  /* ----------------------------------------------------------------
+     Mizan Voice AI — Design Suggestion (single-page preview)
+     Palette (unchanged):
+       Navy   #0B2D4B / #071F35   Teal   #087E8B / #006875
+       BG     #F7F9FC             Cards  #FFFFFF
+       Green  #24B26B             Yellow #E6A23C
+     ---------------------------------------------------------------- */
+  :root {
+    --navy: #0B2D4B;
+    --navy-hover: #071F35;
+    --teal: #087E8B;
+    --teal-light: #2BB8C7;
+    --teal-tint: #E8F7F9;
+    --bg: #F7F9FC;
+    --surface: #FFFFFF;
+    --border: #D1DFEE;
+    --ink: #001D33;
+    --muted: #536B7C;
+    --green: #24B26B;
+    --green-bg: #E9F9F1;
+    --yellow: #E6A23C;
+    --yellow-bg: #FDF5E8;
+    --radius: 14px;
+    --shadow: 0 4px 14px rgba(11,45,75,0.06), 0 10px 28px rgba(11,45,75,0.05);
+    --font: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', Tahoma, sans-serif;
+    --trans: all 0.22s cubic-bezier(.16,1,.3,1);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--font);direction:rtl;line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;text-decoration:none}
+  button,input,select,textarea{font:inherit}
+  .container{max-width:1180px;margin:0 auto;padding:30px 20px 60px}
+  /* Toast */
+  #toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+    background:var(--navy);color:#fff;padding:12px 20px;border-radius:10px;
+    font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(11,45,75,.25);
+    display:none;z-index:1000;border-right:4px solid var(--green);
+  }
+  /* Header */
+  .header{
+    display:flex;align-items:center;justify-content:space-between;
+    background:#fff;border-bottom:1px solid var(--border);
+    padding:16px 26px;position:sticky;top:0;z-index:50;
+  }
+  .brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;color:var(--navy)}
+  .mark{
+    width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--teal),var(--navy));
+    display:grid;place-items:center;color:#fff;font-weight:900;font-size:16px;
+  }
+  .brand small{display:block;font-size:11px;color:var(--muted);font-weight:600}
+  .actions{display:flex;gap:10px}
+  .btn{
+    display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 18px;
+    border-radius:10px;border:1px solid transparent;background:linear-gradient(135deg,var(--navy),var(--navy-hover));
+    color:#fff;font-weight:700;font-size:14px;cursor:pointer;transition:var(--trans);
+  }
+  .btn.teal{background:linear-gradient(135deg,var(--teal),#004f58);box-shadow:0 6px 16px rgba(27,166,184,.22)}
+  .btn:hover{filter:brightness(.92);transform:translateY(-1px)}
+  .btn.outline{
+    background:#fff;color:var(--navy);border-color:var(--border);box-shadow:none;
+  }
+  .btn.outline:hover{background:var(--teal-tint);border-color:var(--teal);color:var(--teal)}
+  .btn.secondary{background:#EAF2F8;color:var(--ink);border-color:#D7E4EE}
+  .btn.secondary:hover{background:#DDF0F5}
+  /* Hero */
+  .hero{
+    background:linear-gradient(145deg,#EDF4FF 0%,#F7F9FC 55%,#E8F7F9 100%);
+    border-radius:var(--radius);padding:44px 34px;margin:24px 0 30px;position:relative;overflow:hidden;
+  }
+  .hero h1{font-size:clamp(26px,4.2vw,40px);line-height:1.35;margin-bottom:10px;color:var(--navy)}
+  .hero h1 em{color:var(--teal);font-style:normal}
+  .hero p{color:var(--muted);font-size:16px;margin-bottom:20px;max-width:620px}
+  .hero .cta-row{display:flex;gap:10px;flex-wrap:wrap}
+  /* Grid helpers */
+  .row{display:grid;gap:22px}
+  .row.sm{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+  .row.xs{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+  /* Cards */
+  .card{
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);transition:var(--trans);
+  }
+  .card:hover{border-color:#C9DAE9;box-shadow:0 8px 24px rgba(11,45,75,.09)}
+  .card h3{font-size:17px;color:var(--navy);margin-bottom:6px;display:flex;align-items:center;gap:8px}
+  .card p.sub{color:var(--muted);font-size:14px;margin-bottom:16px;line-height:1.6}
+  /* KPI strip */
+  .kpi{display:flex;gap:16px;margin-bottom:10px;flex-wrap:wrap}
+  .kpi .t{
+    flex:1;min-width:150px;background:#fff;border:1px solid var(--border);
+    border-radius:12px;padding:16px;position:relative;overflow:hidden;
+  }
+  .kpi .t::after{
+    content:"";position:absolute;top:0;right:0;left:0;height:3px;
+    background:linear-gradient(90deg,var(--navy),var(--teal),var(--teal-light));opacity:.9
+  }
+  .kpi .num{font-size:28px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;margin:6px 0 2px}
+  .kpi .lab{font-size:12.5px;color:var(--muted);font-weight:600}
+  /* Service cards */
+  .services{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px}
+  .svc{
+    border:1px solid var(--border);border-radius:var(--radius);padding:20px;background:#fff;
+    display:flex;flex-direction:column;gap:14px;position:relative;
+  }
+  .svc .head{display:flex;justify-content:space-between;align-items:center}
+  .svc .name{font-weight:700;color:var(--navy);font-size:15px}
+  .svc .tag{
+    font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;letter-spacing:.04em
+  }
+  .tag.connected{background:var(--green-bg);color:#146C3E;border:1px solid rgba(36,178,107,.2)}
+  .tag.pending{background:var(--yellow-bg);color:#A05D15;border:1px solid rgba(230,162,60,.25)}
+  .tag.disconnected{background:#F4F6F8;color:var(--muted);border:1px solid #E3E9EF}
+  .svc .desc{font-size:13px;color:var(--muted);line-height:1.55}
+  .svc .row{display:flex;justify-content:space-between;gap:8px;margin-top:6px}
+  .svc .row .k{font-size:12px;color:var(--muted)}
+  .svc .row .v{font-size:13px;color:var(--ink);font-weight:600}
+  .svc .actions{display:flex;gap:8px;margin-top:8px}
+  .svc .btn-sm{
+    flex:1;height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--border);
+    background:#fff;color:var(--ink);font-size:12.5px;font-weight:700;cursor:pointer;transition:var(--trans)
+  }
+  .svc .btn-sm:hover{border-color:var(--teal);color:var(--teal);background:var(--teal-tint)}
+  .svc .btn-sm.teal{
+    background:linear-gradient(135deg,var(--teal),#004f58);color:#fff;border:none;box-shadow:0 4px 12px rgba(27,166,184,.25)
+  }
+  .svc .btn-sm.teal:hover{filter:brightness(.92)}
+  /* Table */
+  table{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px;margin-top:10px}
+  th{text-align:right;font-weight:700;color:var(--muted);font-size:11.5px;padding:12px 14px;
+     background:#F2F6FA;border-top:1px solid var(--border);border-bottom:1px solid var(--border);white-space:nowrap}
+  td{padding:13px 14px;border-bottom:1px solid var(--border);color:var(--ink)}
+  tbody tr:hover td{background:#F3F8FB}
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+    font-size:11.5px;font-weight:700
+  }
+  .badge.connected{background:var(--green-bg);color:#146C3E;border:1px solid rgba(36,178,107,.2)}
+  .badge.pending{background:var(--yellow-bg);color:#A05D15;border:1px solid rgba(230,162,60,.25)}
+  .badge.disconnected{background:#EEF2F5;color:var(--muted);border:1px solid #D7E0E8}
+  .badge svg{width:12px;height:12px}
+  /* Sections */
+  .section{margin-bottom:34px}
+  .section .st{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .section h2{font-size:20px;color:var(--navy);font-weight:800;letter-spacing:-.01em}
+  .section p.sub{color:var(--muted);font-size:14px}
+  .view-all{font-size:13px;color:var(--teal);font-weight:700}
+  .view-all:hover{text-decoration:underline}
+  /* Footer */
+  footer{
+    border-top:1px solid var(--border);padding:30px 20px;color:var(--muted);font-size:13px;text-align:center
+  }
+  footer a{color:var(--teal);text-decoration:underline}
+  /* Responsive */
+  @media(max-width:768px){
+    .container{padding:16px 16px 50px}
+    .header{flex-direction:column;align-items:flex-start;gap:14px;padding:16px}
+    .actions{width:100%;justify-content:space-between}
+    .hero{padding:28px 22px}
+    .kpi .t{min-width:140px;padding:14px}
+    .kpi .num{font-size:22px}
+    .services{grid-template-columns:1fr}
+    .actions{flex-direction:column}
+    .btn{width:100%;justify-content:center}
+  }
+</style>
+</head>
+<body>
+
+<div id="toast">تم الحفظ بنجاح — تم تفعيل ربط زوهو بنجاح</div>
+
+<div class="container">
+  <header class="header">
+    <div class="brand">
+      <div class="mark">M</div>
+      <div>
+        <div>Mizan Voice AI</div>
+        <small>لوحة التحكم الشاملة للمنشآت · Zoho Integration Center</small>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn outline" type="button">لوحة العميل →</button>
+      <button class="btn teal" type="button">إضافة منشأة جديدة</button>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div>
+      <h1>مركز ربط <em>زوهو</em> للمنشآت</h1>
+      <p>إدارة ربط CRM، Desk، Bookings والفواتير (Zoho Billing/Subscriptions) من مكان واحد. كل منشأة لها ربط مستقل، وبيانات الدخول مشفرة ولا تُخزّن بالعرض.</p>
+      <div class="cta-row">
+        <button class="btn outline" type="button">إضافة ربط جديد</button>
+        <button class="btn secondary" type="button">فحص كل الارتباطات</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- KPIs -->
+  <section class="section">
+    <div class="st"><h2>نظرة سريعة</h2><span class="view-all">عرض التفاصيل →</span></div>
+    <div class="kpi">
+      <div class="t"><div class="num">4</div><div class="lab">خدمات زوهو مفعّلة</div></div>
+      <div class="t"><div class="num">12</div><div class="lab">منشأة مرتبطة</div></div>
+      <div class="t"><div class="num">3</div><div class="lab">تصدير معلق للمراجعة</div></div>
+      <div class="t"><div class="num">0</div><div class="lab">ขัดข้อง في الربط</div></div>
+    </div>
+  </section>
+
+  <!-- Services -->
+  <section class="section">
+    <div class="st"><h2>خدمات زوهو</h2><span class="view-all">إدارة الربط →</span></div>
+    <div class="services">
+      <!-- CRM -->
+      <article class="svc">
+        <div class="head">
+          <div class="name">Zoho CRM</div>
+          <span class="tag connected">مربوط</span>
+        </div>
+        <p class="desc">تصدير بيانات نموذج التواصل إلى سجلات قيود (Leads) أو جهات اتصال (Contacts) باستخدام معرّف خارجي فريد.</p>
+        <div class="row"><span class="k">المنطقة</span><span class="v">US</span></div>
+        <div class="row"><span class="k">آخر تصدير</span><span class="v">قبل ساعتَين</span></div>
+        <div class="actions">
+          <button class="btn-sm teal">إعدادات</button>
+          <button class="btn-sm">تفاصيل</button>
+        </div>
+      </article>
+      <!-- Desk -->
+      <article class="svc">
+        <div class="head">
+          <div class="name">Zoho Desk</div>
+          <span class="tag connected">مربوط</span>
+        </div>
+        <p class="desc">إنشاء تذكرة دعم ونافذة اتصال من طلب العميل، مع الحفاظ على معرّف المكالمة للمراجعة.</p>
+        <div class="row"><span class="k">المؤسسة</span><span class="v">949689424</span></div>
+        <div class="row"><span class="k">القسم</span><span class="v">1479275…</span></div>
+        <div class="actions">
+          <button class="btn-sm teal">إعدادات</button>
+          <button class="btn-sm">تفاصيل</button>
+        </div>
+      </article>
+      <!-- Bookings -->
+      <article class="svc">
+        <div class="head">
+          <div class="name">Zoho Bookings</div>
+          <span class="tag pending">مراجعة</span>
+        </div>
+        <p class="desc">عرض المواعيد المتاحة وإنشاء حجوزات عبر المسار الحالي للحجز في المكالمة.</p>
+        <div class="row"><span class="k">الخدمة</span><span class="v">345678</span></div>
+        <div class="row"><span class="k">الموظف</span><span class="v">456789</span></div>
+        <div class="actions">
+          <button class="btn-sm teal">إعدادات</button>
+          <button class="btn-sm">التوفر</button>
+        </div>
+      </article>
+      <!-- Billing -->
+      <article class="svc">
+        <div class="head">
+          <div class="name">Zoho Billing</div>
+          <span class="tag disconnected">غير مفعل</span>
+        </div>
+        <p class="desc">إعداد فاتورة مسودة من طلب العميل، تُعرض للمراجعة البشرية قبل الإرسال النهائي. بدون دفع تلقائي.</p>
+        <div class="row"><span class="k">المؤسسة</span><span class="v">949604914</span></div>
+        <div class="row"><span class="k">الحالة</span><span class="v">مسودات فقط</span></div>
+        <div class="actions">
+          <button class="btn-sm teal">تفعيل</button>
+          <button class="btn-sm">تفاصيل</button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Recent exports -->
+  <section class="section">
+    <div class="st"><h2>آخر عمليات التصدير</h2><span class="view-all">سجل التصدير الكامل →</span></div>
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>المكالمة</th><th>الخدمة</th><th>الحالة</th><th>المرجع الخارجي</th><th>التاريخ</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>call-2026-12-02-a</td><td>Zoho CRM</td>
+              <td><span class="badge connected">مكتمل ✓</span></td>
+              <td><span style="font-variant-numeric:tabular-nums;direction:ltr">777777</span></td>
+              <td>02 ديسمبر 14:30</td>
+          </tr>
+          <tr>
+            <td>call-2026-12-02-b</td><td>Zoho Desk</td>
+              <td><span class="badge pending">معلق ⏳</span></td>
+              <td><span style="font-variant-numeric:tabular-nums;direction:ltr">—</span></td>
+              <td>02 ديسمبر 13:15</td>
+          </tr>
+          <tr>
+            <td>call-2026-12-01</td><td>Zoho Bookings</td>
+              <td><span class="badge connected">مكتمل ✓</span></td>
+              <td><span style="font-variant-numeric:tabular-nums;direction:ltr">booking-ca-123</span></td>
+              <td>01 ديسمبر 10:05</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Quick config card -->
+  <section class="section">
+    <div class="st"><h2>إضافة ربط جديد</h2></div>
+    <div class="card">
+      <div class="row" style="flex-wrap:wrap">
+        <div style="flex:1;min-width:220px">
+          <label style="display:block;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:6px">اختر الخدمة</label>
+          <select style="width:100%;height:42px;border-radius:10px;border:1px solid var(--border);padding:0 14px;font-size:14px;background:#fff">
+            <option>Zoho CRM</option><option>Zoho Desk</option><option>Zoho Bookings</option><option>Zoho Billing (فواتير)</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:220px">
+          <label style="display:block;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:6px">منطقة الحساب</label>
+          <select style="width:100%;height:42px;border-radius:10px;border:1px solid var(--border);padding:0 14px;font-size:14px;background:#fff">
+            <option>US</option><option>EU</option><option>IN</option><option>AU</option><option>JP</option><option>CA</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:220px">
+          <label style="display:block;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:6px">أوافق على مشاركة البيانات</label>
+          <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" style="accent-color:var(--teal)"> أوافق
+          </label>
+        </div>
+      </div>
+      <div style="margin-top:16px;display:flex;gap:10px">
+        <button class="btn teal" type="button">حفظ الربط</button>
+        <button class="btn outline" type="button">إلغاء</button>
+        <button class="btn secondary" type="button">فحص OAuth فقط</button>
+      </div>
+      <p class="sub" style="margin-top:12px">البيانات السرية (Client Secret، Refresh Token) تُخزّن مشفرة ولا تُعرض بعد الحفظ.</p>
+    </div>
+  </section>
+</div>
+
+<footer>
+  Mizan Voice AI · Zoho Integration Center — نموذج تحسيني لواجهة المستخدم. الألوان والخطوط محفوظة من التصميم الحالي.
+</footer>
+
+<script>
+  // Demo interactions only
+  document.querySelectorAll('.btn.teal').forEach(b=>{
+    if(b.textContent.includes('حفظ الربط')||b.textContent.includes('إضافة ربط')||b.textContent.includes('تفعيل')){
+      b.addEventListener('click',function(){
+        const t=document.getElementById('toast');t.style.display='block';
+        setTimeout(()=>t.style.display='none',2200);
+      });
+    }
+  });
+</script>
+</body>
+</html>

@@ -14,6 +14,10 @@ Zoho account. All provider requests in automated tests are mocked.
 - **Bookings:** configure staff/service IDs, query availability, and use OAuth
   refresh with the existing guarded call-booking path. Existing direct-token
   Zoho, Cal.com and webhook calendar configurations continue to work.
+- **Billing:** create a draft invoice from a call's confirmed contact (Zoho Books
+  / Zoho Subscriptions), keep it in `draft`, and require explicit human admin
+  review (`pending_review` -> `approved`/`sent` or `rejected`/`cancelled`) before
+  any external send. No payment collection or auto-charge is implemented.
 - Regional OAuth refresh and encrypted token caching, write-only credentials,
   verification, local disconnect and explicit reconciliation of ambiguous exports.
 - A **تكاملات Zoho** page in the tenant portal. Viewing call details preselects
@@ -49,11 +53,13 @@ Zoho account. All provider requests in automated tests are mocked.
 | CRM | Leads or Contacts; create a dedicated unique External ID single-line field, e.g. `Mizan_Reference`, and supply its exact API name | Module-scoped write/upsert and read for reconciliation. Documented broad module scope examples: `ZohoCRM.modules.leads.ALL` or `ZohoCRM.modules.contacts.ALL`; narrow permissions according to your account requirements |
 | Desk | Organization ID and department ID, both entered as digit strings | Ticket creation/read and permission to create the nested contact; product/field permissions also apply |
 | Bookings | Staff ID and service ID, both digit strings | `zohobookings.data.CREATE`, with the selected staff/service available to the account |
+| Billing | Organization ID (Zoho Books organization), entered as a digit string | `ZohoSubscriptions.invoices.CREATE` for draft creation and the reviewed send flow; no payment or auto-charge |
 
 Custom mandatory CRM layout fields are not mapped in this version; use a test
 layout compatible with Last_Name, Phone, optional Email, Description and the
 dedicated External ID field. Desk can apply the customer's existing automations
-or notifications. Mizan does not send an email/SMS/WhatsApp message itself.
+or notifications. These CRM/Desk exports do not send an email/SMS/WhatsApp
+message themselves.
 
 Confirm the business's caller disclosure and purpose cover sending the contact
 to its selected Zoho service before activating it for customers. Export uses
@@ -101,6 +107,7 @@ Example CRM setup body (placeholders only):
 
 Desk config: `{"org_id":"123456","department_id":"234567"}`.
 Bookings config: `{"service_id":"345678","staff_id":"456789"}`.
+Billing config: `{"org_id":"949604914"}`.
 IDs must be strings to avoid rounding large provider IDs.
 
 Export body: `{"confirm":true}`. Reconcile body:
@@ -182,3 +189,22 @@ See [verification evidence](evidence/zoho-integrations-2026-11-21.json).
 - https://www.zoho.com/bookings/help/api/v1/oauthauthentication.html
 - https://www.zoho.com/bookings/help/api/v1/fetch-availability.html
 - https://www.zoho.com/bookings/help/api/v1/book-appointment.html
+
+## Mail (separate from CRM/Desk/Bookings)
+
+`src/lib/mail` adds an outbound plain-text sender over Zoho Mail SMTP for
+business notifications such as overdue-invoice follow-up. It is independent of
+the three connectors above and does not change their behaviour.
+
+- Required: `ZOHO_SMTP_USER` (mailbox), `ZOHO_SMTP_PASSWORD` (a Zoho
+  app-specific password stored with `wrangler secret put`), and
+  `ZOHO_MAIL_FROM` (defaults to the mailbox).
+- Optional: `ZOHO_MAIL_FROM_NAME`, `ZOHO_SMTP_HOST` (`smtp.zoho.com`),
+  `ZOHO_SMTP_PORT` (`465` implicit TLS; any other port uses STARTTLS).
+- `zohoMailer(env)` returns a sender that reports `not_configured` from
+  `send()` when the configuration is missing or invalid. `createSmtpMailer`
+  validates an explicit configuration at construction.
+- The Worker opens the TCP connection with `cloudflare:sockets`. Confirm the
+  account allows outbound 465/587 before enabling live sending.
+- `tests/mailer.test.mjs` uses a fake socket; no SMTP or network connection is
+  made in automated tests. SPF/DKIM are managed by Zoho for the mailbox domain.
