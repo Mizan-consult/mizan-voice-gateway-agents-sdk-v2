@@ -496,3 +496,7 @@ body {
 @media (min-width: 521px) {
   .vp { min-height: min(680px, calc(100svh - 40px)); }
 }
+
+.audio-diagnostics { max-width: 100%; text-align: start; }
+.audio-diagnostics summary { cursor: pointer; padding: 8px; }
+.audio-diagnostics .runtime-telemetry { direction: rtl; display: block; }

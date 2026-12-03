@@ -17,15 +17,14 @@ export interface LlmEnv extends OpenRouterEnv {
 }
 
 function configuredProvider(env: LlmEnv): string {
-  return (env.VOICE_LLM_PROVIDER || "auto").trim().toLowerCase();
+  return (env.VOICE_LLM_PROVIDER || "workers-ai").trim().toLowerCase();
 }
 
 export function resolveLlmProvider(env: LlmEnv): LlmProvider {
   const configured = configuredProvider(env);
   const hasOpenRouterKey = Boolean(env.OPENROUTER_API_KEY?.trim());
-  if (configured === "workers-ai") return "workers-ai";
-  if (configured === "openrouter") return "openrouter";
-  return hasOpenRouterKey ? "openrouter" : "workers-ai";
+  if (configured === "openrouter" || (configured === "auto" && hasOpenRouterKey)) return "openrouter";
+  return "workers-ai";
 }
 
 export function openRouterModelId(env: LlmEnv): string {
