@@ -1,3 +1,4 @@
+import { workersAiBinding } from "../workers-ai";
 // ============================================================================
 // Mizan Conversation Manager — Post-Call Evaluator & Learning Validator
 // ============================================================================
@@ -123,16 +124,16 @@ ${transcript}
 القواعد المستخلصة يجب أن تكون محددة وآمنة، ولا تحتوي بيانات شخصية أو ألفاظًا ممنوعة.`;
 
   try {
-    const generate = () => ai.run(modelId as Parameters<Ai["run"]>[0], {
+    const generate = () => workersAiBinding(ai, modelId).run(modelId as Parameters<Ai["run"]>[0], {
       messages: [{ role: "user", content: prompt }],
       max_tokens: 500,
       temperature: 0.1
     });
     const response = (await (tracing
       ? tracing.step("evaluate-conversation", "generation", generate, { "langfuse.observation.model.name": modelId })
-      : generate())) as { response?: string };
+      : generate())) as { response?: string; choices?: { message?: { content?: string | null } }[] };
 
-    const raw = String(response?.response ?? "").trim();
+    const raw = String(response?.response ?? response?.choices?.[0]?.message?.content ?? "").trim();
     const match = raw.match(/\{[\s\S]*\}/u);
     if (!match) return fallback;
 

@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createAI, type CloudflareLanguageModelId } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
+import { workersAiBinding } from "./workers-ai";
 import { generateOpenRouterReply, getOpenRouterModel, type OpenRouterEnv } from "./openrouter";
 
 export const DEFAULT_OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free";
@@ -37,7 +38,7 @@ function createWorkersAiModel(env: LlmEnv, role: LlmRole, sessionId?: string): L
     ? env.FALLBACK_LLM?.trim() || env.PRIMARY_LLM?.trim()
     : env.PRIMARY_LLM?.trim();
   if (!modelId) throw new Error(`${role === "fallback" ? "FALLBACK_LLM" : "PRIMARY_LLM"} is not set`);
-  return createAI({ binding: env.AI })(
+  return createAI({ binding: workersAiBinding(env.AI, modelId) })(
     modelId as CloudflareLanguageModelId,
     sessionId ? { sessionAffinity: sessionId } : undefined
   );
