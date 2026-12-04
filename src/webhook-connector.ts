@@ -10,7 +10,7 @@ export async function onRequestPost(context: { request: Request; env: any }) {
 
   try {
     // Parse incoming request body
-    const body = await request.json() as Record<string, any>;
+    const body = await request.json<any>();
 
     console.log('📩 Incoming Telegram webhook:', {
       update_id: body.update_id,

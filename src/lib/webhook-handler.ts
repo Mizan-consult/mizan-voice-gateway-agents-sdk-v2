@@ -13,6 +13,7 @@ export async function handleWebhookRequest(request: Request, env: any = {}) {
   // Check if it's a Telegram POST request
   if (url.pathname === '/webhook' || url.pathname === '/webhook-test') {
     try {
+      const body = await request.json<any>();
       const body = await request.json() as Record<string, any>;
 
       const message = body.message?.text || body.edited_message?.text;
