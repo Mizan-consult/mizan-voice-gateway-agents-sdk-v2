@@ -1,7 +1,7 @@
 -- Optional Zoho integrations. Apply after 001–007; additive and repeatable.
 CREATE TABLE IF NOT EXISTS zoho_integrations (
  tenant_slug TEXT NOT NULL REFERENCES tenants(slug) ON DELETE CASCADE,
- service TEXT NOT NULL CHECK(service IN ('crm','desk','bookings')),
+ service TEXT NOT NULL CHECK(service IN ('crm','desk','bookings','billing')),
  region TEXT NOT NULL CHECK(region IN ('us','eu','in','au','jp','ca')),
  config_json TEXT NOT NULL, secret_enc TEXT, revision TEXT NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),

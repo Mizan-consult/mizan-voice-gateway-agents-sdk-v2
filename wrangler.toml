@@ -6,7 +6,7 @@
 #
 # Architecture:
 #   - Deepgram Streaming STT (`wss://api.deepgram.com/v1/listen`, `nova-3`)
-#   - Workers AI LLM (`@cf/daily-co/phonellm-mini-alpha-2` + fallback)
+#   - Workers AI LLM (Gemma 4 primary, PhoneLLM fallback)
 #   - Google streaming TTS with ElevenLabs and Google buffered fallback
 #   - Queues for background work (`mizan-background`)
 #   - SQLite-backed DO (`MizanVoiceAgent`) for persistent conversation state
@@ -79,7 +79,15 @@ MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
 # The worker trusts both https://mizanconsult.com and https://www.mizanconsult.com
 # as origins, so a page served on either host may open the socket here.
 VOICE_WS_BASE = "wss://mizanconsult.com"
-PRIMARY_LLM = "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
+# Workers Free guard: both models must be usable inside the 10,000 Neurons/day
+# allocation. Do not set a model marked "Paid access required" here (for example
+# @cf/deepseek-ai/deepseek-v4.1-flash-1017): inference fails on Workers Free.
+# Workers AI is the production provider. OpenRouter requires explicit selection
+# via "openrouter", or "auto" with a configured OpenRouter key.
+VOICE_LLM_PROVIDER = "workers-ai"
+OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+PRIMARY_LLM = "@cf/google/gemma-4-26b-a4b-it"
 FALLBACK_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 DEEPGRAM_LANGUAGE = "multi"
 TTS_STREAM_ONLY = "true"
@@ -102,7 +110,7 @@ LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
 # Note it is not a latency shortcut on its own: it fires after 160 ms of quiet
 # plus one Workers AI inference, so it generally lands later than the 200 ms
 # Deepgram endpointing timer. Its real use is to let endpointing go lower later.
-SMART_TURN_MODE = "shadow"
+SMART_TURN_MODE = "off"
 SMART_TURN_TENANT = "mizan-hq"
 
 # Workers AI — LLM inference
@@ -140,9 +148,13 @@ max_batch_size = 10
 max_batch_timeout = 5
 
 # Analytics Engine — Per-tenant voice latency metrics
-[[analytics_engine_datasets]]
-binding = "VOICE_METRICS"
-dataset = "mizan_voice_latency"
+# Temporarily disabled: this account lacks the Analytics Engine entitlement, and
+# any Worker upload carrying this binding fails with error 10089. The application
+# already treats VOICE_METRICS as optional. Re-enable this block only after the
+# dashboard/API accepts the binding again.
+# [[analytics_engine_datasets]]
+# binding = "VOICE_METRICS"
+# dataset = "mizan_voice_latency"
 
 # Static Assets — Landing page, login, dashboard, client portal, voice page CSS/JS
 [assets]
@@ -180,3 +192,4 @@ head_sampling_rate = 1
 #   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice ID 2DkHmQavK9V2UzTYrMYT)
 #   GOOGLE_TTS_API_KEY  — Gemini speech synthesis API key
 #   DEEPGRAM_API_KEY     — Deepgram streaming STT API key
+#   OPENROUTER_API_KEY   — optional OpenRouter key; enables the free LLM path

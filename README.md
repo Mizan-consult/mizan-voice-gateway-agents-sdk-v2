@@ -109,7 +109,7 @@ npx wrangler queues create mizan-background
 
 # schema + additive migrations, in order
 npx wrangler d1 execute mizan-portal-db --remote --file=./schema.sql
-for f in migration-00{1,2,3,4,5,6,7}.sql; do
+for f in migration-0{01..12}.sql; do
   npx wrangler d1 execute mizan-portal-db --remote --file=./$f
 done
 
@@ -119,6 +119,7 @@ npx wrangler secret put CONTACT_ENC_KEY
 npx wrangler secret put ADMIN_PASSKEY_HASH
 npx wrangler secret put DEEPGRAM_API_KEY
 npx wrangler secret put ELEVENLABS_TTS_KEY
+npx wrangler secret put ZOHO_SMTP_PASSWORD
 ```
 
 `wrangler.toml` in this repo contains the **live production bindings**. Treat it as the deployed

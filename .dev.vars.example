@@ -4,5 +4,34 @@ LANGFUSE_SECRET_KEY=
 # Use the base URL for your project's region or HTTPS self-hosted instance.
 LANGFUSE_BASE_URL=
 
+# Optional OpenRouter provider. Create a key at https://openrouter.ai/keys.
+# Never commit .dev.vars. Select openrouter explicitly when testing it.
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=google/gemma-4-26b-a4b-it:free
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+VOICE_LLM_PROVIDER=workers-ai
+
 # Optional exact HTTPS host allowlist for custom calendar webhook adapters.
 # INTEGRATION_ALLOWED_HOSTS=booking.example.com
+
+# Optional Zoho Mail SMTP sender for business notifications.
+# Use a Zoho app-specific password; OAuth is not required.
+# Port 465 uses implicit TLS, any other port uses STARTTLS.
+ZOHO_SMTP_USER=
+ZOHO_SMTP_PASSWORD=
+ZOHO_MAIL_FROM=
+ZOHO_MAIL_FROM_NAME=
+# ZOHO_SMTP_HOST=smtp.zoho.com
+# ZOHO_SMTP_PORT=465
+
+# Enable managed prompt retrieval only in the isolated preview.
+# LANGFUSE_MANAGED_PROMPTS=true
+
+# Optional Preview-only Zoho Mail API (SMTP remains the default).
+# ENVIRONMENT=preview
+# ZOHO_MAIL_TRANSPORT=api
+# ZOHO_MAIL_API_REGION=eu
+# ZOHO_MAIL_API_TEST_RECIPIENT=
+# ZOHO_MAIL_API_CLIENT_ID=
+# ZOHO_MAIL_API_CLIENT_SECRET=
+# ZOHO_MAIL_API_REFRESH_TOKEN=

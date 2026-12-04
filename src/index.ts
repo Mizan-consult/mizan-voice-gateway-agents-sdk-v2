@@ -1,3 +1,4 @@
+import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
 // ============================================================================
 // Mizan Voice Gateway — Worker Entry Point (Agents SDK v2)
 // ============================================================================
@@ -14,6 +15,8 @@
 import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./agent";
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
+import { ensureSupportSchema, listSupportMessages, addSupportMessage, tenantMessagesToday, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
+import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
 import { parseSearchInput, searchClientData, searchAdminData } from "./lib/search";
@@ -40,7 +43,7 @@ import {messengerWebhook} from './lib/messenger';
 import {whatsappWebhook} from './lib/whatsapp';
 import {companyApi,runCompany,type FleetBindings} from './lib/company';
 
-interface Env extends FleetBindings {
+interface Env extends FleetBindings, ZohoMailApiEnv {
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -49,7 +52,7 @@ interface Env extends FleetBindings {
   TENANT_CONFIG: KVNamespace;
   AUDIO_BUCKET?: R2Bucket;
   AI: Ai;
-  VOICE_METRICS: AnalyticsEngineDataset;
+  VOICE_METRICS?: AnalyticsEngineDataset;
   BACKGROUND_QUEUE: Queue<BackgroundMessage>;
   ASSETS: Fetcher;
   SESSION_SECRET: string;
@@ -61,6 +64,10 @@ interface Env extends FleetBindings {
   VOICE_WS_BASE: string;
   PRIMARY_LLM: string;
   FALLBACK_LLM: string;
+  VOICE_LLM_PROVIDER?: string;
+  OPENROUTER_API_KEY?: string;
+  OPENROUTER_MODEL?: string;
+  OPENROUTER_BASE_URL?: string;
   ENVIRONMENT: string;
 }
 
@@ -92,9 +99,10 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === '/webhooks/telegram') return handleTelegramWebhook(request, env);
     if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
 
-    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env);
+    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env,ctx);
 
     // CORS preflight
     if (request.method === "OPTIONS") {
@@ -128,6 +136,8 @@ export default {
     }
 
     // Public patient voice page: /c/:slug
+    const manifestMatch = url.pathname.match(/^\/c\/([\w-]+)\/manifest\.webmanifest$/);
+    if (manifestMatch) return handleTenantManifest(env, manifestMatch[1]);
     const publicMatch = url.pathname.match(/^\/c\/([\w-]+)(\/embed)?\/?$/);
     if (publicMatch) {
       return handlePublicVoicePage(request, env, publicMatch[1], Boolean(publicMatch[2]));
@@ -406,6 +416,29 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
 
+  // Support chat. One thread per tenant, agent answers from fixed facts only.
+  if (path === "/api/client/support") {
+    await ensureSupportSchema(env.DB);
+    if (request.method === "GET") {
+      return json({ messages: await listSupportMessages(env.DB, slug) });
+    }
+    if (request.method === "POST") {
+      let payload: any = null;
+      try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+      const checked = validateSupportBody(payload && payload.body);
+      if (checked.error) return json({ error: checked.error }, 400);
+      if ((await tenantMessagesToday(env.DB, slug)) >= 20) {
+        return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
+      }
+      await addSupportMessage(env.DB, slug, "tenant", checked.body as string);
+      const history = await listSupportMessages(env.DB, slug);
+      const reply = await generateSupportReply(env, slug, history);
+      await addSupportMessage(env.DB, slug, "mizan", reply.body);
+      return json({ messages: await listSupportMessages(env.DB, slug), escalated: reply.escalate });
+    }
+    return json({ error: "Method not allowed" }, 405);
+  }
+
   // Search is scoped exclusively to the tenant from the signed session.
   if (path === "/api/client/search" && request.method === "GET") {
     const params = parseSearchInput(url, ["all", "knowledge", "calls"]);
@@ -645,6 +678,19 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if (user.role !== "super_admin") return json({ error: "Forbidden" }, 403);
 
   const path = url.pathname;
+  if (path === "/api/admin/preview/zoho-mail/test") {
+    if (!["preview", "staging"].includes(env.ENVIRONMENT ?? "") || env.ZOHO_MAIL_TRANSPORT !== "api") {
+      return json({ error: "Not found" }, 404);
+    }
+    if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    if (request.headers.get("Origin") !== url.origin) return json({ error: "Forbidden" }, 403);
+    const result = await createZohoMailApiMailer(env).send({
+      to: env.ZOHO_MAIL_API_TEST_RECIPIENT ?? "",
+      subject: "Mizan Voice Preview — Zoho Mail test",
+      text: "This synthetic message verifies the Zoho Mail API transport in Mizan Preview.",
+    });
+    return json(result, result.ok ? 200 : result.code === "not_configured" ? 503 : 502);
+  }
   const learning = path.match(adminLearningRoute);
   if (learning) {
     if (!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(learning[1]).first()) {
@@ -677,6 +723,49 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(opsMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+opsMatch[2];
     return await operationsApi(new Request(mapped,request),env,opsMatch[1],user.role) ?? json({error:'Not found'},404);
+  }
+
+  // Telegram: link a chat to a tenant, and register the webhook.
+  if (path === "/api/admin/telegram/link" && request.method === "POST") {
+    await ensureTelegramSchema(env.DB);
+    let payload: any = null;
+    try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+    const chatId = payload && typeof payload.chatId === "string" ? payload.chatId.trim() : "";
+    const slug = payload && typeof payload.slug === "string" ? payload.slug.trim() : "";
+    if (!/^-?[0-9]{3,20}$/.test(chatId)) return json({ error: "chatId غير صالح." }, 400);
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug)) return json({ error: "slug غير صالح." }, 400);
+    await linkChat(env.DB, chatId, slug);
+    return json({ ok: true, chatId, slug });
+  }
+  if (path === "/api/admin/telegram/set-webhook" && request.method === "POST") {
+    let payload: any = null;
+    try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+    const url = payload && typeof payload.url === "string" ? payload.url.trim() : "";
+    if (!/^https:\/\/[a-z0-9.-]+\//i.test(url)) return json({ error: "العنوان لازم يبقى https." }, 400);
+    const result = await setTelegramWebhook(env, url);
+    return json(result, result.ok ? 200 : 502);
+  }
+
+  // Support threads across tenants.
+  if (path === "/api/admin/support" && request.method === "GET") {
+    await ensureSupportSchema(env.DB);
+    const wanted = (url.searchParams.get("slug") || "").trim();
+    if (wanted) {
+      if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(wanted)) return json({ error: "slug غير صالح." }, 400);
+      return json({ slug: wanted, messages: await listSupportMessages(env.DB, wanted) });
+    }
+    return json({ threads: await listSupportThreads(env.DB) });
+  }
+  if (path === "/api/admin/support" && request.method === "POST") {
+    await ensureSupportSchema(env.DB);
+    let payload: any = null;
+    try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
+    const target = payload && typeof payload.slug === "string" ? payload.slug.trim() : "";
+    const checked = validateSupportBody(payload && payload.body);
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(target)) return json({ error: "slug غير صالح." }, 400);
+    if (checked.error) return json({ error: checked.error }, 400);
+    await addSupportMessage(env.DB, target, "mizan", checked.body as string);
+    return json({ messages: await listSupportMessages(env.DB, target) });
   }
 
   if (path === "/api/admin/quote-requests" && request.method === "GET") return json({requests:await listQuotes(env,url.searchParams.get("status") || undefined)});
@@ -967,6 +1056,57 @@ function safeLogoUrl(raw: string | null | undefined, base: string): string | nul
   catch { return null; }
 }
 
+async function handleTelegramWebhook(request: Request, env: any): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  if (!telegramSecretOk(request, env)) return new Response("Unauthorized", { status: 401 });
+  let body: any = null;
+  try { body = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+
+  const update = parseTelegramUpdate(body);
+  if (!update) return new Response("ok", { status: 200 });
+
+  await ensureTelegramSchema(env.DB);
+  const slug = await tenantForChat(env.DB, update.chatId);
+  if (!slug) {
+    await sendTelegramMessage(env, update.chatId, "الشات ده مش مربوط بحساب.\nمعرّف الشات: " + update.chatId + "\nابعت الرقم ده لميزان عشان يربطه.");
+    return new Response("ok", { status: 200 });
+  }
+
+  await ensureSupportSchema(env.DB);
+  await addSupportMessage(env.DB, slug, "tenant", update.text.slice(0, 2000));
+  const history = await listSupportMessages(env.DB, slug);
+  const reply = await generateSupportReply(env, slug, history);
+  await addSupportMessage(env.DB, slug, "mizan", reply.body);
+  await sendTelegramMessage(env, update.chatId, reply.body);
+
+  return new Response("ok", { status: 200 });
+}
+
+function handleTenantManifest(env: Env, slug: string) {
+  const body = {
+    name: "ميزان — المساعد الصوتي",
+    short_name: "ميزان",
+    description: "مساعد صوتي عربي بيجاوب من كلام النشاط.",
+    lang: "ar",
+    dir: "rtl",
+    start_url: "/c/" + slug,
+    scope: "/",
+    display: "standalone",
+    orientation: "portrait",
+    background_color: "#0B2D4B",
+    theme_color: "#0B2D4B",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" }
+    ]
+  };
+  return new Response(JSON.stringify(body), {
+    headers: {
+      "Content-Type": "application/manifest+json; charset=utf-8",
+      "Cache-Control": "public, max-age=300"
+    }
+  });
+}
+
 async function handlePublicVoicePage(request: Request, env: Env, slug: string, embedded=false): Promise<Response> {
   const tenant = await resolveTenant(slug, env);
   if (!tenant) {
@@ -1014,6 +1154,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${safeName} — مساعد صوتي">
   <meta name="twitter:description" content="تحدث الآن مع المساعد الصوتي لـ ${safeName}.">
+  <link rel="manifest" href="/c/${tenant.slug}/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/css/voice.css">
   <link rel="stylesheet" href="/css/call-button.css">
   <style>
@@ -1054,7 +1197,10 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         <span id="muteLabel">كتم</span>
       </button>
     </div>
-    <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت" hidden></output>
+    <details class="audio-diagnostics" id="audioDiagnostics" hidden>
+      <summary>قياس سرعة الرد الصوتي</summary>
+      <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت">اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.</output>
+    </details>
     <button type="button" class="mute-button" id="open-contact" hidden onclick="requestPrivateContact()">إدخال بيانات الطلب كتابة</button>
     <dialog id="private-contact" aria-labelledby="private-contact-title"><h2 id="private-contact-title">بيانات التواصل الآمنة</h2><p class="privacy-notice">الميكروفون متوقف مؤقتًا. ميزان مش هيسمعك وإنت بتملا الاستمارة.</p><form id="private-contact-form"><label>الاسم<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label><label>رقم الموبايل المصري<input name="phone" type="tel" autocomplete="tel" dir="ltr" required maxlength="30"></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email" dir="ltr" maxlength="254"></label><label class="privacy-confirm"><input name="confirmed" type="checkbox" required> راجعت البيانات وأؤكد استخدامها لاستكمال طلبي.</label><p>تُحفظ الحقول مشفّرة ولا تُرسل كنص إلى نموذج المحادثة أو مولّد الصوت. <a href="/privacy" target="_blank" rel="noopener">التفاصيل</a></p><p id="contact-feedback" role="status" aria-live="polite"></p><div class="privacy-actions"><button type="submit" id="contact-submit">حفظ واستكمال المكالمة</button><button type="button" id="contact-cancel">إلغاء واستكمال الاستفسارات</button></div></form></dialog>
     <div class="ft">بدعم من <a href="${MIZAN_PROFILE.website}">ميزان هيد كوارتر</a></div>
@@ -1063,7 +1209,8 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
   <script src="/js/private-contact-ui.js"></script>
   <script>
     const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)};
-    const debugLatency=new URLSearchParams(location.search).get('debug')==='latency';
+    const audioDiagnostics=document.getElementById('audioDiagnostics');
+    audioDiagnostics.open=new URLSearchParams(location.search).get('debug')==='latency';
     let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
     let localSpeech=null,localSpeechTimer=null;
@@ -1122,10 +1269,10 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         if(audioNode!==fresh||privateContact.paused||!calling||!ws||ws.readyState!==WebSocket.OPEN||muted||humanPaused)return;
         const samples=new Int16Array(e.data);
         let energy=0;
-        for(let i=0;i<samples.length;i+=8)energy+=samples[i]*samples[i];
+        for(let i=0;i<samples.length;i++)energy+=samples[i]*samples[i];
         const now=performance.now();
         lastFrameAt=now;
-        const level=samples.length?Math.sqrt(8*energy/samples.length):0;
+        const level=samples.length?Math.sqrt(energy/samples.length):0;
         const agentTalking=replyStreaming||playbackBusy||now<playbackResumeAt;
         if(GATE_ENABLED){
           if(agentTalking){
@@ -1207,7 +1354,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
           if(attempt!==callAttempt){socket.close();return}
           clearTimeout(connectTimer);connectTimer=null;connecting=false;calling=true;setCallState('active');
           document.getElementById('open-contact').hidden=false;
-          s.textContent='متصل — تحدث الآن';s.className='st';c.classList.add('visible');
+          s.textContent='متصل — تحدث الآن';s.className='st';c.classList.add('visible');audioDiagnostics.hidden=false;
           startT=Date.now();timerInt=setInterval(()=>{const e=Math.floor((Date.now()-startT)/1000);document.getElementById('timer').textContent=String(Math.floor(e/60)).padStart(2,'0')+':'+String(e%60).padStart(2,'0')},1000);
           lastFrameAt=performance.now();
           micWatchInt=setInterval(()=>{
@@ -1259,9 +1406,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             }
             if(m.type==='status'&&m.status==='speaking'){
               replyStreaming=true;document.getElementById('interruptBtn').hidden=false;
-              discardReplyAudio=false;firstAudioTiming=null;document.getElementById('latencyMetric').hidden=true;
+              discardReplyAudio=false;firstAudioTiming=null;
             }
-            if(debugLatency&&m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.turnToFirstAudioMs)){
+            if(m.type==='status'&&m.status==='audio_first_chunk'&&Number.isFinite(m.turnToFirstAudioMs)){
               firstAudioTiming=m;
             }
             if(m.type==='status'&&['audio_sent','audio_incomplete','audio_unavailable','listening'].includes(m.status)&&replyStreaming){
@@ -1289,7 +1436,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       }
     }
     function endCall(errorText){notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
-      setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';document.getElementById('latencyMetric').hidden=true;muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
+      setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';audioDiagnostics.hidden=true;document.getElementById('latencyMetric').textContent='اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.';muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(micWatchInt){clearInterval(micWatchInt);micWatchInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
     function toggleMute(){muted=!muted;if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
     function finishPlayback(){
@@ -1358,8 +1505,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         [browserPlaybackMs,'تشغيل المتصفح (تقديري)']
       ];
       const metric=document.getElementById('latencyMetric');
-      metric.textContent=values.filter(([ms])=>Number.isFinite(ms)).map(([ms,label])=>label+' '+Math.round(ms)+' مللي ثانية').join(' · ');
-      metric.hidden=false;
+      metric.textContent=values.filter(([ms])=>Number.isFinite(ms)&&ms>=0).map(([ms,label])=>label+' '+Math.round(ms)+' مللي ثانية').join(' · ');
       console.info('Voice latency',{...timing,browserPlaybackMs});
     }
     function play(blob,timing){
@@ -1396,6 +1542,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       });
     }
   </script>
+  <script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){})})}</script>
 </body></html>`;
 
   const headers: Record<string,string>={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",...securityHeaders};

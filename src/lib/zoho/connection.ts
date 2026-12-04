@@ -1,7 +1,7 @@
 import {encryptPII, decryptPII} from '../crypto';
 import {InputError} from '../request-validation';
 
-export type ZohoService = 'crm' | 'desk' | 'bookings';
+export type ZohoService = 'crm' | 'desk' | 'bookings' | 'billing';
 export interface ZohoEnv { DB: D1Database; CONTACT_ENC_KEY: string }
 export const REGIONS = {
  us: {accounts:'https://accounts.zoho.com', api:'https://www.zohoapis.com', desk:'https://desk.zoho.com'},
@@ -25,8 +25,8 @@ export class ZohoError extends Error {
  constructor(public code:string, public status=502) { super(code); }
 }
 export function serviceName(value:string): ZohoService {
- if(value!=='crm' && value!=='desk' && value!=='bookings')throw new InputError('Unsupported Zoho service');
- return value;
+  if(value!=='crm' && value!=='desk' && value!=='bookings' && value!=='billing')throw new InputError('Unsupported Zoho service');
+  return value;
 }
 export function regionName(value:unknown): ZohoRegion {
  if(typeof value!=='string'||!Object.hasOwn(REGIONS,value))throw new InputError('Unsupported Zoho region');
@@ -34,17 +34,17 @@ export function regionName(value:unknown): ZohoRegion {
 }
 export const validId = (v:unknown): v is string => typeof v==='string' && /^[1-9]\d{0,39}$/.test(v);
 export function validateConfig(service:ZohoService, body:Record<string,unknown>): Record<string,string> {
- const config=body.config;
- if(!config||typeof config!=='object'||Array.isArray(config))throw new InputError('Zoho config required');
- const c=config as Record<string,unknown>;
- const allowed=service==='crm'?['module','external_id_field']:service==='desk'?['org_id','department_id']:['service_id','staff_id'];
- if(Object.keys(c).some(k=>!allowed.includes(k)))throw new InputError('Unknown Zoho config field');
- if(service==='crm') {
-  if(!['Leads','Contacts'].includes(String(c.module)) || typeof c.external_id_field!=='string' || !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(c.external_id_field) || ['Last_Name','First_Name','Phone','Mobile','Email','Company','Description','id','Owner'].includes(c.external_id_field))throw new InputError('CRM requires Leads/Contacts and a dedicated unique external ID field');
-  return {module:String(c.module),external_id_field:c.external_id_field};
- }
- if(!allowed.every(k=>validId(c[k])))throw new InputError('Zoho numeric IDs must be strings');
- return Object.fromEntries(allowed.map(k=>[k,String(c[k])]));
+  const config=body.config;
+  if(!config||typeof config!=='object'||Array.isArray(config))throw new InputError('Zoho config required');
+  const c=config as Record<string,unknown>;
+  const allowed=service==='crm'?['module','external_id_field']:service==='desk'?['org_id','department_id']:service==='bookings'?['service_id','staff_id']:['org_id'];
+  if(Object.keys(c).some(k=>!allowed.includes(k)))throw new InputError('Unknown Zoho config field');
+  if(service==='crm') {
+   if(!['Leads','Contacts'].includes(String(c.module)) || typeof c.external_id_field!=='string' || !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(c.external_id_field) || ['Last_Name','First_Name','Phone','Mobile','Email','Company','Description','id','Owner'].includes(c.external_id_field))throw new InputError('CRM requires Leads/Contacts and a dedicated unique external ID field');
+   return {module:String(c.module),external_id_field:c.external_id_field};
+  }
+  if(!allowed.every(k=>validId(c[k])))throw new InputError('Zoho numeric IDs must be strings');
+  return Object.fromEntries(allowed.map(k=>[k,String(c[k])]));
 }
 function secretField(v:unknown): v is string { return typeof v==='string' && v.length>=8 && v.length<=4096 && !/[\r\n\x00]/.test(v); }
 export async function connection(env:ZohoEnv,slug:string,service:ZohoService):Promise<Connection> {
@@ -117,13 +117,15 @@ export async function assertCurrent(env:ZohoEnv,access:Access) {
 export async function accessToken(env:ZohoEnv,slug:string,service:ZohoService,fetcher:typeof fetch=fetch,forceRefresh=false):Promise<Access> {
  const row=await connection(env,slug,service), c=await credentials(env,row),region=REGIONS[row.region];
  const expected=service==='desk'?region.desk:region.api;
- if(!forceRefresh && c.access_token && c.api_domain===expected && (c.expires_at??0)>Date.now()+60000)return {row,token:c.access_token,origin:expected};
+ // A shared CRM/Desk grant can report the regional Zoho API domain.
+ const validDomain=(domain:unknown)=>domain===expected || (service==='desk' && domain===region.api);
+ if(!forceRefresh && c.access_token && validDomain(c.api_domain) && (c.expires_at??0)>Date.now()+60000)return {row,token:c.access_token,origin:expected};
  let response:Response;
  try {response=await fetcher(region.accounts+'/oauth/v2/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:c.client_id,client_secret:c.client_secret,refresh_token:c.refresh_token})});}
  catch {throw new ZohoError('zoho_token_unavailable');}
  if(!response.ok){await response.body?.cancel();throw new ZohoError('zoho_token_rejected',409);}
  const data=await providerJson(response);
- if(!secretField(data.access_token) || !Number.isFinite(data.expires_in) || data.expires_in<120 || data.expires_in>86400 || data.api_domain!==expected)throw new ZohoError('zoho_token_region_or_response_invalid',409);
+ if(!secretField(data.access_token) || !Number.isFinite(data.expires_in) || data.expires_in<120 || data.expires_in>86400 || !validDomain(data.api_domain))throw new ZohoError('zoho_token_region_or_response_invalid',409);
  c.access_token=data.access_token;c.expires_at=Date.now()+data.expires_in*1000;c.api_domain=data.api_domain;
  const encrypted=await encryptPII(JSON.stringify(c),env);
  // CAS prevents token refresh from resurrecting a deleted/replaced connection.
