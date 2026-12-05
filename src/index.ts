@@ -1289,6 +1289,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     </details>
     <button type="button" class="mute-button" id="open-contact" hidden onclick="requestPrivateContact()">إدخال بيانات الطلب كتابة</button>
     <dialog id="private-contact" aria-labelledby="private-contact-title"><h2 id="private-contact-title">بيانات التواصل الآمنة</h2><p class="privacy-notice">الميكروفون متوقف مؤقتًا. ميزان مش هيسمعك وإنت بتملا الاستمارة.</p><form id="private-contact-form"><label>الاسم<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label><label>رقم الموبايل المصري<input name="phone" type="tel" autocomplete="tel" dir="ltr" required maxlength="30"></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email" dir="ltr" maxlength="254"></label><label class="privacy-confirm"><input name="confirmed" type="checkbox" required> راجعت البيانات وأؤكد استخدامها لاستكمال طلبي.</label><p>تُحفظ الحقول مشفّرة ولا تُرسل كنص إلى نموذج المحادثة أو مولّد الصوت. <a href="/privacy" target="_blank" rel="noopener">التفاصيل</a></p><p id="contact-feedback" role="status" aria-live="polite"></p><div class="privacy-actions"><button type="submit" id="contact-submit">حفظ واستكمال المكالمة</button><button type="button" id="contact-cancel">إلغاء واستكمال الاستفسارات</button></div></form></dialog>
+    ${tenant.slug === "mizan-hq" ? `<section class="privacy-disclosure" aria-label="التواصل مع فريق ميزان"><p>تفضل تتكلم مع شخص من الفريق؟ الاتصال ده منفصل عن مكالمة المساعد.</p><p><a id="human-call-link" href="tel:${escapeHtml(MIZAN_PROFILE.phone)}" onclick="if(calling||connecting)endCall()">اتصل بفريق ميزان</a> · <a href="mailto:${escapeHtml(MIZAN_PROFILE.email)}">ابعت رسالة بالبريد</a></p></section>` : ""}
     <div class="ft">بدعم من <a href="${MIZAN_PROFILE.website}">ميزان هيد كوارتر</a></div>
   </div>
   <script src="/js/onboarding.js"></script>
@@ -1462,7 +1463,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             if(privateContact.handle(m))return;
             if(m.type==='handoff'){
               humanPaused=m.status==='human_required';
-              if(humanPaused){replyStreaming=false;if(m.target!=='123')stopPlayback();pauseMicrophone();s.className='st action-needed';s.textContent=m.target==='123'?'حالة طارئة: اتصل بالإسعاف 123 فورًا.':'المساعد متوقف لطلب تدخل بشري.';}
+              if(humanPaused){replyStreaming=false;if(m.target!=='123')stopPlayback();pauseMicrophone();s.className='st action-needed';s.textContent=m.target==='123'?'حالة طارئة: اتصل بالإسعاف 123 فورًا.':(TENANT_SLUG==='mizan-hq'?'المساعد متوقف. استخدم رابط اتصل بفريق ميزان أسفل الصفحة للتواصل المباشر.':'المساعد متوقف لطلب تدخل بشري.');}
               else {if(!privateContact.paused)resumeMicrophone();s.className='st';s.textContent='تم استئناف المساعد';}
               return;
             }
