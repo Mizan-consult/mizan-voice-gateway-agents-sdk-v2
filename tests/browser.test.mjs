@@ -42,7 +42,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;env.VOICE_WS_BASE=base.replace('http','ws');
 let browser;
 try {
-  browser=await chromium.launch({headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  browser=await chromium.launch({headless:true,executablePath:process.env.MIZAN_TEST_CHROMIUM || undefined,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
   const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['microphone']});
   const page=await context.newPage(),errors=[];
   page.on('pageerror',error=>errors.push(error.message));

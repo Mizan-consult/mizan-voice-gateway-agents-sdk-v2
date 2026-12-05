@@ -25,7 +25,7 @@ export interface ContactUpdate {
   title?: string|null; name?: string|null; gender?:CallerGender;
   lastSummary?: string|null; lastCallAt?:number; email?:string|null;
 }
-export async function writeSecureContact(db:D1Database,tenantId:string,phone:string,update:ContactUpdate,secret:string):Promise<void> {
+export async function writeSecureContact(db:D1Database,tenantId:string,phone:string,update:ContactUpdate,secret:string, sessionId?: string):Promise<void> {
   if (!tenantId || !/^01[0125]\d{8}$/u.test(phone)) throw new Error('Invalid CRM contact');
   const phoneKey = await contactLookupKey(secret,tenantId,phone);
   const current = await readSecureContact(db,tenantId,phone,secret);
@@ -40,11 +40,19 @@ export async function writeSecureContact(db:D1Database,tenantId:string,phone:str
     preferences_json:update.email ? JSON.stringify({email:update.email.trim().toLowerCase().slice(0,120)}) : current?.preferences_json ?? null
   };
   const encrypted = await encryptPII(JSON.stringify(contact),{CONTACT_ENC_KEY:secret});
-  await db.prepare(`INSERT INTO crm_contacts_secure (phone_key,tenant_id,contact_enc,total_calls,last_call_at,updated_at)
-    VALUES (?,?,?,1,?,?) ON CONFLICT(phone_key,tenant_id) DO UPDATE SET
-    contact_enc = excluded.contact_enc, total_calls = crm_contacts_secure.total_calls + 1,
+  const eventId = sessionId ? JSON.stringify(["crm-contact", tenantId, sessionId]) : null;
+  const upsert = db.prepare(`INSERT INTO crm_contacts_secure (phone_key,tenant_id,contact_enc,total_calls,last_call_at,updated_at)
+    SELECT ?,?,?,1,?,? WHERE ? IS NULL OR NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)
+    ON CONFLICT(phone_key,tenant_id) DO UPDATE SET
+    contact_enc = CASE WHEN crm_contacts_secure.last_call_at > excluded.last_call_at THEN crm_contacts_secure.contact_enc ELSE excluded.contact_enc END,
+    total_calls = crm_contacts_secure.total_calls + 1,
     last_call_at = MAX(COALESCE(crm_contacts_secure.last_call_at,0),excluded.last_call_at), updated_at = excluded.updated_at`)
-    .bind(phoneKey,tenantId,encrypted,update.lastCallAt ?? now,now).run();
+    .bind(phoneKey,tenantId,encrypted,update.lastCallAt ?? now,now,eventId,eventId);
+  if (eventId) {
+    await db.batch([upsert, db.prepare("INSERT OR IGNORE INTO background_events (event_id) VALUES (?)").bind(eventId)]);
+  } else {
+    await upsert.run();
+  }
 }
 /** Explicit admin operation. Each legacy row moves atomically; new secure data wins on conflict. */
 export async function migrateLegacyCrmContacts(db:D1Database,secret:string) {

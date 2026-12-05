@@ -1,3 +1,4 @@
+import { settleCallContact } from "./lib/private-contact";
 import { resolvePrompt } from "./lib/managed-prompts";
 import { promptCatalog } from "./lib/prompt-catalog";
 // ============================================================================
@@ -61,7 +62,7 @@ import {
   lookupCaller,
   persistCallEvaluationAndLearnings,
   updateCallSessionOutcome,
-  upsertCrmContact
+  type CallOutcome
 } from "./lib/conversation-manager/db";
 import { MAX_CALL_SECONDS, releaseVoiceCall } from "./lib/voice-access";
 import {MIZAN_PROFILE,MIZAN_HQ_FACTS} from "./lib/mizan-profile";
@@ -126,11 +127,14 @@ interface CallBackgroundMessage {
   speaker?: string;
   transcript?: string;
   latencyMs?: number;
+  firstAudioMs?: number;
+  outcome?: CallOutcome;
   turnIndex?: number;
 }
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type VoicePlayback = {
+  turnToFirstAudioMs?: number;
   controller: AbortController;
   bytes: number;
   chunks: number;
@@ -1026,17 +1030,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       "langfuse.observation.metadata.turn_index": this.turnCount
     });
     const latency = Date.now() - turnStart;
-    this.turnCount++;
-
-    this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send({
-      type: "record_turn",
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId,
-      speaker: "agent",
-      transcript: redactPII(reply),
-      latencyMs: latency,
-      turnIndex: this.turnCount
-    }).catch(() => console.error("Could not queue assistant turn")));
+    const agentTurnIndex = ++this.turnCount;
 
     this.env.VOICE_METRICS?.writeDataPoint({
       blobs: [this.tenantSlug, this.sessionId],
@@ -1059,6 +1053,18 @@ export class MizanVoiceAgent extends Agent<Env> {
     const playbackResult = remainingSpeech
       ? await this.playVoicePart(connection, remainingSpeech, voiceTrace, audio, turnStart, llmMs, operationsEpoch, streamOnly)
       : earlyResult;
+    this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send({
+      type: "record_turn",
+      tenantSlug: this.tenantSlug,
+      sessionId: this.sessionId,
+      speaker: "agent",
+      transcript: redactPII(reply),
+      latencyMs: latency,
+      firstAudioMs: audio.turnToFirstAudioMs,
+      occurredAt: Math.floor(turnStart / 1000),
+      turnIndex: agentTurnIndex
+    }).catch(() => console.error("Could not queue assistant turn")));
+
     if (!this.sessionClosed && !this.aiPaused && operationsEpoch === this.operationsEpoch && !audio.controller.signal.aborted) {
       if (audio.chunks && (playbackResult !== "complete" || incompleteGeneration)) {
         connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
@@ -1197,6 +1203,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
       audio.provider = provider;
       const turnToFirstAudioMs = Date.now() - turnStart;
+      audio.turnToFirstAudioMs = turnToFirstAudioMs;
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
       connection.send(JSON.stringify({
         type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode, ttsModel: model,
@@ -1426,29 +1433,40 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (!this.tenantSlug || !this.sessionId) return;
 
     const endedAt = Math.floor(Date.now()/1000);
-    try {await releaseVoiceCall(this.env.DB,this.tenantSlug,this.sessionId,endedAt);}
-    catch {console.warn('Direct call close failed; attempting durable queue recovery');}
-    const observeLearning = observesTenant(this.env,this.tenantSlug);
-    const closeMessages: CallBackgroundMessage[] = [
-      {type:"end_session",occurredAt:endedAt,tenantSlug:this.tenantSlug,sessionId:this.sessionId},
-      {type:"record_usage",occurredAt:endedAt,tenantSlug:this.tenantSlug,sessionId:this.sessionId},
-    ];
-    for (const message of closeMessages) {
-      try { await this.env.BACKGROUND_QUEUE.send(message); }
-      catch (error) {
-        if (!observeLearning) throw error;
-        console.warn("Could not enqueue call close event", {type:message.type});
-      }
+    const result = this.cmSession.actionResult;
+    const intentResolved = result?.ok === true &&
+      (this.cmSession.intent !== "book_appointment" || result.bookingConfirmed === true);
+    const handedOff = this.hadHumanHandoff || Boolean(this.cmSession.handoff);
+    const outcome: ConversationState["outcome"] = handedOff ? "handoff" :
+      result?.ok || this.cmSession.endRequest ? "completed" : "caller_hung_up";
+    const hasAssistantTurn = this.conversation.some(turn => turn.role === "assistant");
+    const outcomeRecord: CallOutcome | undefined = hasAssistantTurn || this.cmSession.intent ? {
+      intentId: this.cmSession.intent,
+      intentResolved,
+      handedOff,
+      endReason: this.protect(this.cmSession.handoff?.reason ?? this.cmSession.endRequest?.reason ?? outcome),
+      totalTurns: this.cmSession.totalTurns,
+      honorificHits: this.metrics.honorificHits,
+      msaHits: this.metrics.msaHits,
+      llmErrors: this.metrics.llmErrors,
+    } : undefined;
+    try {
+      await releaseVoiceCall(this.env.DB, this.tenantSlug, this.sessionId, endedAt);
+      if (outcomeRecord) await updateCallSessionOutcome(this.env.DB, this.sessionId, this.tenantSlug, outcomeRecord, true);
+      await settleCallContact(this.env.DB, this.tenantSlug, this.sessionId, this.env.CONTACT_ENC_KEY, endedAt);
+    } catch {
+      console.warn("Direct call settlement failed; attempting durable queue recovery");
     }
+    const observeLearning = observesTenant(this.env, this.tenantSlug);
+    const closeMessages: CallBackgroundMessage[] = [
+      { type: "end_session", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId, outcome: outcomeRecord },
+      { type: "record_usage", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId },
+    ];
+    await Promise.all(closeMessages.map(message => this.env.BACKGROUND_QUEUE.send(message).catch(() => {
+      console.warn("Could not enqueue call close event", { type: message.type });
+    })));
 
-    if (this.conversation.some((turn) => turn.role === "assistant")) {
-      const confirmedPhone = this.cmSession.slots.phone?.value ?? "";
-      const outcome: ConversationState["outcome"] = (this.hadHumanHandoff || this.cmSession.handoff)
-        ? "handoff"
-        : this.cmSession.actionResult?.ok || this.cmSession.endRequest
-          ? "completed"
-          : "caller_hung_up";
-
+    if (hasAssistantTurn) {
       const evalState: ConversationState = {
         callId: this.sessionId,
         tenantId: this.tenantSlug,
@@ -1469,8 +1487,8 @@ export class MizanVoiceAgent extends Agent<Env> {
         })),
         outcome,
         intentId: this.cmSession.intent,
-        intentResolved: Boolean(this.cmSession.actionResult?.ok),
-        handedOff: this.hadHumanHandoff || Boolean(this.cmSession.handoff),
+        intentResolved,
+        handedOff,
         honorificHits: this.metrics.honorificHits,
         msaHits: this.metrics.msaHits,
         llmErrors: this.metrics.llmErrors
@@ -1500,36 +1518,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           await persistCallEvaluationAndLearnings(this.env.DB,this.sessionId,this.tenantSlug,evaluation);
         }
         await updateCallSessionOutcome(this.env.DB, this.sessionId, this.tenantSlug, {
-          intentId: this.cmSession.intent,
-          intentResolved: Boolean(this.cmSession.actionResult?.ok),
-          handedOff: this.hadHumanHandoff || Boolean(this.cmSession.handoff),
-          endReason:
-            this.cmSession.handoff?.reason ??
-            this.cmSession.endRequest?.reason ??
-            outcome,
-          totalTurns: this.cmSession.totalTurns,
-          honorificHits: this.metrics.honorificHits,
-          msaHits: this.metrics.msaHits,
-          llmErrors: this.metrics.llmErrors,
           evaluationScore: evaluation.score_overall,
-          summaryAr: evaluation.call_summary_ar ?? null
+          summaryAr: evaluation.call_summary_ar ?? null,
         });
-        if (confirmedPhone) {
-          await upsertCrmContact(this.env.DB, this.tenantSlug, confirmedPhone, {
-            title: this.personTitleContext.callerTitle,
-            name:
-              this.privateContact?.name ??
-              this.cmSession.slots.name?.value ??
-              this.personTitleContext.callerName ??
-              null,
-            gender:
-              this.personTitleContext.callerGender ??
-              "unknown",
-            email: this.cmSession.slots.email?.value ?? null,
-            lastSummary: evaluation.call_summary_ar ?? null,
-            lastCallAt: Math.floor(Date.now() / 1000)
-          }, this.env.CONTACT_ENC_KEY);
-        }
         console.info("Conversation evaluation saved", {
           sessionId: this.sessionId,
           state: this.cmSession.state,

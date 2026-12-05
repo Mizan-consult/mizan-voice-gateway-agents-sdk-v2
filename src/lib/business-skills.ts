@@ -43,7 +43,7 @@ export function isBusinessSkill(id: string) {
   return Object.hasOwn(businessSkillLabels,id);
 }
 
-export function businessSkillAvailable(env: BusinessEnv, id: string) {
+export function businessSkillAvailable(env: Partial<Pick<BusinessEnv, "AI" | "PRIMARY_LLM">>, id: string) {
   return Object.hasOwn(reportLabels,id) || (Object.hasOwn(drafts,id) && !!env.AI && !!env.PRIMARY_LLM);
 }
 
@@ -98,9 +98,10 @@ async function report(db: D1Database, slug: string, id: keyof typeof reportLabel
   return leads.results.length ? 'مكالمات مرشحة للمتابعة؛ راجع آخر تواصل قبل الاتصال:\n'+leads.results.map(r=>r.id+' · '+(r.intent_id==='callback_request'?'طلب اتصال':'طلب موعد')).join('\n') : 'مفيش مكالمات مطابقة للمتابعة.';
 }
 
-export async function runBusinessSkill(env: BusinessEnv,slug: string,id: string,brief: string,now: Date) {
+export async function runBusinessSkill(env: Omit<BusinessEnv, "AI" | "PRIMARY_LLM"> & Partial<Pick<BusinessEnv, "AI" | "PRIMARY_LLM">>,slug: string,id: string,brief: string,now: Date) {
   if (Object.hasOwn(reportLabels,id)) return report(env.DB,slug,id as keyof typeof reportLabels,now);
   if (!Object.hasOwn(drafts,id)) throw Error('Unknown business skill');
+  if (!env.AI || !env.PRIMARY_LLM) throw Error("Draft model unavailable");
   const words = [...new Set(brief.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(0,12);
   const score = words.map(()=>"CASE WHEN instr(lower(category || ' ' || faq_text),?)>0 THEN 1 ELSE 0 END").join(' + ') || '0.0';
   const knowledge = await env.DB.prepare(`SELECT id,category,substr(faq_text,1,600) AS fact FROM tenant_knowledge

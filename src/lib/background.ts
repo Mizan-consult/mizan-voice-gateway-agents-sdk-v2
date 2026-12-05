@@ -1,9 +1,11 @@
 import type { BackgroundMessage } from '../agent';
 import { redactPII } from './crypto';
+import {updateCallSessionOutcome} from "./conversation-manager/db";
+import {settleCallContact} from "./private-contact";
 import {releaseVoiceCall} from './voice-access';
 import {processLearningObservation} from './learning-observation';
 
-export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:D1Database; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
+export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:D1Database; CONTACT_ENC_KEY?:string; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
   if (msg.type === 'observe_learning') return processLearningObservation(env,msg);
   const eventId = msg.eventId ?? `${msg.type}:${msg.tenantSlug}:${msg.sessionId}:${msg.type === 'record_turn' ? `${msg.turnIndex ?? 0}:${msg.speaker ?? 'caller'}` : ''}`;
   const now = Math.floor(Date.now()/1000);
@@ -30,7 +32,15 @@ export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:
     default: throw new Error('Unknown background event');
   }
   // D1 batch is transactional. A crash cannot leave the write without its dedupe marker.
-  await env.DB.batch([mutation,env.DB.prepare(`INSERT OR IGNORE INTO background_events (event_id) VALUES (?)`).bind(eventId)]);
+  const measurements = msg.type === "record_turn" && msg.speaker === "agent" && Number.isFinite(msg.firstAudioMs) && msg.firstAudioMs! >= 0 && msg.firstAudioMs! <= 120000
+    ? [env.DB.prepare(`INSERT OR IGNORE INTO voice_audio_measurements (turn_id, tenant_slug, latency_ms, created_at)
+        SELECT id, tenant_slug, ?, ? FROM call_turns WHERE id = ? AND tenant_slug = ?`).bind(msg.firstAudioMs, occurredAt, eventId, msg.tenantSlug)]
+    : [];
+  await env.DB.batch([mutation,...measurements,env.DB.prepare(`INSERT OR IGNORE INTO background_events (event_id) VALUES (?)`).bind(eventId)]);
   // Redelivery also repairs capacity when the dedupe marker already exists.
-  if(msg.type==='end_session')await releaseVoiceCall(env.DB,msg.tenantSlug,msg.sessionId,occurredAt);
+  if (msg.type === 'end_session') {
+    await releaseVoiceCall(env.DB, msg.tenantSlug, msg.sessionId, occurredAt);
+    if (msg.outcome) await updateCallSessionOutcome(env.DB, msg.sessionId, msg.tenantSlug, msg.outcome, true);
+    if (env.CONTACT_ENC_KEY) await settleCallContact(env.DB, msg.tenantSlug, msg.sessionId, env.CONTACT_ENC_KEY, occurredAt);
+  }
 }

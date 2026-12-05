@@ -24,7 +24,7 @@ export function usageCharge(seconds: number, rate: number): number { return Math
 export async function settleUsage(env: OperationsEnv,slug:string,id:string,endedAt=Math.floor(Date.now()/1000)) {
  return settleCallUsage(env.DB,slug,id,endedAt);
 }
-export async function aggregateStats(env: OperationsEnv, slug: string, start: number, end: number) {
+export async function aggregateStats(env: Pick<OperationsEnv, "DB">, slug: string, start: number, end: number) {
  return env.DB.prepare(`SELECT COUNT(*) AS total_calls,
  COALESCE(SUM(CASE WHEN (caller_phone_enc IS NOT NULL OR EXISTS(SELECT 1 FROM call_contact_details c WHERE c.session_id=call_sessions.id AND c.tenant_slug=call_sessions.tenant_slug)) AND intent_id IN ('book_appointment','callback_request') THEN 1 ELSE 0 END),0) AS qualified_leads,
  COALESCE(SUM(booking_confirmed),0) AS confirmed_bookings,

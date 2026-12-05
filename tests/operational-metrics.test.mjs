@@ -10,7 +10,7 @@ assert.deepEqual(summarizeLatency([0]),{p50:0,p95:0,samples:1});
 const page=readFileSync('public/client.html','utf8');
 assert.ok(!page.includes('12,480')&&!page.includes('94.6%')&&!page.includes('4.8 / 5'));
 assert.ok(!page.includes('1,420')&&!page.includes('1.2 ثانية'));
-assert.ok(page.includes('renderWeeklyCalls(calls)'));
+assert.ok(page.includes('renderWeeklyCalls(status.daily_calls)'));
 assert.ok(page.includes("document.getElementById('ov-latency').textContent = latency"));
 assert.ok(readFileSync('src/index.ts','utf8').includes('recent_latency_sample_count'));
 console.log('PASS realistic UI reporting and sampled, PII-free latency percentiles');

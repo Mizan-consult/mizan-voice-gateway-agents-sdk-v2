@@ -7,7 +7,7 @@
 export interface SessionUser {
   id: string;
   email: string;
-  role: "super_admin" | "clinic_admin";
+  role: "super_admin" | "clinic_admin" | "employee";
   tenantSlug: string;
 }
 
@@ -139,7 +139,7 @@ async function verifyToken(
       typeof claims.id !== "string" || !claims.id ||
       typeof claims.email !== "string" || !claims.email ||
       typeof claims.tenantSlug !== "string" ||
-      (claims.role !== "super_admin" && claims.role !== "clinic_admin")) {
+      (claims.role !== "super_admin" && claims.role !== "clinic_admin" && claims.role !== "employee")) {
     throw new Error("Expired or invalid session claims");
   }
   return { id: claims.id, email: claims.email, role: claims.role, tenantSlug: claims.tenantSlug };

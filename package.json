@@ -21,6 +21,7 @@
     "bundle:check": "node scripts/check-local-bundle.mjs",
     "test:hardening": "node tests/hardening.test.mjs",
     "test:browser": "node tests/browser.test.mjs",
+    "test:recovery": "node tests/capabilities.test.mjs",
     "db:migrate:007": "wrangler d1 execute mizan-portal-db --remote --file=./migration-007.sql",
     "test:zoho": "node tests/zoho-integrations.test.mjs",
     "test:zoho:browser": "node tests/zoho-browser.test.mjs",

@@ -900,11 +900,11 @@ export function detectCallerIntentFromSpeech(utterance: string, currentIntent: s
   if (isInformationalRequest(text)) {
     return currentIntent && currentIntent !== "inquiry" ? null : "inquiry";
   }
+  if (/(?:حد\s+(?:يكلمني|يتواصل\s+معايا)|يتصل\s+(?:بيا|بيّ|عليا|عليّ)|اتصلوا\s+(?:بيا|عليا)|كلموني|ترجعولي|callback|call\s+me\s+back)/iu.test(text)) {
+    return "callback_request";
+  }
   if (/(?:أحجز|احجز|حجز|ميعاد\s+كشف|عايز\s+أكشف|عايزة\s+أكشف|موعد|كشف\s+مع|استشارة\s+مع|\bbook\b|\bappointment\b)/iu.test(text)) {
     return "book_appointment";
-  }
-  if (/(?:حد\s+يكلمني|يتصل\s+بيا|اتصلوا\s+بيا|كلموني|ترجعولي|callback|call\s+me\s+back)/iu.test(text)) {
-    return "callback_request";
   }
   if (/(?:شكوى|عندي\s+مشكلة|مشكلة\s+في|زعلان|بشتكي|complaint)/iu.test(text)) {
     return "complaint";

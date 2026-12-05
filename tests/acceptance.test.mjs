@@ -53,8 +53,8 @@ assert.match(src, /function safeLogoUrl\(/);
 assert.match(fs.readFileSync('src/agent.ts','utf8'), /turn_to_audio/); // actual voice metric event
 assert.ok(!/\b(?:86%|88%|96\.8%|99\.9%)\b/u.test(client), 'UI must not contain fabricated metrics');
 assert.ok(!client.includes('النظام متوافق مع قانون 151'), 'No unsupported legal certification');
-assert.match(client,/renderCallOutcomeReports\(calls\)/);
-assert.match(client,/تشفير AES-GCM جزئي/);
+assert.match(client,/renderCallOutcomeReports\(counts\)/);
+assert.match(client,/\/api\/client\/contacts/);
 console.log('PASS public page hardening, realistic KPI labels and latency instrumentation');
 
 const extractFunction=(name)=>{

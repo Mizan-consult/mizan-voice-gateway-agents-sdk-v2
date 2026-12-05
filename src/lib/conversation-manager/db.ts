@@ -229,8 +229,8 @@ export async function lookupCaller(db:D1Database,tenantId:string,phone:string,se
   return crm ? {callerType:"returning_customer" as const,crm} : null;
 }
 
-export async function upsertCrmContact(db:D1Database,tenantId:string,phone:string,update:ContactUpdate,secret:string):Promise<void> {
-  await writeSecureContact(db,tenantId,phone,update,secret);
+export async function upsertCrmContact(db:D1Database,tenantId:string,phone:string,update:ContactUpdate,secret:string,sessionId?:string):Promise<void> {
+  await writeSecureContact(db,tenantId,phone,update,secret,sessionId);
 }
 
 // ---------------------------------------------------------------------------
@@ -344,8 +344,7 @@ export async function executeTenantBusinessAction(opts: {
            SET caller_name_enc = COALESCE(?, caller_name_enc),
                caller_phone_enc = COALESCE(?, caller_phone_enc),
                selected_doctor = COALESCE(?, selected_doctor),
-               selected_slot = ?,
-               booking_confirmed = 0
+               selected_slot = ?
            WHERE id = ? AND tenant_slug = ?`
         )
         .bind(nameEnc, phoneEnc, selectedDoctor, selectedSlot, sessionId, tenantSlug)
@@ -358,7 +357,7 @@ export async function executeTenantBusinessAction(opts: {
         name: callerName,
         email: slots.email ?? null,
         lastSummary: `حجز موعد يوم ${dateStr} الساعة ${timeStr}${selectedDoctor ? ` مع ${selectedDoctor}` : ""}`
-      },contactEncKey!);
+      },contactEncKey!,sessionId);
     } else if (action === "request_callback" || action === "create_ticket") {
       const subject = action === "request_callback" ? "طلب معاودة اتصال" : "شكوى عميل";
       const detailText = cleanPromptLine(slots.topic || slots.issue || subject, 300);
@@ -377,43 +376,25 @@ export async function executeTenantBusinessAction(opts: {
         ?? (updateResult as { changes?: number }).changes ?? 0;
       if (changes < 1) return { ok: false, detail: "Call session does not exist or is not owned by this tenant." };
 
-      // Also record in `client_queries` if the table exists in D1
-      try {
-        const nowIso = new Date().toISOString();
-        await db
-          .prepare(
-            `INSERT INTO client_queries (
-               id, client_name, client_email, subject, message, status,
-               created_at, updated_at, tenant_id, client_phone
-             ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`
-          )
-          .bind(
-            crypto.randomUUID(),
-            "متصل مسجل — راجع سجل المكالمة",
-            null,
-            subject,
-            redactPII(detailText),
-            nowIso,
-            nowIso,
-            tenantSlug,
-            "[مشفر في سجل المكالمة]"
-          )
-          .run();
-      } catch (error) {
-        if (action === "create_ticket") return { ok: false, detail: "Ticket table unavailable; request noted in call session only." };
-        // A callback remains tracked in the call session even without a separate ticket record.
-      }
+      const nowIso = new Date().toISOString();
+      // One durable request per session and action. A retry preserves the operator's status.
+      const requestId = await hmacSignHex(JSON.stringify([tenantSlug, sessionId, action]), contactEncKey);
+      await db.prepare(`INSERT INTO client_queries (
+        id, client_name, client_email, subject, message, status, created_at, updated_at, tenant_id, client_phone
+      ) VALUES (?, ?, NULL, ?, ?, 'open', ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .bind(requestId, "متصل مسجل — راجع سجل المكالمة", subject, redactPII(detailText),
+          nowIso, nowIso, tenantSlug, "[مشفر في سجل المكالمة]").run();
 
       await upsertCrmContact(db, tenantSlug, callerPhone, {
         name: callerName,
         email: slots.email ?? null,
         lastSummary: `${subject}: ${detailText}`
-      },contactEncKey!);
+      },contactEncKey!,sessionId);
     } else {
       return { ok: false, detail: `Unsupported action "${action}".` };
     }
   } catch (dbErr) {
-    console.error("D1 action execution failed:", dbErr);
+    console.error("D1 action execution failed");
     return { ok: false, detail: "Database error while recording the request." };
   }
 
@@ -493,6 +474,19 @@ export async function executeTenantBusinessAction(opts: {
   return { ok: true, detail: summaryDetail, ...(action === "book_appointment" ? { bookingConfirmed: providerConfirmed } : {}) };
 }
 
+export type CallOutcome = {
+  intentId?: string | null;
+  intentResolved?: boolean;
+  handedOff?: boolean;
+  endReason?: string;
+  totalTurns?: number;
+  honorificHits?: number;
+  msaHits?: number;
+  llmErrors?: number;
+  evaluationScore?: number;
+  summaryAr?: string | null;
+};
+
 /**
  * Persist conversation-manager metadata on `call_sessions` when a call ends.
  * Gracefully falls back if migration-002 columns have not yet been applied.
@@ -501,18 +495,8 @@ export async function updateCallSessionOutcome(
   db: D1Database,
   sessionId: string,
   tenantSlug: string,
-  meta: {
-    intentId?: string | null;
-    intentResolved?: boolean;
-    handedOff?: boolean;
-    endReason?: string;
-    totalTurns?: number;
-    honorificHits?: number;
-    msaHits?: number;
-    llmErrors?: number;
-    evaluationScore?: number;
-    summaryAr?: string | null;
-  }
+  meta: CallOutcome,
+  strict = false
 ): Promise<void> {
   try {
     await db
@@ -545,7 +529,7 @@ export async function updateCallSessionOutcome(
         tenantSlug
       )
       .run();
-  } catch {
-    // Extended columns in migration-002 are optional at runtime if migration was not yet run
+  } catch (error) {
+    if (strict) throw error;
   }
 }

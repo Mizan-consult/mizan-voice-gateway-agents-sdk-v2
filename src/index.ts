@@ -15,8 +15,8 @@ import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-ap
 import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./agent";
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
-import { ensureSupportSchema, listSupportMessages, addSupportMessage, tenantMessagesToday, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
-import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
+import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
+import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
 import { parseSearchInput, searchClientData, searchAdminData } from "./lib/search";
@@ -153,7 +153,7 @@ export default {
         status: 200,
         headers: {
           "Content-Type": embeddedAsset.contentType,
-          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
+          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
           ...securityHeaders
         }
       });
@@ -380,7 +380,7 @@ async function portalLogin(request: Request, env: Env): Promise<Response> {
   const sessionUser = {
     id: user.id,
     email: user.email,
-    role: user.role as "super_admin" | "clinic_admin",
+    role: user.role as "super_admin" | "clinic_admin" | "employee",
     tenantSlug: user.tenant_slug,
   };
 
@@ -408,6 +408,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
   const slug = user.tenantSlug;
   const path = url.pathname;
+  if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
   const learning = path.match(tenantLearningRoute);
   if (learning) return learningReviewApi(request,env.DB,slug,user,
     learning[1] ? {version:learning[1],fingerprint:learning[2]} : null);
@@ -416,27 +417,27 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
 
-  // Support chat. One thread per tenant, agent answers from fixed facts only.
   if (path === "/api/client/support") {
-    await ensureSupportSchema(env.DB);
-    if (request.method === "GET") {
-      return json({ messages: await listSupportMessages(env.DB, slug) });
-    }
-    if (request.method === "POST") {
-      let payload: any = null;
-      try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
-      const checked = validateSupportBody(payload && payload.body);
-      if (checked.error) return json({ error: checked.error }, 400);
-      if ((await tenantMessagesToday(env.DB, slug)) >= 20) {
-        return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
-      }
-      await addSupportMessage(env.DB, slug, "tenant", checked.body as string);
-      const history = await listSupportMessages(env.DB, slug);
-      const reply = await generateSupportReply(env, slug, history);
-      await addSupportMessage(env.DB, slug, "mizan", reply.body);
-      return json({ messages: await listSupportMessages(env.DB, slug), escalated: reply.escalate });
-    }
-    return json({ error: "Method not allowed" }, 405);
+    const member = await env.DB.prepare(`SELECT u.role FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
+      WHERE u.id = ? AND u.tenant_slug = ? AND t.status <> 'suspended'`).bind(user.id, slug).first<{ role: string }>();
+    if (!member || !["super_admin", "clinic_admin", "employee"].includes(member.role)) return json({ error: "Forbidden" }, 403);
+    const actor = {
+      channel: "dashboard", sender: user.id,
+      role: member.role === "super_admin" ? "platform_owner" as const : member.role === "clinic_admin" ? "tenant_admin" as const : "employee" as const,
+      conversationId: member.role === "employee" ? "employee:" + user.id : "owner:" + user.id,
+    };
+    await ensureChatSchema(env.DB);
+    if (request.method === "GET") return json({ messages: await listChatMessages(env.DB, slug, actor.conversationId) });
+    if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    const payload = await request.json<{ body?: unknown }>().catch(() => null);
+    const checked = validateSupportBody(payload?.body);
+    if (!checked.body) return json({ error: checked.error }, 400);
+    if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
+    const history = await listChatMessages(env.DB, slug, actor.conversationId);
+    await addChatMessage(env.DB, slug, actor, "tenant", checked.body);
+    const reply = await generateSupportReply(env, slug, [...history, { id: 0, role: "tenant", body: checked.body, createdAt: Date.now() / 1000 }], actor);
+    await addChatMessage(env.DB, slug, actor, "mizan", reply.body);
+    return json({ messages: await listChatMessages(env.DB, slug, actor.conversationId), escalated: reply.escalate });
   }
 
   // Search is scoped exclusively to the tenant from the signed session.
@@ -470,6 +471,29 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     if (!body || !isRequestStatus(body.status)) return json({ error: "Invalid request status" }, 400);
     const found = await updateTenantRequestStatus(env.DB, slug, requestStatusMatch[1], body.status);
     return found ? json({ ok: true }) : json({ error: "Request not found" }, 404);
+  }
+
+  // GET /api/client/contacts — tenant-scoped secure CRM contacts
+  if (path === "/api/client/contacts" && request.method === "GET") {
+    if (!await env.DB.prepare(`SELECT 1 FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
+      WHERE u.id = ? AND u.tenant_slug = ? AND u.role IN ('super_admin', 'clinic_admin') AND t.status <> 'suspended'`).bind(user.id, slug).first()) {
+      return json({ error: "Forbidden" }, 403);
+    }
+    const { results } = await env.DB.prepare(
+      `SELECT contact_enc, total_calls, last_call_at FROM crm_contacts_secure WHERE tenant_id = ? ORDER BY last_call_at DESC LIMIT 100`
+    ).bind(slug).all<{ contact_enc: string; total_calls: number; last_call_at: number | null }>();
+    const contacts = await Promise.all(results.map(async row => {
+      const contact = JSON.parse(await decryptPII(row.contact_enc, env));
+      if (contact.tenant_id !== slug) throw new Error("CRM contact scope mismatch");
+      return {
+        phone: typeof contact.phone === "string" ? "••••" + contact.phone.slice(-4) : null,
+        name: typeof contact.name === "string" ? contact.name : null,
+        total_calls: row.total_calls,
+        last_call_at: row.last_call_at,
+      };
+    }));
+    const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM crm_contacts_secure WHERE tenant_id = ?").bind(slug).first<{ n: number }>();
+    return json({ contacts, total: total?.n ?? 0 });
   }
 
   // GET /api/client/sessions — list call sessions
@@ -617,21 +641,30 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     const knowledgeCount = await env.DB.prepare(
       `SELECT COUNT(*) as count FROM tenant_knowledge WHERE tenant_slug = ?`
     ).bind(slug).first<{ count: number }>();
-    const avgLatency = await env.DB.prepare(
-      `SELECT AVG(latency_ms) as avg FROM call_turns WHERE tenant_slug = ? AND latency_ms IS NOT NULL`
-    ).bind(slug).first<{ avg: number | null }>();
     const recentTurnLatencies = await env.DB.prepare(
-      `SELECT latency_ms FROM call_turns WHERE tenant_slug = ? AND latency_ms IS NOT NULL
+      `SELECT latency_ms FROM voice_audio_measurements WHERE tenant_slug = ? AND created_at >= unixepoch() - 86400
        ORDER BY created_at DESC LIMIT 500`
-    ).bind(slug).all<{ latency_ms: number }>();
-    const p95 = summarizeLatency(recentTurnLatencies.results.map(row => row.latency_ms));
+    ).bind(slug).all<{ latency_ms: number }>().catch(() => null);
+    const samples = recentTurnLatencies?.results.map(row => row.latency_ms) ?? [];
+    const latency = summarizeLatency(samples);
+    const calls = await env.DB.prepare(
+      `SELECT COUNT(*) AS total, SUM(call_status = 'completed') AS completed, SUM(call_status = 'abandoned') AS abandoned,
+        SUM(booking_confirmed) AS bookings, AVG(CASE WHEN ended_at >= started_at THEN ended_at - started_at END) AS mean_seconds,
+        MAX(started_at) AS last_call_at FROM call_sessions WHERE tenant_slug = ?`
+    ).bind(slug).first();
+    const days = await env.DB.prepare(`SELECT date(started_at, 'unixepoch') AS day, COUNT(*) AS count
+      FROM call_sessions WHERE tenant_slug = ? AND started_at >= unixepoch(date('now', '-6 days'))
+      GROUP BY day ORDER BY day`).bind(slug).all();
     return json({
-      status: "لوحة التحكم متاحة — خدمات الصوت لم تُختبر الآن",
+      status: "حالة اتصال مزود الصوت غير مفحوصة",
       knowledge_count: knowledgeCount?.count ?? 0,
-      avg_latency: avgLatency?.avg != null ? Math.round(avgLatency.avg) : null,
-      recent_p95_latency_ms: p95.p95,
-      recent_latency_sample_count: p95.samples,
+      avg_latency: samples.length ? Math.round(samples.reduce((total, value) => total + value, 0) / samples.length) : null,
+      recent_p95_latency_ms: latency.p95,
+      recent_latency_sample_count: latency.samples,
+      measurement_window_hours: 24,
       uptime: null,
+      calls,
+      daily_calls: days.results,
     });
   }
 
@@ -727,6 +760,9 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
 
   // Telegram: link a chat to a tenant, and register the webhook.
   if (path === "/api/admin/telegram/link" && request.method === "POST") {
+    if (!await env.DB.prepare("SELECT 1 FROM portal_users WHERE id = ? AND tenant_slug = ? AND role = 'super_admin'").bind(user.id, user.tenantSlug).first()) {
+      return json({ error: "Forbidden" }, 403);
+    }
     await ensureTelegramSchema(env.DB);
     let payload: any = null;
     try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
@@ -734,10 +770,18 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     const slug = payload && typeof payload.slug === "string" ? payload.slug.trim() : "";
     if (!/^-?[0-9]{3,20}$/.test(chatId)) return json({ error: "chatId غير صالح." }, 400);
     if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug)) return json({ error: "slug غير صالح." }, 400);
-    await linkChat(env.DB, chatId, slug);
+    if (!await env.DB.prepare("SELECT 1 FROM tenants WHERE slug = ?").bind(slug).first()) return json({ error: "Tenant not found" }, 404);
+    const portalUserId = typeof payload?.portalUserId === "string" ? payload.portalUserId.trim() : "";
+    if (portalUserId && (!/^[0-9]+$/.test(chatId) || !await env.DB.prepare(
+      "SELECT 1 FROM portal_users WHERE id = ? AND tenant_slug = ? AND role IN ('clinic_admin', 'super_admin')"
+    ).bind(portalUserId, slug).first())) return json({ error: "Invalid operator grant" }, 400);
+    await linkChat(env.DB, chatId, slug, portalUserId);
     return json({ ok: true, chatId, slug });
   }
   if (path === "/api/admin/telegram/set-webhook" && request.method === "POST") {
+    if (!await env.DB.prepare("SELECT 1 FROM portal_users WHERE id = ? AND tenant_slug = ? AND role = 'super_admin'").bind(user.id, user.tenantSlug).first()) {
+      return json({ error: "Forbidden" }, 403);
+    }
     let payload: any = null;
     try { payload = await request.json(); } catch { return json({ error: "طلب غير صالح." }, 400); }
     const url = payload && typeof payload.url === "string" ? payload.url.trim() : "";
@@ -746,12 +790,23 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     return json(result, result.ok ? 200 : 502);
   }
 
-  // Support threads across tenants.
+  // Support moderation requires current platform authorization.
+  if (path === "/api/admin/support" && !await env.DB.prepare(
+    "SELECT 1 FROM portal_users WHERE id = ? AND tenant_slug = ? AND role = 'super_admin'"
+  ).bind(user.id, user.tenantSlug).first()) return json({ error: "Forbidden" }, 403);
+
   if (path === "/api/admin/support" && request.method === "GET") {
     await ensureSupportSchema(env.DB);
     const wanted = (url.searchParams.get("slug") || "").trim();
     if (wanted) {
       if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(wanted)) return json({ error: "slug غير صالح." }, 400);
+      const portalUserId = url.searchParams.get("portalUserId");
+      if (portalUserId) {
+        if (!await env.DB.prepare("SELECT 1 FROM portal_users WHERE id = ? AND tenant_slug = ? AND role IN ('clinic_admin','super_admin')")
+          .bind(portalUserId, wanted).first()) return json({ error: "Owner conversation not found" }, 404);
+        await ensureChatSchema(env.DB);
+        return json({ slug: wanted, messages: await listChatMessages(env.DB, wanted, "owner:" + portalUserId) });
+      }
       return json({ slug: wanted, messages: await listSupportMessages(env.DB, wanted) });
     }
     return json({ threads: await listSupportThreads(env.DB) });
@@ -764,6 +819,15 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     const checked = validateSupportBody(payload && payload.body);
     if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(target)) return json({ error: "slug غير صالح." }, 400);
     if (checked.error) return json({ error: checked.error }, 400);
+    const portalUserId = typeof payload?.portalUserId === "string" ? payload.portalUserId : "";
+    if (portalUserId) {
+      if (!await env.DB.prepare("SELECT 1 FROM portal_users WHERE id = ? AND tenant_slug = ? AND role IN ('clinic_admin','super_admin')")
+        .bind(portalUserId, target).first()) return json({ error: "Owner conversation not found" }, 404);
+      const actor = { channel: "dashboard", sender: user.id, role: "platform_owner" as const, conversationId: "owner:" + portalUserId };
+      await ensureChatSchema(env.DB);
+      await addChatMessage(env.DB, target, actor, "mizan", checked.body as string);
+      return json({ messages: await listChatMessages(env.DB, target, actor.conversationId) });
+    }
     await addSupportMessage(env.DB, target, "mizan", checked.body as string);
     return json({ messages: await listSupportMessages(env.DB, target) });
   }
@@ -916,15 +980,27 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     const knowledgeCount = await env.DB.prepare(
       `SELECT COUNT(*) as count FROM tenant_knowledge`
     ).first<{ count: number }>();
-    const avgLatency = await env.DB.prepare(
-      `SELECT AVG(latency_ms) as avg FROM call_turns WHERE latency_ms IS NOT NULL`
-    ).first<{ avg: number | null }>();
+    const recentTurnLatencies = await env.DB.prepare(
+      `SELECT latency_ms FROM voice_audio_measurements WHERE created_at >= unixepoch() - 86400
+       ORDER BY created_at DESC LIMIT 500`
+    ).all<{ latency_ms: number }>().catch(() => null);
+    const samples = recentTurnLatencies?.results.map(row => row.latency_ms) ?? [];
+    const latency = summarizeLatency(samples);
+    const calls = await env.DB.prepare(
+      `SELECT COUNT(*) AS total, SUM(call_status = 'completed') AS completed, SUM(call_status = 'abandoned') AS abandoned,
+        SUM(booking_confirmed) AS bookings, AVG(CASE WHEN ended_at >= started_at THEN ended_at - started_at END) AS mean_seconds,
+        MAX(started_at) AS last_call_at FROM call_sessions`
+    ).first();
     return json({
-      status: "لوحة التحكم متاحة — خدمات الصوت لم تُختبر الآن",
+      status: "حالة اتصال مزود الصوت غير مفحوصة",
       active_tenants: tenantCount?.count ?? 0,
       knowledge_count: knowledgeCount?.count ?? 0,
-      avg_latency: avgLatency?.avg != null ? Math.round(avgLatency.avg) : null,
+      avg_latency: samples.length ? Math.round(samples.reduce((total, value) => total + value, 0) / samples.length) : null,
+      recent_p95_latency_ms: latency.p95,
+      recent_latency_sample_count: latency.samples,
+      measurement_window_hours: 24,
       uptime: null,
+      calls,
     });
   }
 
@@ -1063,7 +1139,7 @@ async function handleTelegramWebhook(request: Request, env: any): Promise<Respon
   try { body = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
 
   const update = parseTelegramUpdate(body);
-  if (!update) return new Response("ok", { status: 200 });
+  if (!update?.privateSender) return new Response("ok", { status: 200 });
 
   await ensureTelegramSchema(env.DB);
   const slug = await tenantForChat(env.DB, update.chatId);
@@ -1072,13 +1148,23 @@ async function handleTelegramWebhook(request: Request, env: any): Promise<Respon
     return new Response("ok", { status: 200 });
   }
 
-  await ensureSupportSchema(env.DB);
-  await addSupportMessage(env.DB, slug, "tenant", update.text.slice(0, 2000));
-  const history = await listSupportMessages(env.DB, slug);
-  const reply = await generateSupportReply(env, slug, history);
-  await addSupportMessage(env.DB, slug, "mizan", reply.body);
-  await sendTelegramMessage(env, update.chatId, reply.body);
-
+  const operator = await telegramOperator(env.DB, slug, update.privateSender);
+  const actor = {
+    channel: "telegram", sender: update.privateSender,
+    role: operator ? "tenant_admin" as const : "public_customer" as const,
+    conversationId: operator ? "owner:" + operator.id : "telegram-public:" + update.privateSender,
+  };
+  await ensureChatSchema(env.DB);
+  if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return new Response("ok");
+  const history = await listChatMessages(env.DB, slug, actor.conversationId);
+  const bodyText = update.text.slice(0, 2000);
+  await addChatMessage(env.DB, slug, actor, "tenant", bodyText);
+  const reply = await generateSupportReply(env, slug, [...history, { id: 0, role: "tenant", body: bodyText, createdAt: Date.now() / 1000 }], actor);
+  if (await sendTelegramMessage(env, update.chatId, reply.body)) {
+    await addChatMessage(env.DB, slug, actor, "mizan", reply.body);
+  } else {
+    console.warn("Telegram delivery unavailable");
+  }
   return new Response("ok", { status: 200 });
 }
 

@@ -25,29 +25,30 @@
 </head>
 <body>
 <div class="sp-wrap">
-  <div class="sp-head"><h1>مساعدك</h1><a href="/dashboard.html">لوحة الحساب</a></div>
-  <div class="sp-log" id="log"><div class="sp-empty">لسه مفيش كلام.<br>اكتب اللي محتاجه.</div></div>
+  <div class="sp-head"><h1>مساعدك</h1><a href="/client">لوحة الحساب</a></div>
+  <div class="sp-log" id="log" role="log" aria-live="polite"><div class="sp-empty">لسه مفيش كلام.<br>اكتب اللي محتاجه.</div></div>
   <form class="sp-form" id="form">
-    <textarea id="body" maxlength="2000" placeholder="اكتب رسالتك" required></textarea>
+    <textarea id="body" maxlength="2000" aria-label="رسالتك" placeholder="اكتب رسالتك" required></textarea>
     <button id="send" type="submit">ابعت</button>
   </form>
-  <p class="sp-note">ده مساعدك إنت. لو السؤال عن الفلوس أو حاجة واقفة، بيحوّله لميزان.</p>
+  <p class="sp-note">ده مساعدك إنت. راجع المسودات قبل استخدامها. ابعد عن كتابة بيانات العملاء الخاصة في الشات.</p>
 </div>
 <script>
 (function(){
   var log=document.getElementById("log"),form=document.getElementById("form"),body=document.getElementById("body"),send=document.getElementById("send");
-  var lastCount=-1,busy=false;
+  var lastId=-1,busy=false;
   function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
   function paint(list){
     if(!list.length){return}
-    if(list.length===lastCount)return;
-    lastCount=list.length;
+    if(list[list.length-1].id===lastId)return;
+    lastId=list[list.length-1].id;
     log.innerHTML=list.map(function(m){return '<div class="sp-msg '+m.role+'">'+esc(m.body)+'</div>'}).join("");
     log.scrollTop=log.scrollHeight;
   }
   function load(){
     fetch("/api/client/support",{credentials:"same-origin"}).then(function(r){
       if(r.status===401){location.href="/login.html";return null}
+      if(!r.ok){log.textContent="تعذر فتح المحادثة";return null}
       return r.json()
     }).then(function(d){if(d&&d.messages)paint(d.messages)}).catch(function(){});
   }
@@ -62,7 +63,7 @@
         if(res.d&&res.d.messages){body.value="";paint(res.d.messages)}
         else if(res.d&&res.d.error){log.insertAdjacentHTML("beforeend",'<div class="sp-note">'+esc(res.d.error)+'</div>')}
       })
-      .catch(function(){})
+      .catch(function(){log.insertAdjacentText("beforeend","تعذر إرسال الرسالة. حاول تاني.")})
       .then(function(){busy=false;send.disabled=false;send.textContent="ابعت"});
   });
   load();

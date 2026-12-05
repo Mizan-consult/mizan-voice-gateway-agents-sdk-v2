@@ -1,3 +1,4 @@
+import {writeSecureContact} from "./secure-crm";
 import {encryptPII,decryptPII,redactPII} from './crypto';
 import {InputError} from './request-validation';
 export interface PrivateContact {name:string;phone:string;email?:string}
@@ -39,4 +40,11 @@ export function maskContactText(text:string,contact:Partial<PrivateContact>={},e
   if(contact.email)value=value.replace(new RegExp(escapeRx(contact.email),'giu'),'[بريد إلكتروني]');
   if(contact.phone)value=value.replace(new RegExp(escapeRx(contact.phone),'g'),'[رقم موبايل]');
   return value;
+}
+
+
+export async function settleCallContact(db: D1Database, slug: string, session: string, key: string, endedAt: number) {
+  const contact = await readCallContact(db, slug, session, key);
+  if (!contact) return;
+  await writeSecureContact(db, slug, contact.phone, { name: contact.name, email: contact.email, lastCallAt: endedAt }, key, session);
 }

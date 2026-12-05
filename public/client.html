@@ -53,6 +53,7 @@
         روابط ومشاركة
       </a>
       <div class="nv-divider">أدوات إضافية</div>
+      <a class="nv" href="/support">مساعدك</a>
       <a class="nv" data-page="search" href="#page-search" onclick="showPage('search', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
         محرك البحث الداخلي
@@ -68,13 +69,13 @@
 
   <div class="mn">
     <header class="tb">
-      <div class="sr" onclick="showPage('search')">
+      <form class="sr" onsubmit="openInternalSearch(event)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-        <input type="search" placeholder="ابحث في لوحة التحكم أو افتح محرك البحث...">
-      </div>
+        <input type="search" aria-label="ابحث في لوحة التحكم" placeholder="ابحث في لوحة التحكم">
+      </form>
       <div class="sp"></div>
       <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('client')">🎯 جولة تعريفية في البوابة</button>
-      <button class="ib" aria-label="الإشعارات"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"></path></svg><i></i></button>
+      <button class="ib" disabled aria-label="الإشعارات غير متاحة" title="الإشعارات غير متاحة"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"></path></svg></button>
       <div class="us">
         <div class="av" id="avatar">م</div>
         <div><b id="tenant-name">بوابة المنشأة</b><span id="user-role-label">مدير الحساب</span></div>
@@ -108,9 +109,9 @@
 
         <section class="g2">
           <div class="card">
-            <div class="ch"><div><h3>حجم المكالمات الأسبوعي</h3><p>عدد المكالمات في آخر 7 أيام ضمن أحدث 100 سجل</p></div></div>
-            <div class="ms"><div><span>متوسط مدة المكالمة</span><b id="ov-duration">—</b></div><div><span>المكالمات المكتملة</span><b id="ov-resolved">—</b></div><div><span>متوسط وقت الاستجابة المقاس</span><b id="ov-latency">—</b></div></div>
-            <div class="bars" id="weekly-call-bars" aria-label="المكالمات في الأيام السبعة الأخيرة"></div>
+            <div class="ch"><div><h3>حجم المكالمات الأسبوعي</h3><p>المكالمات المسجلة في آخر 7 أيام بتوقيت UTC</p></div></div>
+            <div class="ms"><div><span>متوسط مدة المكالمة</span><b id="ov-duration">—</b></div><div><span>المكالمات المكتملة</span><b id="ov-resolved">—</b></div><div><span>متوسط زمن أول صوت (24 ساعة) المقاس</span><b id="ov-latency">—</b></div></div>
+            <div class="bars" id="weekly-call-bars" aria-label="المكالمات في الأيام السبعة الأخيرة بتوقيت UTC"></div>
             <div style="height:30px"></div>
           </div>
           <div class="card">
@@ -131,7 +132,7 @@
             <div class="ch" style="margin-bottom:0"><div><h3>حالة المساعد</h3></div></div>
             <div class="stt"><span class="dot"></span><span id="st-pill">حالة المكالمات الصوتية غير مقاسة</span></div>
             <div class="mt"><span>عدد مقالات قاعدة المعرفة</span><b id="st-kcount">—</b></div>
-            <div class="mt"><span>متوسط سرعة الاستجابة</span><b id="st-lat">غير متاح</b></div>
+            <div class="mt"><span>متوسط زمن أول صوت (24 ساعة)</span><b id="st-lat">غير متاح</b></div>
             <p class="sub" style="margin-top:18px">نسبة الجاهزية تتطلب مراقبة فعلية وليست متاحة حاليًا.</p>
           </div>
         </section>
@@ -139,20 +140,14 @@
 
       <!-- 2. CLIENTS & REQUESTS -->
       <div id="page-clients" class="page" hidden>
-        <div class="hd"><div><h1>العملاء والطلبات المسجلة</h1><p>قائمة المتصلين والعملاء الذين طلبوا حجز موعد أو خدمة عبر المساعد الصوتي</p></div><button class="btn o" onclick="exportSessionsCSV()">تصدير بيانات العملاء</button></div>
-        <div class="g4">
-          <div class="card"><div class="kl">مكالمات العملاء في السجل</div><div class="kv" id="cl-total">—</div></div>
-          <div class="card"><div class="kl">حجوزات مؤكدة</div><div class="kv" id="cl-booked">—</div></div>
-          <div class="card"><div class="kl">طلبات مواعيد غير مؤكدة</div><div class="kv" id="cl-pending">—</div></div>
-          <div class="card"><div class="kl">حماية البيانات</div><div class="kv">تشفير AES-GCM جزئي</div></div>
-        </div>
+        <div class="hd"><div><h1>العملاء والطلبات المسجلة</h1><p>قائمة المتصلين والعملاء الذين طلبوا حجز موعد أو خدمة عبر المساعد الصوتي</p></div><button type="button" class="btn o" onclick="exportContactsCSV()">تصدير سجل العملاء</button></div>
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:12px">
-            <div class="chips"><button class="chip on">الكل</button><button class="chip">حجز مؤكد</button><button class="chip">طلب تواصل</button></div>
-            <div style="width:260px"><input type="search" placeholder="ابحث بالموضوع أو الموعد"></div>
+          <div class="ch"><div><h3>سجل العملاء</h3><p id="contacts-status" role="status">جاري التحميل</p></div>
+            <input id="contacts-query" type="search" aria-label="بحث العملاء" oninput="renderClientsTable()" placeholder="ابحث بالاسم أو آخر أرقام الهاتف">
+            <select id="contacts-filter" aria-label="تصفية العملاء" onchange="renderClientsTable()"><option value="all">كل العملاء</option><option value="returning">أكثر من مكالمة</option><option value="new">مكالمة واحدة</option></select>
           </div>
           <table>
-            <thead><tr><th>التاريخ</th><th>الخدمة / القسم / المختص</th><th>الموعد المحدد</th><th>حالة الطلب</th><th>الإجراء</th></tr></thead>
+            <thead><tr><th>اسم العميل</th><th>الهاتف</th><th>المكالمات</th><th>آخر مكالمة</th></tr></thead>
             <tbody id="clients-list-body"></tbody>
           </table>
         </div>
@@ -165,7 +160,7 @@
 
       <!-- 3. CALLS -->
       <div id="page-calls" class="page" hidden>
-        <div class="hd"><div><h1>المكالمات</h1><p>سجل كامل لمكالمات مساعدك الصوتي وتفريغ المحادثات</p></div><button class="btn o" onclick="exportSessionsCSV()">تصدير السجل</button></div>
+        <div class="hd"><div><h1>المكالمات</h1><p>آخر 100 مكالمة مسجلة وتفريغ المحادثات</p></div><button class="btn o" onclick="exportSessionsCSV()">تصدير السجل</button></div>
         <div class="g4">
           <div class="card"><div class="kl">مكالمات مسجلة</div><div class="kv" id="c-kpi-total">—</div></div>
           <div class="card"><div class="kl">متوسط المدة (المكالمات المكتملة)</div><div class="kv" id="c-kpi-duration">—</div></div>
@@ -191,14 +186,8 @@
           <div class="card" id="call-detail-panel">
             <h3>تفاصيل المكالمة</h3>
             <p class="sub" id="cd-meta" dir="ltr" style="text-align:right">لا توجد مكالمة محددة</p>
-            <div style="display:flex;gap:8px;margin:16px 0"><span class="bd ok" id="cd-status">تم الرد</span><span class="bd bl" id="cd-topic">حجز موعد / استفسار</span></div>
-            <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div id="cd-turns">
-              <div class="bub"><small>ملخص المساعد</small>طلب العميل حجز موعد يوم الثلاثاء، وتم تأكيد الموعد الساعة 5:00 مساءً.</div>
-              <div class="bub"><small>العميل</small>عايز أحجز ميعاد يوم الثلاثاء بالليل.</div>
-              <div class="bub a"><small>المساعد</small>في ميعاد الساعة خمسة المغرب، أثبتهولك؟</div>
-              <div class="bub"><small>العميل</small>أيوه لو سمحت.</div>
-            </div>
+            <div style="display:flex;gap:8px;margin:16px 0"><span class="bd" id="cd-status"></span><span class="bd" id="cd-topic"></span></div>
+            <div id="cd-turns"></div>
           </div>
         </div>
       </div>
@@ -210,16 +199,13 @@
           <button class="btn" onclick="prepareNewKnowledge()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg> إضافة بند معرفة</button>
         </div>
         <div class="g4">
-          <div class="card"><div class="kl">مقالات وبنود المعرفة</div><div class="kv" id="kb-count">248</div></div>
-          <div class="card"><div class="kl">مفعّلة للرد الفوري</div><div class="kv" id="kb-active">231</div></div>
-          <div class="card"><div class="kl">تحديث ذاكرة الكاش (TTL)</div><div class="kv">30 ثانية</div></div>
-          <div class="card"><div class="kl">نسبة الإجابة الصحيحة</div><div class="kv">96%</div></div>
+          <div class="card"><div class="kl">بنود المعرفة المسجلة</div><div class="kv" id="kb-count">—</div></div>
         </div>
         <div class="g2">
           <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:10px">
-              <div class="chips"><button class="chip on">الكل</button><button class="chip">المواعيد</button><button class="chip">الخدمات والأسعار</button><button class="chip">الفروع</button><button class="chip">السياسات</button></div>
-              <div style="width:220px"><input type="search" placeholder="ابحث في الأسئلة"></div>
+            <div class="ch">
+              <select id="kb-filter" aria-label="تصنيف المعرفة" onchange="renderKnowledgeEntries()"><option value="">كل التصنيفات</option></select>
+              <input id="kb-search" type="search" aria-label="بحث المعرفة" placeholder="ابحث في الأسئلة" oninput="renderKnowledgeEntries()">
             </div>
             <div id="knowledge-list"></div>
           </div>
@@ -250,7 +236,7 @@
       <div id="page-performance" class="page" hidden>
         <div class="hd"><div><h1>أداء المساعد وضوابط الأمان</h1><p>مؤشرات سرعة الاستجابة الصوتية والالتزام بضوابط القطاع وقانون حماية البيانات</p></div><span class="bd wip">الامتثال القانوني يتطلب مراجعة مستقلة</span></div>
         <div class="g4">
-          <div class="card"><div class="kl">متوسط زمن الاستجابة</div><div class="kv" id="perf-lat">غير متاح</div></div>
+          <div class="card"><div class="kl">متوسط زمن أول صوت (24 ساعة)</div><div class="kv" id="perf-lat">غير متاح</div></div>
           <div class="card"><div class="kl">دقة التعرف الصوتي (Deepgram STT)</div><div class="kv">غير مقاسة</div></div>
           <div class="card"><div class="kl">إخفاء بيانات المتصل (PII)</div><div class="kv">يتطلب تدقيقًا</div></div>
           <div class="card"><div class="kl">جاهزية الخدمة (Uptime)</div><div class="kv">غير مقاسة</div></div>
@@ -262,13 +248,13 @@
             <div class="mt"><span>1. الهوية المصرية العامة لميزان (Global Identity)</span><span class="bd ok">مفعّل وثابت</span></div>
             <div class="mt"><span>2. ضوابط الأمان القطاعية (Industry Safety Guard)</span><span class="bd ok">مفعّل تلقائياً</span></div>
             <div class="mt"><span>3. التخصيص الإضافي للمنشأة (Tenant Customization)</span><span class="bd bl">قابل للتعديل</span></div>
-            <div class="mt" style="border:0"><span>4. قاعدة المعرفة الفورية (Live FAQ Context)</span><span class="bd bl">تحديث خلال 30 ث</span></div>
+            <div class="mt" style="border:0"><span>4. قاعدة المعرفة الفورية (Live FAQ Context)</span><span class="bd bl">حسب إعداد ذاكرة المنشأة</span></div>
           </div>
           <div class="card">
             <h3>مؤشرات الجودة الصوتية</h3>
             <p class="sub" style="margin-bottom:16px">الأداء المباشر على شبكة Cloudflare Edge</p>
-            <div class="fq"><div class="fr"><span>سرعة تحويل الصوت إلى نص (Deepgram Nova-3)</span><b>غير مقاسة</b></div></div>
-            <div class="fq"><div class="fr"><span>الالتزام بقاعدة معرفة المنشأة</span><b>لم يُقيّم</b></div></div>
+            <div class="fq"><div class="fr"><span>زمن أول صوت عند 95% من العينات (24 ساعة)</span><b id="perf-p95">غير متاح</b></div></div>
+            <div class="fq"><div class="fr"><span>عدد عينات أول صوت خلال 24 ساعة</span><b id="perf-samples">—</b></div></div>
             <div class="fq"><div class="fr"><span>رضا المتصلين عن اللهجة المصرية</span><b>لم يُقَس</b></div></div>
           </div>
         </div>
@@ -334,33 +320,9 @@
         <div class="g2" style="grid-template-columns:1.5fr 1fr">
           <div style="display:flex;flex-direction:column;gap:20px">
             <div class="card">
-              <h3>اختيار الصوت</h3>
-              <p class="sub" style="margin-bottom:18px">اختر الصوت الذي يمثل منشأتك في مختلف المجالات</p>
-              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">
-                <div class="card v-card" id="vc-1" style="padding:20px;border-color:#1BA6B8;box-shadow:0 0 0 1.5px #1BA6B8;cursor:pointer" onclick="pickVoiceCard(1)">
-                  <div style="display:flex;justify-content:space-between;align-items:center;min-height:28px"><b>صوت هادئ</b><span class="bd bl" id="vb-1">المحدد</span></div>
-                  <p class="sub" style="margin:6px 0 14px">مصري هادي ومطمئن</p>
-                  <button type="button" class="btn o" style="height:40px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5v14l11-7z"></path></svg>استماع</button>
-                </div>
-                <div class="card v-card" id="vc-2" style="padding:20px;cursor:pointer" onclick="pickVoiceCard(2)">
-                  <div style="display:flex;justify-content:space-between;align-items:center;min-height:28px"><b>صوت ودود</b><span class="bd bl" id="vb-2" style="display:none">المحدد</span></div>
-                  <p class="sub" style="margin:6px 0 14px">مصري ودود وقريب</p>
-                  <button type="button" class="btn o" style="height:40px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5v14l11-7z"></path></svg>استماع</button>
-                </div>
-                <div class="card v-card" id="vc-3" style="padding:20px;cursor:pointer" onclick="pickVoiceCard(3)">
-                  <div style="display:flex;justify-content:space-between;align-items:center;min-height:28px"><b>صوت واثق</b><span class="bd bl" id="vb-3" style="display:none">المحدد</span></div>
-                  <p class="sub" style="margin:6px 0 14px">مصري واثق ومباشر</p>
-                  <button type="button" class="btn o" style="height:40px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5v14l11-7z"></path></svg>استماع</button>
-                </div>
-              </div>
-            </div>
-            <div class="card">
-              <h3>الشخصية والأسلوب</h3>
-              <p class="sub" style="margin-bottom:20px">اضبط طريقة حديث المساعد مع عملائك</p>
-              <div class="fld"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600;margin-bottom:10px"><label for="f">درجة الرسمية</label><span class="sub">رسمي ومهني</span></div><input id="f" type="range" min="0" max="100" value="78" style="width:100%;accent-color:#1BA6B8"></div>
-              <div class="fld"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600;margin-bottom:10px"><label for="s">سرعة الكلام</label><span class="sub">متوسطة</span></div><input id="s" type="range" min="0" max="100" value="50" style="width:100%;accent-color:#1BA6B8"></div>
-              <div class="fld"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600;margin-bottom:10px"><label for="b">مستوى الإيجاز</label><span class="sub">مختصر</span></div><input id="b" type="range" min="0" max="100" value="35" style="width:100%;accent-color:#1BA6B8"></div>
-              <div class="fld"><label class="l" for="dl">اللهجة</label><select id="dl"><option>اللهجة المصرية (القاهرية)</option><option>اللهجة المصرية (الإسكندرانية)</option><option>العربية الفصحى المبسطة</option></select></div>
+              <h3>الصوت والشخصية</h3>
+              <p class="sub">شخصية ميزان باللهجة المصرية القاهرية. اختيار الصوت ومعاينة التسجيل غير متاحين من البوابة.</p>
+              <button type="button" class="btn o" disabled>معاينة الصوت غير متاحة</button>
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:20px">
@@ -377,8 +339,7 @@
               </div>
             </div>
             <div class="card">
-              <h3>معاينة مباشرة</h3>
-              <p class="sub" style="margin-bottom:16px">استمع للتغييرات قبل الحفظ</p>
+              <h3>حفظ تخصيص المنشأة</h3>
               <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               <button type="button" class="btn" style="margin-top:18px;width:100%;justify-content:center" onclick="saveSettings()">حفظ إعدادات الصوت والتخصيص</button>
             </div>
@@ -395,7 +356,7 @@
               <h3>رابط الاتصال المباشر لمنشأتك</h3>
               <p class="sub" style="margin-bottom:14px">ضع هذا الرابط في موقعك أو إعلاناتك — يفتح صفحة المكالمة الصوتية مباشرة</p>
               <div style="display:flex;gap:10px">
-                <input id="call-url" type="text" readonly dir="ltr" value="https://www.mizanconsult.com/c/mizan-hq">
+                <input id="call-url" type="text" readonly dir="ltr">
                 <button class="btn" onclick="copyText('call-url')">نسخ الرابط</button>
               </div>
             </div>
@@ -403,10 +364,10 @@
               <h3>زر اتصال عائم لموقعك الإلكتروني (Embed Widget)</h3>
               <p class="sub" style="margin-bottom:14px">أضف هذا الكود قبل وسم &lt;/body&gt; في موقعك لظهور زر الاتصال الصوتي</p>
               <div style="display:flex;gap:10px">
-                <input id="embed-code" type="text" readonly dir="ltr" value='<script src="https://www.mizanconsult.com/embed/mizan-hq.js"></script>'>
+                <input id="embed-code" type="text" readonly dir="ltr">
                 <button class="btn o" onclick="copyText('embed-code')">نسخ الكود</button>
               </div>
-              <div id="embed-preview" style="margin-top:16px;height:76px;border-radius:14px;background:#F7F9FC;border:1px dashed #BCE7EE;position:relative;display:flex;align-items:center;justify-content:center;color:#627D98;font-size:13px">معاينة الزر العائم</div>
+              <div id="embed-preview" style="margin-top:16px;height:76px;border-radius:14px;background:#F7F9FC;border:1px dashed #BCE7EE;position:relative;display:flex;align-items:center;justify-content:center;color:#627D98;font-size:13px">معاينة الزر العائم متاحة على الموقع بعد تضمين الكود</div>
             </div>
             <div class="card">
               <h3>مشاركة سريعة عبر المنصات</h3>
@@ -417,7 +378,7 @@
           <div class="card" style="text-align:center">
             <h3>رمز الاستجابة السريعة (QR Code)</h3>
             <p class="sub" style="margin-bottom:20px">اطبعه وضعه في مقر منشأتك ليفتح العميل صفحة المكالمة بمجرد المسح</p>
-            <img id="qr-img" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=https://www.mizanconsult.com/c/mizan-hq" alt="QR Code" width="220" height="220" style="border-radius:16px;border:1px solid #E6EDF5;padding:12px;background:#fff">
+            <img id="qr-img" hidden alt="QR Code" width="220" height="220" style="border-radius:16px;border:1px solid #E6EDF5;padding:12px;background:#fff">
           </div>
         </div>
       </div>
@@ -435,7 +396,7 @@
         <div class="card">
           <div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
             <div style="flex:1;min-width:260px">
-              <input id="internal-search-query" type="search" placeholder="اكتب عبارة البحث هنا (في العقود، السجلات، المعرفة الداخلية، أو المكالمات)...">
+              <input id="internal-search-query" type="search" placeholder="ابحث في المعرفة أو المكالمات" aria-label="نص البحث الداخلي" onkeydown="if(event.key==='Enter') runInternalSearch()">
             </div>
             <select id="internal-search-scope" style="width:210px">
               <option value="all">جميع المصادر الداخلية</option>
@@ -450,8 +411,7 @@
             </button>
           </div>
           <div class="chips">
-            <button type="button" class="chip on" onclick="selectSearchFilter(this, 'all')">الكل</button>
-            <button type="button" class="chip" onclick="selectSearchFilter(this, 'text')">مطابقة نصية</button>
+            <button type="button" class="chip on" onclick="selectSearchFilter(this, 'text')">مطابقة نصية</button>
             <button type="button" class="chip" disabled title="لم يتم تنفيذ البحث الدلالي بعد">بحث دلالي — لاحقًا</button>
             <button type="button" class="chip" onclick="selectSearchFilter(this, 'recent')">الأحدث أولاً</button>
           </div>
@@ -504,7 +464,8 @@ function showPage(name, navEl) {
   if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
 
   if (name === 'overview' || name === 'calls' || name === 'clients') loadOverview();
-  if (name === 'clients') loadFollowups();
+  if (name === 'clients') { loadContacts(); loadFollowups(); }
+  if (name === 'performance') loadOverview();
   if (name === 'billing') loadBillingUsage();
   if (name === 'knowledge') loadKnowledge();
   if (name === 'settings') loadSettings();
@@ -529,70 +490,55 @@ async function loadOverview() {
       document.getElementById('avatar').textContent = (me.user.email?.[0] || 'م').toUpperCase();
     }
     allSessions = sessions.sessions || [];
-    renderClientKPIs(allSessions);
+    renderClientKPIs(status.calls);
+    renderWeeklyCalls(status.daily_calls);
     renderClientCalls(allSessions);
     renderFullCallsTable();
-    renderClientsTable(allSessions);
     renderClientStatus(status);
   } catch (err) { console.error(err); }
 }
 
-function renderClientKPIs(calls) {
-  const total = calls.length;
-  const completed = calls.filter(c => c.call_status === 'completed').length;
-  const bookings = calls.filter(c => c.booking_confirmed === 1).length;
-  const missed = calls.filter(c => c.call_status === 'abandoned').length;
-  document.getElementById('kpi-total-calls').textContent = total.toLocaleString('en-US');
-  document.getElementById('kpi-auto-rate').textContent = (total > 0 ? Math.round((completed / total) * 100) : 0) + '%';
-  document.getElementById('kpi-bookings').textContent = bookings.toLocaleString('en-US');
-  document.getElementById('c-kpi-total').textContent = total.toLocaleString('en-US');
-  document.getElementById('c-kpi-missed').textContent = missed.toLocaleString('en-US');
-  document.getElementById('cl-total').textContent = total.toLocaleString('en-US');
-  document.getElementById('cl-booked').textContent = bookings.toLocaleString('en-US');
-  document.getElementById('cl-pending').textContent = calls.filter(c => c.selected_slot && c.booking_confirmed !== 1).length.toLocaleString('en-US');
-  const durations = calls.filter(c => Number(c.ended_at) > Number(c.started_at)).map(c => Number(c.ended_at) - Number(c.started_at));
-  const meanSeconds = durations.length ? Math.round(durations.reduce((a,b) => a+b,0)/durations.length) : null;
+function renderClientKPIs(counts) {
+  const total = counts?.total;
+  const completed = counts?.completed || 0;
+  const bookings = counts?.bookings ?? (total === 0 ? 0 : null);
+  const missed = counts?.abandoned ?? (total === 0 ? 0 : null);
+  document.getElementById('kpi-total-calls').textContent = total?.toLocaleString('en-US') ?? '—';
+  document.getElementById('kpi-auto-rate').textContent = total ? Math.round(completed / total * 100) + '%' : '—';
+  document.getElementById('kpi-bookings').textContent = bookings?.toLocaleString('en-US') ?? '—';
+  document.getElementById('c-kpi-total').textContent = total?.toLocaleString('en-US') ?? '—';
+  document.getElementById('c-kpi-missed').textContent = missed?.toLocaleString('en-US') ?? '—';
+  const meanSeconds = typeof counts?.mean_seconds === 'number' ? Math.round(counts.mean_seconds) : null;
   document.getElementById('ov-duration').textContent = meanSeconds === null ? '—' : `${String(Math.floor(meanSeconds/60)).padStart(2,'0')}:${String(meanSeconds%60).padStart(2,'0')}`;
   document.getElementById('ov-resolved').textContent = total ? Math.round(completed/total*100) + '%' : '—';
-  renderWeeklyCalls(calls);
   document.getElementById('c-kpi-duration').textContent = meanSeconds === null ? '—' : `${String(Math.floor(meanSeconds/60)).padStart(2,'0')}:${String(meanSeconds%60).padStart(2,'0')}`;
   document.getElementById('c-kpi-completed-rate').textContent = total ? Math.round(completed/total*100)+'%' : '—';
-  renderCallOutcomeReports(calls);
+  renderCallOutcomeReports(counts);
 }
 
-function renderWeeklyCalls(calls) {
+function renderWeeklyCalls(records) {
   const container = document.getElementById('weekly-call-bars');
-  if (!container) return;
   container.replaceChildren();
+  if (!records) { container.textContent = 'تعذر تحميل إحصاءات الأيام.'; return; }
   const current = new Date();
+  const counts = new Map(records.map(record => [record.day, record.count]));
   const days = Array.from({length:7}, (_, i) => {
-    const day = new Date(current.getFullYear(), current.getMonth(), current.getDate() - (6-i));
-    return {day, key:day.toDateString(), count:0};
+    const day = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() - (6-i)));
+    return {day, count: counts.get(day.toISOString().slice(0, 10)) ?? 0};
   });
-  for (const call of calls) {
-    const timestamp = Number(call.started_at);
-    if (!Number.isFinite(timestamp) || timestamp <= 0) continue;
-    const key = new Date(timestamp * 1000).toDateString();
-    const day = days.find(item => item.key === key);
-    if (day) day.count++;
-  }
   const max = Math.max(1, ...days.map(d => d.count));
   for (const day of days) {
     const column = document.createElement('div'); column.className = 'bc';
     const value = document.createElement('span'); value.className = 'bv'; value.textContent = String(day.count);
     const bar = document.createElement('div'); bar.className = 'bar'; bar.style.height = Math.round((day.count / max) * 100) + '%';
-    const label = document.createElement('span'); label.className = 'bn'; label.textContent = new Intl.DateTimeFormat('ar-EG', {weekday:'short'}).format(day.day);
+    const label = document.createElement('span'); label.className = 'bn'; label.textContent = new Intl.DateTimeFormat('ar-EG', {weekday:'short', timeZone:'UTC'}).format(day.day);
     column.append(value, bar, label); container.append(column);
   }
 }
 
-function renderCallOutcomeReports(calls) {
-  const total = calls.length;
-  const measures = {
-    completed: calls.filter(c => c.call_status === 'completed').length,
-    booked: calls.filter(c => c.booking_confirmed === 1).length,
-    abandoned: calls.filter(c => c.call_status === 'abandoned').length
-  };
+function renderCallOutcomeReports(counts) {
+  const total = counts?.total;
+  const measures = { completed: counts?.completed, booked: counts?.bookings, abandoned: counts?.abandoned };
   for (const [key, count] of Object.entries(measures)) {
     const percent = total ? Math.round((count / total) * 100) : 0;
     document.getElementById('rep-' + key).textContent = total ? percent + '% (' + count + ')' : '—';
@@ -632,7 +578,7 @@ function renderFullCallsTable() {
   const q = (document.getElementById('call-search-input')?.value || '').trim().toLowerCase();
   let list = allSessions;
   if (currentCallFilter !== 'all') list = list.filter(c => c.call_status === currentCallFilter);
-  if (q) list = list.filter(c => (c.selected_doctor || '').toLowerCase().includes(q) || (c.id || '').toLowerCase().includes(q));
+  if (q) list = list.filter(c => (c.selected_doctor || '').toLowerCase().includes(q) || (c.id || '').toLowerCase().includes(q) || (c.call_status || '').toLowerCase().includes(q) || ({completed:'تم الرد',abandoned:'مكالمة فائتة',active:'قيد المعالجة'}[c.call_status] || '').includes(q));
 
   if (!list.length) {
     tbody.innerHTML = '<tr><td colspan="5" class="sub">لا توجد مكالمات تطابق البحث أو الفلتر.</td></tr>';
@@ -672,21 +618,49 @@ async function loadSessionDetail(sessionId) {
   } catch (e) {}
 }
 
-function renderClientsTable(calls) {
-  const tbody = document.getElementById('clients-list-body');
-  if (!calls.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="sub">لا توجد طلبات أو حجوزات بعد.</td></tr>';
-    return;
+let contacts = [];
+let contactsLoaded = false;
+async function loadContacts() {
+  const feedback = document.getElementById('contacts-status');
+  contactsLoaded = false;
+  feedback.textContent = 'جاري تحميل سجل العملاء';
+  renderClientsTable();
+  try {
+    const response = await fetch('/api/client/contacts', {credentials:'same-origin'});
+    if (!response.ok) throw new Error('Contacts unavailable');
+    const data = await response.json();
+    contacts = data.contacts;
+    contactsLoaded = true;
+    feedback.textContent = 'العملاء المسجلون: ' + data.total + (data.total > contacts.length ? ' · يظهر آخر ' + contacts.length : '');
+    renderClientsTable();
+  } catch {
+    feedback.textContent = 'تعذر تحميل سجل العملاء.';
   }
-  tbody.innerHTML = calls.slice(0, 15).map(c => `
-    <tr>
-      <td>${new Date(c.started_at * 1000).toLocaleString('ar-EG')}</td>
-      <td><b>${escapeHtml(c.selected_doctor || 'طلب خدمة / استفسار عام')}</b></td>
-      <td>${escapeHtml(c.selected_slot || '—')}</td>
-      <td>${c.booking_confirmed ? '<span class="bd ok">حجز مؤكد</span>' : c.selected_slot ? '<span class="bd wip">طلب قيد التأكيد</span>' : '<span class="bd bl">تم الرد</span>'}</td>
-      <td><button class="lk" onclick="showPage('calls');loadSessionDetail('${safeId(c.id)}')">عرض التفاصيل</button></td>
-    </tr>
-  `).join('');
+}
+
+function visibleContacts() {
+  const query = document.getElementById('contacts-query').value.trim().toLowerCase();
+  const filter = document.getElementById('contacts-filter').value;
+  return contacts.filter(contact => (
+    filter === 'all' || (filter === 'returning' ? contact.total_calls > 1 : contact.total_calls === 1)
+  ) && [contact.name, contact.phone].some(value => String(value ?? '').toLowerCase().includes(query)));
+}
+
+function renderClientsTable() {
+  const tbody = document.getElementById('clients-list-body');
+  if (!contactsLoaded) { tbody.replaceChildren(); return; }
+  tbody.innerHTML = visibleContacts().map(contact => `<tr>
+    <td>${escapeHtml(contact.name || '—')}</td><td dir="ltr">${escapeHtml(contact.phone || '—')}</td>
+    <td>${Number(contact.total_calls)}</td><td>${contact.last_call_at ? escapeHtml(new Date(contact.last_call_at * 1000).toLocaleString('ar-EG')) : '—'}</td>
+  </tr>`).join('') || '<tr><td colspan="4" class="sub">لا يوجد عملاء مطابقون.</td></tr>';
+}
+
+function exportContactsCSV() {
+  const rows = contactsLoaded ? visibleContacts() : [];
+  if (!rows.length) { showToast('لا توجد بيانات عملاء للتصدير'); return; }
+  downloadCSV('mizan-contacts.csv', [['الاسم', 'الهاتف', 'المكالمات', 'آخر مكالمة (UTC)'],
+    ...rows.map(contact => [contact.name, contact.phone, contact.total_calls,
+      contact.last_call_at ? new Date(contact.last_call_at * 1000).toISOString() : ''])]);
 }
 
 async function loadBillingUsage() {
@@ -760,23 +734,38 @@ function renderClientStatus(status) {
   document.getElementById('st-lat').textContent = latency;
   document.getElementById('ov-latency').textContent = latency;
   document.getElementById('perf-lat').textContent = latency;
+  document.getElementById('perf-p95').textContent = typeof status.recent_p95_latency_ms === 'number' ? status.recent_p95_latency_ms + ' ms' : 'غير متاح';
+  document.getElementById('perf-samples').textContent = status.recent_latency_sample_count ?? '—';
 }
 
 async function loadKnowledge() {
   try {
     const res = await fetch('/api/client/knowledge', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('Knowledge unavailable');
     const data = await res.json();
-    knowledgeEntries = data.entries || [];
-    const container = document.getElementById('knowledge-list');
-    if (!knowledgeEntries.length) {
-      container.innerHTML = '<p class="sub">لا توجد بيانات معرفة حتى الآن. أضف أول بند من زر «إضافة بند معرفة».</p>';
-      document.getElementById('kb-count').textContent = '0';
-      document.getElementById('kb-active').textContent = '0';
-      return;
-    }
+    knowledgeEntries = data.entries;
     document.getElementById('kb-count').textContent = knowledgeEntries.length;
-    document.getElementById('kb-active').textContent = knowledgeEntries.length;
-    container.innerHTML = knowledgeEntries.map(e => `
+    const filter = document.getElementById('kb-filter');
+    const current = filter.value;
+    filter.replaceChildren(new Option('كل التصنيفات', ''), ...[...new Set(knowledgeEntries.map(entry => entry.category))].sort().map(category => {
+      const label = [...document.getElementById('kb-cat').options].find(option => option.value === category)?.textContent ?? category;
+      return new Option(label, category);
+    }));
+    if ([...filter.options].some(option => option.value === current)) filter.value = current;
+    renderKnowledgeEntries();
+  } catch {
+    document.getElementById('knowledge-list').textContent = 'تعذر تحميل قاعدة المعرفة.';
+    document.getElementById('kb-count').textContent = '—';
+  }
+}
+
+function renderKnowledgeEntries() {
+    const container = document.getElementById('knowledge-list');
+    const category = document.getElementById('kb-filter').value;
+    const query = document.getElementById('kb-search').value.trim().toLowerCase();
+    const entries = knowledgeEntries.filter(entry => (!category || entry.category === category) &&
+      (entry.category + ' ' + entry.faq_text).toLowerCase().includes(query));
+    container.innerHTML = entries.map(e => `
       <div style="display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid #E6EDF5">
         <div style="flex:1;cursor:pointer" onclick="selectKnowledgeEntry('${safeId(e.id)}')">
           <div style="font-weight:600;font-size:15px;margin-bottom:4px">${escapeHtml(e.category)}</div>
@@ -785,8 +774,7 @@ async function loadKnowledge() {
         <span class="bd bl">${escapeHtml(e.category)}</span>
         <button class="lk" onclick="selectKnowledgeEntry('${safeId(e.id)}')">تعديل</button>
       </div>
-    `).join('');
-  } catch (err) { console.error(err); }
+    `).join('') || '<p class="sub">لا توجد بنود مطابقة.</p>';
 }
 
 function selectKnowledgeEntry(id) {
@@ -827,25 +815,10 @@ async function saveKnowledgeItem() {
   }
 }
 
-function pickVoiceCard(idx) {
-  [1, 2, 3].forEach(i => {
-    const c = document.getElementById('vc-' + i);
-    const b = document.getElementById('vb-' + i);
-    if (i === idx) {
-      c.style.borderColor = '#1BA6B8';
-      c.style.boxShadow = '0 0 0 1.5px #1BA6B8';
-      b.style.display = 'inline-flex';
-    } else {
-      c.style.borderColor = '#E6EDF5';
-      c.style.boxShadow = 'none';
-      b.style.display = 'none';
-    }
-  });
-}
-
 async function loadSettings() {
   try {
     const res = await fetch('/api/client/voice-config', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error("Settings unavailable");
     const data = await res.json();
     const c = data.config || {};
     document.getElementById('customization').value = c.tenant_customization || '';
@@ -878,7 +851,9 @@ async function loadLinks() {
     const data = await res.json();
     document.getElementById('call-url').value = data.call_url;
     document.getElementById('embed-code').value = data.embed_code;
-    document.getElementById('qr-img').src = data.qr_url;
+    const qr = document.getElementById('qr-img');
+    qr.hidden = !data.qr_url;
+    if (data.qr_url) qr.src = data.qr_url;
     const platforms = [
       { name: 'واتساب', url: data.social?.whatsapp },
       { name: 'فيسبوك', url: data.social?.facebook },
@@ -886,17 +861,24 @@ async function loadLinks() {
       { name: 'إكس (تويتر)', url: data.social?.twitter },
       { name: 'لينكدإن', url: data.social?.linkedin },
     ];
-    document.getElementById('social-links').innerHTML = platforms.map(p =>
-      `<a class="btn o sm" href="${p.url || '#'}" target="_blank" rel="noopener">${p.name}</a>`
-    ).join('');
+    document.getElementById('social-links').replaceChildren(...platforms.filter(p => p.url).map(p => {
+      const link = document.createElement('a');
+      link.className = 'btn o sm'; link.href = p.url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = p.name;
+      return link;
+    }));
   } catch (err) { console.error(err); }
 }
 
-function copyText(id) {
+async function copyText(id) {
   const el = document.getElementById(id);
-  el.select();
-  navigator.clipboard?.writeText(el.value);
-  showToast('تم نسخ النص إلى الحافظة');
+  if (!el.value) { showToast('الرابط غير متاح حالياً'); return; }
+  try {
+    await navigator.clipboard.writeText(el.value);
+    showToast('تم نسخ النص إلى الحافظة');
+  } catch {
+    el.select();
+    showToast('النص محدد. انسخه من قائمة المتصفح.');
+  }
 }
 
 function csvSafeCell(value) {
@@ -910,12 +892,16 @@ function exportSessionsCSV() {
   if (!allSessions.length) { showToast('لا توجد مكالمات لتصديرها بعد'); return; }
   const rows = [['Session ID', 'Topic/Department', 'Status', 'Slot', 'Booking Confirmed']];
   allSessions.forEach(c => rows.push([c.id, c.selected_doctor || '', c.call_status || '', c.selected_slot || '', c.booking_confirmed === 1 ? 'yes' : 'no']));
+  downloadCSV('mizan-sessions-report.csv', rows);
+}
+
+function downloadCSV(filename, rows) {
   const csv = '\uFEFF' + rows.map(r => r.map(csvSafeCell).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   const url = URL.createObjectURL(blob);
   a.href = url;
-  a.download = 'mizan-sessions-report.csv';
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast('تم تصدير التقرير بصيغة CSV');
@@ -925,6 +911,14 @@ function selectSearchFilter(btn, filterKey) {
   btn.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
   btn.classList.add('on');
   window.currentInternalSearchFilter = filterKey;
+  if (document.getElementById('internal-search-query').value.trim().length >= 2) runInternalSearch();
+}
+
+function openInternalSearch(event) {
+  event.preventDefault();
+  showPage('search');
+  document.getElementById('internal-search-query').value = event.currentTarget.querySelector('input').value;
+  runInternalSearch();
 }
 
 async function runInternalSearch() {

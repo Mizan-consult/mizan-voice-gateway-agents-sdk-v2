@@ -1,13 +1,12 @@
 // ============================================================================
 // Mizan Voice Gateway — Telegram channel
 // ============================================================================
-// One bot. Each chat is linked to one tenant. A message from a linked chat goes
-// into that tenant's existing account thread, so the persona, the knowledge and
-// the history are the same ones the web chat uses.
+// Tenant routing and operator grants are stored separately.
 
 export interface TelegramUpdate {
   chatId: string;
   text: string;
+  privateSender: string | null;
 }
 
 let schemaReady = false;
@@ -20,6 +19,8 @@ export async function ensureTelegramSchema(db: any): Promise<void> {
       "tenant_slug TEXT NOT NULL, " +
       "linked_at INTEGER NOT NULL DEFAULT (unixepoch()))"
   ).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS telegram_operator_grants (
+    chat_id TEXT PRIMARY KEY, tenant_slug TEXT NOT NULL, portal_user_id TEXT NOT NULL)`).run();
   schemaReady = true;
 }
 
@@ -38,13 +39,15 @@ export function telegramSecretOk(request: Request, env: any): boolean {
 }
 
 export function parseTelegramUpdate(body: any): TelegramUpdate | null {
-  const msg = body && (body.message || body.edited_message);
+  const msg = body && body.message;
   if (!msg) return null;
   const chatId = msg.chat && msg.chat.id;
   if (chatId === undefined || chatId === null) return null;
   const text = typeof msg.text === "string" ? msg.text.trim() : "";
   if (!text) return null;
-  return { chatId: String(chatId), text };
+  const privateSender = msg.chat.type === "private" && !msg.from?.is_bot && String(msg.from?.id) === String(chatId)
+    ? String(msg.from.id) : null;
+  return { chatId: String(chatId), text, privateSender };
 }
 
 export async function tenantForChat(db: any, chatId: string): Promise<string | null> {
@@ -52,11 +55,22 @@ export async function tenantForChat(db: any, chatId: string): Promise<string | n
   return row && row.tenant_slug ? String(row.tenant_slug) : null;
 }
 
-export async function linkChat(db: any, chatId: string, slug: string): Promise<void> {
-  await db
-    .prepare("INSERT INTO telegram_links (chat_id, tenant_slug) VALUES (?, ?) ON CONFLICT(chat_id) DO UPDATE SET tenant_slug = excluded.tenant_slug")
-    .bind(chatId, slug)
-    .run();
+export async function telegramOperator(db: D1Database, slug: string, sender: string) {
+  return db.prepare(`SELECT u.id FROM telegram_operator_grants g
+    JOIN portal_users u ON u.id = g.portal_user_id AND u.tenant_slug = g.tenant_slug
+    JOIN tenants t ON t.slug = g.tenant_slug
+    WHERE g.chat_id = ? AND g.tenant_slug = ? AND u.role IN ('clinic_admin', 'super_admin') AND t.status <> 'suspended'`)
+    .bind(sender, slug).first<{ id: string }>();
+}
+
+export async function linkChat(db: D1Database, chatId: string, slug: string, portalUserId?: string) {
+  await db.batch([
+    db.prepare("INSERT INTO telegram_links (chat_id, tenant_slug) VALUES (?, ?) ON CONFLICT(chat_id) DO UPDATE SET tenant_slug = excluded.tenant_slug")
+      .bind(chatId, slug),
+    db.prepare("DELETE FROM telegram_operator_grants WHERE chat_id = ?").bind(chatId),
+    ...(portalUserId ? [db.prepare("INSERT INTO telegram_operator_grants (chat_id, tenant_slug, portal_user_id) VALUES (?, ?, ?)")
+      .bind(chatId, slug, portalUserId)] : []),
+  ]);
 }
 
 export async function sendTelegramMessage(env: any, chatId: string, text: string): Promise<boolean> {
@@ -68,7 +82,9 @@ export async function sendTelegramMessage(env: any, chatId: string, text: string
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000), disable_web_page_preview: true }),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const receipt = await res.json<{ ok?: boolean }>();
+    return receipt.ok === true;
   } catch {
     return false;
   }

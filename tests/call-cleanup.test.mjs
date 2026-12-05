@@ -36,7 +36,7 @@ await test('separate-purpose close tokens survive opening-token expiry but canno
  assert.equal((await worker.fetch(endRequest(t,{sessionId:crypto.randomUUID()}),env,{})).status,403);
  assert.equal((await worker.fetch(endRequest(t),env,{})).status,200);
  const row=sqlite.prepare('SELECT * FROM call_sessions WHERE id=?').get(t.sessionId),usage=sqlite.prepare('SELECT * FROM usage_reservations WHERE session_id=?').get(t.sessionId);
- assert.equal(row.call_status,'completed');assert.ok(row.ended_at);assert.ok(usage.used_seconds>=60&&usage.used_seconds<=62);
+ assert.equal(row.call_status,'completed');assert.ok(row.ended_at);assert.equal(usage.used_seconds,Math.min(usage.reserved_seconds,row.ended_at-usage.started_at));
  assert.equal(sqlite.prepare('SELECT state FROM voice_admissions WHERE session_id=?').get(t.sessionId).state,'closed');
  await access.releaseVoiceCall(db,'tenant-a',t.sessionId,row.ended_at+500);
  assert.equal(sqlite.prepare('SELECT ended_at FROM call_sessions WHERE id=?').get(t.sessionId).ended_at,row.ended_at);
@@ -80,7 +80,7 @@ await test('agent closes capacity immediately even if the queue is unavailable',
  const t=await live();
  const agent=new MizanVoiceAgent({name:'tenant-a:'+t.sessionId},{...env,BACKGROUND_QUEUE:{send:async()=>{throw new Error('synthetic queue outage');}}});
  agent.tenantSlug='tenant-a';agent.sessionId=t.sessionId;
- await assert.rejects(agent.onClose({close(){},send(){}},1000,'end',true),/synthetic queue outage/);
+ await agent.onClose({close(){},send(){}},1000,'end',true);
  assert.equal(sqlite.prepare('SELECT state FROM voice_admissions WHERE session_id=?').get(t.sessionId).state,'closed');
  assert.equal(sqlite.prepare('SELECT call_status FROM call_sessions WHERE id=?').get(t.sessionId).call_status,'completed');
 });

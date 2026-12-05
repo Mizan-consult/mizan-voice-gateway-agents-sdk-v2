@@ -53,10 +53,10 @@
 
   <div class="mn">
     <header class="tb">
-      <div class="sr" onclick="showPage('search')">
+      <form class="sr" onsubmit="event.preventDefault();showPage('search');document.getElementById('adm-search-q').value=this.querySelector('input').value;runAdminSearch()">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-        <input type="search" placeholder="ابحث عن منشأة أو افتح محرك البحث الداخلي...">
-      </div>
+        <input type="search" aria-label="بحث الإدارة" placeholder="ابحث عن منشأة">
+      </form>
       <div class="sp"></div>
       <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('admin')">🎯 جولة تعريفية للمدير</button>
       <button class="cta" onclick="showPage('new-tenant')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg>إضافة منشأة جديدة</button>
@@ -114,7 +114,7 @@
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:12px">
             <div><h3>قائمة المنشآت المشتركة</h3><p class="sub">الشركات والمكاتب والمؤسسات في مختلف القطاعات</p></div>
-            <div style="width:260px"><input type="search" placeholder="ابحث عن منشأة أو قطاع"></div>
+            <div style="width:260px"><input id="tenant-query" type="search" aria-label="بحث المنشآت" oninput="renderTenants()" placeholder="ابحث عن منشأة أو قطاع"></div>
           </div>
           <table>
             <thead><tr><th>اسم المنشأة</th><th>الرابط المخصص</th><th>المجال / القطاع</th><th>الباقة</th><th>الحالة</th><th>الإجراء</th></tr></thead>
@@ -288,14 +288,24 @@ function renderCalls(calls) {
   }).join('');
 }
 
+let tenantRows = [];
 async function loadTenants() {
   try {
     const res = await fetch('/api/admin/tenants', { credentials: 'same-origin' });
     const data = await res.json();
-    const tenants = data.tenants || [];
+    if (!res.ok) throw new Error('Tenants unavailable');
+    tenantRows = data.tenants || [];
+    renderTenants();
+  } catch {
+    document.getElementById('tenants-table').innerHTML = '<tr><td colspan="6" class="sub">تعذر تحميل المنشآت.</td></tr>';
+  }
+}
+function renderTenants() {
+    const query = document.getElementById('tenant-query').value.trim().toLowerCase();
+    const tenants = tenantRows.filter(t => [t.name, t.slug, t.industry, INDUSTRY_LABELS[t.industry]].some(value => String(value ?? '').toLowerCase().includes(query)));
     const tbody = document.getElementById('tenants-table');
     if (!tenants.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="sub">لم تتم إضافة منشآت بعد.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="sub">لا توجد منشآت مطابقة.</td></tr>';
       return;
     }
     tbody.innerHTML = tenants.map(t => {
@@ -311,7 +321,6 @@ async function loadTenants() {
         <td><a class="lk" href="/c/${safeSlug(t.slug)}">فتح صفحة المكالمة</a></td>
       </tr>`;
     }).join('');
-  } catch (err) { console.error(err); }
 }
 
 async function createTenant() {

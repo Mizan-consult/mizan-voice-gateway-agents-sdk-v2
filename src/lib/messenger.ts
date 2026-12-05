@@ -114,10 +114,10 @@ async function autoReply(env: MessengerEnv, pageId: string, sender: string, text
   const slug = String(row.tenant_slug);
 
   await ensureChannelSchema(env.DB);
-  await addChannelMessage(env.DB, 'messenger', sender, slug, 'customer', text.slice(0, 2000));
-  const reply = await generateChannelReply(env, slug, 'messenger', sender);
+  const channelSender = JSON.stringify([pageId, sender]);
+  await addChannelMessage(env.DB, 'messenger', channelSender, slug, 'customer', text.slice(0, 2000));
+  const reply = await generateChannelReply(env, slug, 'messenger', channelSender);
   if (!reply) return;
-  await addChannelMessage(env.DB, 'messenger', sender, slug, 'mizan', reply);
 
   const token = await decryptPII(row.token_enc, env);
   try {
@@ -128,8 +128,10 @@ async function autoReply(env: MessengerEnv, pageId: string, sender: string, text
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: sender }, messaging_type: 'RESPONSE', message: { text: reply.slice(0, 2000) } }),
     });
-    if (!res.ok) console.error('mizan-messenger: send failed', res.status);
+    const receipt = await res.json<{message_id?: string}>().catch(() => null);
+    if (res.ok && receipt?.message_id) await addChannelMessage(env.DB, 'messenger', channelSender, slug, 'mizan', reply);
+    else console.error('mizan-messenger: send failed', res.status);
   } catch (e: any) {
-    console.error('mizan-messenger: send threw', String((e && e.message) || e).slice(0, 200));
+    console.error('mizan-messenger: send failed');
   }
 }
