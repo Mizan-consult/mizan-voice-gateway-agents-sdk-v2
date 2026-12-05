@@ -94,4 +94,13 @@ await test('agent still enqueues durable close recovery after direct D1 closure 
  await processBackgroundMessage(messages[0],env);
  assert.equal(sqlite.prepare('SELECT state FROM voice_admissions WHERE session_id=?').get(t.sessionId).state,'closed');
 });
+await test('first-audio rollout preserves transcript writes before migration 014',async()=>{
+ const t=await live();
+ const message={type:'record_turn',tenantSlug:'tenant-a',sessionId:t.sessionId,speaker:'agent',turnIndex:1,transcript:'fixture',firstAudioMs:500};
+ await processBackgroundMessage(message,env);
+ await processBackgroundMessage(message,env);
+ const rows=sqlite.prepare("SELECT transcript_redacted FROM call_turns WHERE session_id=?").all(t.sessionId);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].transcript_redacted,'fixture');
+});
 sqlite.close();console.log(`Call cleanup: ${groups} groups passed; no live provider calls or remote resources.`);

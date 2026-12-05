@@ -36,7 +36,14 @@ export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:
     ? [env.DB.prepare(`INSERT OR IGNORE INTO voice_audio_measurements (turn_id, tenant_slug, latency_ms, created_at)
         SELECT id, tenant_slug, ?, ? FROM call_turns WHERE id = ? AND tenant_slug = ?`).bind(msg.firstAudioMs, occurredAt, eventId, msg.tenantSlug)]
     : [];
-  await env.DB.batch([mutation,...measurements,env.DB.prepare(`INSERT OR IGNORE INTO background_events (event_id) VALUES (?)`).bind(eventId)]);
+  const markEvent = env.DB.prepare("INSERT OR IGNORE INTO background_events (event_id) VALUES (?)").bind(eventId);
+  try {
+    await env.DB.batch([mutation, ...measurements, markEvent]);
+  } catch (error) {
+    if (!measurements.length || !/no such table: (?:main\.)?voice_audio_measurements\b/i.test(String(error))) throw error;
+    // Keep transcript and dedupe writes atomic while the measurement migration rolls out.
+    await env.DB.batch([mutation, markEvent]);
+  }
   // Redelivery also repairs capacity when the dedupe marker already exists.
   if (msg.type === 'end_session') {
     await releaseVoiceCall(env.DB, msg.tenantSlug, msg.sessionId, occurredAt);
