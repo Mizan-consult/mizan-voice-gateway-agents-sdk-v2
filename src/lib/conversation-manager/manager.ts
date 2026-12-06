@@ -95,6 +95,9 @@ export interface Session {
   slotFailures: Record<string, number>;
   actionResult: ActionRunResult | null;
   actionCache: Record<string, ActionRunResult>;
+  // One completed booking request per call; new appointments require a new call or operator.
+  bookingRequestResult?: ActionRunResult;
+  callerBookingRequested?: boolean;
   totalTurns: number;
   turnsInState: number;
   trace: Array<{ state: CallState; atTurn: number; ts: number; via: "init" | "auto" | "model" }>;
@@ -674,6 +677,8 @@ export async function executeTool(
   switch (name) {
     case "update_slots": {
       if (typeof input.intent === "string") {
+        if (input.intent === "book_appointment" && s.bookingRequestResult) return fail("An appointment request is already recorded for this call.");
+        if (input.intent === "book_appointment" && d.secureContact && !s.callerBookingRequested) return fail("Wait for an explicit appointment request from the caller.");
         const err = setIntent(s, d.ctx, d.intents, input.intent);
         if (err) return fail(err);
         if (s.state === "ACTION") go(s, "DATA_COLLECTION", "model");
@@ -768,10 +773,20 @@ export async function executeTool(
       if (input.action !== sp.action) {
         return fail(`The action for this intent is "${sp.action}".`);
       }
+      if (sp.action === "book_appointment" && s.bookingRequestResult) {
+        s.actionResult = s.bookingRequestResult;
+        const moved = autoAdvance(s, d.intents);
+        return ok({ detail: s.actionResult.detail, moved, ...snapshotSession(s, d.intents) });
+      }
+      if (sp.action === "book_appointment" && d.secureContact && !s.callerBookingRequested) return fail("No explicit appointment request from the caller.");
+      if (getMissingRequiredSlots(s, sp).length || getAwaitingConfirmSlots(s, sp).length) return fail("Complete and confirm required details first.");
       const slots = Object.fromEntries(Object.entries(s.slots).map(([k, v]) => [k, v.value]));
       const key = `${d.ctx.callId}:${sp.action}:${fnv(JSON.stringify(slots))}`;
       const res = s.actionCache[key] ?? (await d.runAction(sp.action, slots, key));
-      if (res.ok) s.actionCache[key] = res;
+      if (res.ok) {
+        s.actionCache[key] = res;
+        if (sp.action === "book_appointment") s.bookingRequestResult = res;
+      }
       s.actionResult = res;
       const moved = res.ok ? autoAdvance(s, d.intents) : [];
       return res.ok
@@ -893,6 +908,13 @@ export function isInformationalRequest(utterance: string): boolean {
   return /(?:مثال|أمثلة|امثلة|سيناريو|اشرح|شرح|إزاي|ازاي|كيف|عايز\s+أعرف|عايز\s+اعرف|عايزة\s+أعرف|عايزة\s+اعرف|how\s+(?:does|do|can)|example|explain)/iu.test(stripMarks(utterance));
 }
 
+/** An informational mention, quoted example or cancellation is not a booking instruction. */
+export function explicitBookingRequest(utterance: string): boolean {
+  const text = stripMarks(utterance).trim();
+  if (isInformationalRequest(text) || /(?:مش\s+(?:عايز|عاوز|عايزة|محتاج)|(?:الغاء|إلغاء|الغي|ألغي|كنسل)\s+(?:ال)?(?:حجز|موعد)|(?:بكام|سعر|تكلفة|مواعيد\s+العمل|هل\s+في|عندكم\s+حجز)|\b(?:cancel|not|don't|do not|price|cost|how much|availability)\b)/iu.test(text)) return false;
+  return /(?: (?:احجزلي|أحجزلي)|^(?:احجزلي|أحجزلي)|(?:عايز|عاوز|عايزة|عاوزه|محتاج|محتاجة|حابب|حابة|ممكن|لو\s+سمحت)\s+(?:إن\s+)?(?:أحجز|احجز|حجز|أكشف|اكشف|احجزلي|أحجزلي|موعد|ميعاد)|(?:احجز|أحجز)\s+(?:لي|لنا|موعد|ميعاد|كشف)|\b(?:i (?:want|need|would like) to book|please book|book me|i (?:want|need|would like) an appointment)\b)/iu.test(text);
+}
+
 export function detectCallerIntentFromSpeech(utterance: string, currentIntent: string | null): string | null {
   const text = stripMarks(utterance);
   // Discussing a capability is not permission to perform it. In particular, a
@@ -903,7 +925,7 @@ export function detectCallerIntentFromSpeech(utterance: string, currentIntent: s
   if (/(?:حد\s+(?:يكلمني|يتواصل\s+معايا)|يتصل\s+(?:بيا|بيّ|عليا|عليّ)|اتصلوا\s+(?:بيا|عليا)|كلموني|ترجعولي|callback|call\s+me\s+back)/iu.test(text)) {
     return "callback_request";
   }
-  if (/(?:أحجز|احجز|حجز|ميعاد\s+كشف|عايز\s+أكشف|عايزة\s+أكشف|موعد|كشف\s+مع|استشارة\s+مع|\bbook\b|\bappointment\b)/iu.test(text)) {
+  if (explicitBookingRequest(text)) {
     return "book_appointment";
   }
   if (/(?:شكوى|عندي\s+مشكلة|مشكلة\s+في|زعلان|بشتكي|complaint)/iu.test(text)) {
@@ -946,7 +968,9 @@ export async function ingestCallerUtterance(
   }
 
   // 3. Detect intent and slots from caller speech
-  const detectedIntent = detectCallerIntentFromSpeech(utterance, session.intent);
+  const requestedIntent = detectCallerIntentFromSpeech(utterance, session.intent);
+  if (requestedIntent === "book_appointment" && !session.bookingRequestResult) session.callerBookingRequested = true;
+  const detectedIntent = requestedIntent === "book_appointment" && session.bookingRequestResult ? null : requestedIntent;
   const targetIntentId = detectedIntent ?? session.intent;
   const explanationOnly = isInformationalRequest(utterance);
   const slotsToUpdate: Record<string, string> = {};
@@ -1040,7 +1064,7 @@ export async function ingestCallerUtterance(
   // so side effects (D1 booking persistence + optional webhook) are deterministically executed before the LLM replies!
   let autoExecutedAction: ToolOutcome | undefined;
   const activeSpec = specOf(session, deps.intents);
-  if (!explanationOnly && session.state === "ACTION" && activeSpec?.action) {
+  if (!explanationOnly && session.state === "ACTION" && activeSpec?.action && !(activeSpec.action === "book_appointment" && session.bookingRequestResult)) {
     autoExecutedAction = await executeTool(deps, session, "perform_action", { action: activeSpec.action });
     outcomes.push(autoExecutedAction);
   }
