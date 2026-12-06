@@ -11,7 +11,7 @@
 // VOICE_DEVICE_TENANTS (default: mizan-hq). Provisioning any other tenant is an
 // explicit configuration change, not a caller choice.
 
-import {UUID, reserveVoiceCall, releaseVoiceCall, MAX_CALL_SECONDS} from './voice-access';
+import {UUID, reserveVoiceCall, releaseReservedVoiceCall, MAX_CALL_SECONDS} from './voice-access';
 
 export const DEVICE_ID = /^dv_[0-9a-f-]{36}$/u;
 export const NONCE = /^[A-Za-z0-9_-]{16,64}$/u;
@@ -160,7 +160,7 @@ export async function enrollDevice(
 
 export async function rotateDeviceSecret(db: D1Database, tenantSlug: string, id: string) {
   const secret = newDeviceSecret();
-  const result = await db.prepare(`UPDATE voice_devices SET secret_hash = ?, rotated_at = unixepoch()
+  const result = await db.prepare(`UPDATE voice_devices SET secret_hash = ?, rotated_at = MAX(unixepoch(), COALESCE(rotated_at, created_at) + 1)
     WHERE id = ? AND tenant_slug = ? AND status = 'active'`)
     .bind(await hashDeviceSecret(secret), id, tenantSlug).run();
   return result.meta.changes === 1 ? {secret} as const : null;
@@ -268,43 +268,29 @@ export async function verifyDeviceRequest(
 export async function reserveDeviceCall(
   db: D1Database, device: VoiceDevice, origin: string, secret: string,
 ) {
-  const sessionId = crypto.randomUUID();
   const now = Math.floor(Date.now() / 1000);
-  // One active call per device. A stale active pointer is released automatically.
-  const claimed = await db.prepare(`UPDATE voice_devices SET active_session_id = ?, active_call_started_at = ?
-    WHERE id = ? AND tenant_slug = ? AND status = 'active'
-      AND (active_session_id IS NULL OR NOT EXISTS (
-        SELECT 1 FROM voice_admissions a WHERE a.session_id = voice_devices.active_session_id
-          AND a.state IN ('reserved','connected') AND a.expires_at > ?))`)
-    .bind(sessionId, now, device.id, device.tenant_slug, now).run();
-  if (claimed.meta.changes !== 1) return null;
   const tenant = await db.prepare(`SELECT max_concurrent_sessions FROM tenants WHERE slug = ? AND status <> 'suspended'`)
     .bind(device.tenant_slug).first<{max_concurrent_sessions: number}>();
-  const ticket = tenant
-    ? await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, tenant.max_concurrent_sessions,
-      origin, secret, 120)
-    : null;
-  if (!ticket) {
-    await db.prepare(`UPDATE voice_devices SET active_session_id = NULL, active_call_started_at = NULL
-      WHERE id = ? AND active_session_id = ?`).bind(device.id, sessionId).run();
-    return null;
-  }
-  // reserveVoiceCall generates its own session id; keep the device pointer aligned with it.
+  if (!tenant) return null;
+  const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, tenant.max_concurrent_sessions,
+    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at});
+  if (!ticket) return null;
   await db.prepare(`UPDATE voice_devices SET active_session_id = ?, active_call_started_at = ?
-    WHERE id = ? AND active_session_id = ?`)
-    .bind(ticket.sessionId, now, device.id, sessionId).run();
+    WHERE id = ? AND tenant_slug = ? AND status = 'active' AND COALESCE(rotated_at,created_at)=?
+      AND EXISTS(SELECT 1 FROM voice_admissions WHERE session_id=? AND tenant_slug=? AND state IN ('reserved','connected'))`)
+    .bind(ticket.sessionId, now, device.id, device.tenant_slug, device.rotated_at ?? device.created_at, ticket.sessionId, device.tenant_slug).run();
   return ticket;
 }
 
 export async function releaseDeviceSession(
-  db: D1Database, device: VoiceDevice, sessionId: string, endedAt = Math.floor(Date.now() / 1000),
+  db: D1Database, device: VoiceDevice, sessionId: string,
 ): Promise<boolean> {
   const admitted = await db.prepare(`SELECT 1 AS ok FROM voice_admissions WHERE session_id = ? AND tenant_slug = ? AND ip_key = ?`)
     .bind(sessionId, device.tenant_slug, `device:${device.id}`).first<{ok: number}>();
   if (!admitted) return false;
-  await releaseVoiceCall(db, device.tenant_slug, sessionId, endedAt);
+  await releaseReservedVoiceCall(db, device.tenant_slug, sessionId);
   await db.prepare(`UPDATE voice_devices SET active_session_id = NULL, active_call_started_at = NULL
-    WHERE id = ? AND active_session_id = ?`).bind(device.id, sessionId).run();
+    WHERE id = ? AND active_session_id = ? AND NOT EXISTS(SELECT 1 FROM voice_admissions WHERE session_id=? AND tenant_slug=? AND state='connected')`).bind(device.id, sessionId, sessionId, device.tenant_slug).run();
   return true;
 }
 
@@ -405,7 +391,7 @@ function json(data: unknown, status = 200): Response {
 }
 
 export async function deviceApi(
-  request: Request, env: {DB: D1Database; SESSION_SECRET: string}, url: URL,
+  request: Request, env: {DB: D1Database; SESSION_SECRET: string; VOICE_DEVICE_TENANTS?: string}, url: URL,
 ): Promise<Response | null> {
   if (!url.pathname.startsWith('/api/voice/device/')) return null;
   if (request.method !== 'POST') return json({error: 'Method not allowed'}, 405);
@@ -414,6 +400,7 @@ export async function deviceApi(
   const auth = await verifyCallerIdentity(request, env.DB, raw);
   if ('error' in auth) return json({error: auth.error}, auth.status);
   const device = auth.device;
+  if (!allowedDeviceTenants(env).includes(device.tenant_slug)) return json({error: 'Device tenant is disabled'}, 403);
   let body: Record<string, unknown> = {};
   if (raw.byteLength) {
     try { body = JSON.parse(dec.decode(raw)) as Record<string, unknown>; } catch { return json({error: 'Invalid JSON'}, 400); }
