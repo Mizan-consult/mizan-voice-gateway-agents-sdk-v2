@@ -154,6 +154,32 @@ await test('product examples do not become booking, complaint or callback reques
   assert.equal(manager.detectCallerIntentFromSpeech('إنت بتعمل إيه',null),'inquiry');
 });
 
+await test('booking requires explicit caller intent and a completed request cannot be replayed', async () => {
+  for (const text of ['حجز','موعد','الحجز بكام','مواعيد العمل','هل في موعد بكرة','مش عايز احجز','إلغاء الحجز','appointment','what is the price of an appointment']) {
+    assert.notEqual(manager.detectCallerIntentFromSpeech(text,null),'book_appointment',text);
+  }
+  for (const text of ['عايز احجز بكرة','احجزلي موعد','ممكن أحجز ميعاد','please book me an appointment']) {
+    assert.equal(manager.detectCallerIntentFromSpeech(text,null),'book_appointment',text);
+  }
+  const d=deps(), s=manager.newSession();
+  d.secureContact=true;
+  const rejected=await manager.executeTool(d,s,'update_slots',{intent:'book_appointment'});
+  assert.equal(rejected.isError,true);
+  assert.equal(s.intent,null);
+  d.secureContact=false;
+  let calls=0;
+  d.runAction=async()=>{calls++;return {ok:true,detail:'Recorded',bookingConfirmed:false};};
+  await manager.ingestCallerUtterance(d,s,'عايز أحجز بكرة الساعة أربعة','كريم');
+  await manager.ingestCallerUtterance(d,s,'رقمي 01012345678');
+  await manager.ingestCallerUtterance(d,s,'أيوه صح تمام');
+  assert.equal(calls,1);
+  await manager.ingestCallerUtterance(d,s,'حجز موعد');
+  await manager.ingestCallerUtterance(d,s,'عايز احجز بكرة الساعة خمسة');
+  await manager.ingestCallerUtterance(d,s,'تمام');
+  assert.equal(calls,1);
+  assert.equal(s.bookingRequestResult.bookingConfirmed,false);
+});
+
 await test('extended inquiries neither stall nor force closing or contact collection', async () => {
   const d=deps(), session=manager.newSession();
   for(let i=0;i<15;i++) await manager.ingestCallerUtterance(d,session,i?'اديني مثال مختلف بالتفصيل':'عايز أعرف خدمات ميزان');

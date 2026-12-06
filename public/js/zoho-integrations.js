@@ -25,7 +25,7 @@
           <p class="sub">حفظ Bookings يختاره كتقويم المنشأة بدل تكامل التقويم الحالي، وفصل الربط يرجّع التقويم السابق لو ما غيرتوش يدويًا. المواعيد تُنشأ من مسار الحجز في المكالمة بعد تأكيد بيانات الطلب.</p>
         </div>
         <details><summary>بيانات OAuth — أول ربط أو استبدال الصلاحيات</summary>
-          <p class="sub">سيب الحقول الثلاثة فاضية للاحتفاظ بالبيانات المحفوظة. البيانات السرية لا تظهر بعد الحفظ.</p>
+          <p class="sub">أول ربط يحتاج Client ID وClient Secret وRefresh Token من حساب Zoho المصرح به. لو مش متاحين، سيب التكامل غير مربوط؛ ميزان يحتفظ بالطلبات محليًا. سيب الحقول الثلاثة فاضية فقط للاحتفاظ ببيانات محفوظة سابقًا. البيانات السرية لا تظهر بعد الحفظ.</p>
           <div class="fld"><label class="l" for="zoho-client-id">Client ID</label><input id="zoho-client-id" type="password" autocomplete="new-password" dir="ltr" maxlength="4096"></div>
           <div class="fld"><label class="l" for="zoho-client-secret">Client Secret</label><input id="zoho-client-secret" type="password" autocomplete="new-password" dir="ltr" maxlength="4096"></div>
           <div class="fld"><label class="l" for="zoho-refresh-token">Refresh Token</label><input id="zoho-refresh-token" type="password" autocomplete="new-password" dir="ltr" maxlength="4096"></div>
@@ -51,7 +51,7 @@
     <div class="card" style="margin-top:20px"><h3>المواعيد المتاحة في Zoho Bookings</h3><div class="fld"><label class="l" for="zoho-date">التاريخ</label><input id="zoho-date" type="date"></div><button type="button" class="btn o" id="zoho-availability">اعرض المواعيد</button><p id="zoho-slots" role="status"></p></div>`;
   const $ = id => document.getElementById('zoho-' + id);
   const secrets = ['client-id','client-secret','refresh-token'];
-  let busy = false, generation = 0;
+  let busy = false, generation = 0, hasConnection = false;
   function clearSecrets() { secrets.forEach(id => $(id).value = ''); }
   const messages = {zoho_not_connected:'الخدمة مش مربوطة.',zoho_auth_rejected:'Zoho رفض صلاحية الاتصال. راجع الربط.',zoho_token_rejected:'تعذر تجديد الصلاحية. راجع بيانات OAuth.',zoho_rate_limited:'وصلت لحد طلبات Zoho. حاول لاحقًا.',zoho_export_connection_changed:'الربط اتغير بعد التصدير. راجع السجل في حساب Zoho السابق.',zoho_remote_record_scope_mismatch:'السجل مش مطابق لمرجع المكالمة.',zoho_unavailable_check_configuration_and_migration:'تعذر فتح التكامل. راجع تهيئة الخدمة وترقية قاعدة البيانات.'};
   async function api(path, method = 'GET', body) {
@@ -70,6 +70,7 @@
   }
   async function load() {
     const product = $('service').value, current = ++generation;
+    hasConnection = false;
     clearSecrets();$('share').checked = false;$('auto-sync').checked = false;
     $('export-confirm').checked = false;$('export-status').textContent = '';
     root.querySelectorAll('[data-zoho-service]').forEach(el => el.hidden = el.dataset.zohoService !== product);
@@ -80,6 +81,7 @@
       const data = await api('integrations/zoho/' + product);
       if (current !== generation) return;
       const c = data.integration, cfg = c?.config || {};
+      hasConnection = c?.enabled === true;
       $('auto-sync').checked = cfg.auto_sync_contacts === true;
       $('region').value = c?.region || 'us';$('module').value = cfg.module || 'Leads';
       for (const [id,key] of [['external-field','external_id_field'],['org','org_id'],['department','department_id'],['booking-service','service_id'],['staff','staff_id']]) $(id).value = cfg[key] || '';
@@ -102,11 +104,12 @@
   $('session').addEventListener('input',()=>{$('export-confirm').checked=false;$('export-status').textContent='';});
   $('config-form').addEventListener('submit', event => {event.preventDefault();action($('status'),async()=>{
     if (!$('share').checked) throw new Error('أكد موافقتك على مشاركة بيانات الطلبات.');
+    if ((!hasConnection || secrets.some(id => $(id).value.trim())) && !secrets.every(id => $(id).value.trim().length >= 8)) throw new Error('أول ربط أو تغيير الصلاحيات يحتاج البيانات الثلاثة كاملة. طلبات ميزان المحلية لا تحتاج Zoho.');
     const product = $('service').value;
     const config = product === 'crm' ? {module:$('module').value,external_id_field:$('external-field').value.trim(),auto_sync_contacts:$('auto-sync').checked} : product === 'desk' ? {org_id:$('org').value.trim(),department_id:$('department').value.trim()} : {service_id:$('booking-service').value.trim(),staff_id:$('staff').value.trim()};
     const body = {region:$('region').value,config,share_contact:true};
     if (secrets.some(id => $(id).value)) body.credentials = {client_id:$('client-id').value.trim(),client_secret:$('client-secret').value.trim(),refresh_token:$('refresh-token').value.trim()};
-    try {await api('integrations/zoho/' + product,'PUT',body);$('status').textContent = 'تم حفظ الربط. الخطوة الجاية فحص OAuth واختبار العملية.';} finally {clearSecrets();}
+    try {await api('integrations/zoho/' + product,'PUT',body);hasConnection=true;$('status').textContent = 'تم حفظ الربط. الخطوة الجاية فحص OAuth واختبار العملية.';} finally {clearSecrets();}
   });});
   $('verify').addEventListener('click',()=>action($('status'),async()=>{await api('integrations/zoho/'+$('service').value+'/verify','POST');$('status').textContent='تجديد صلاحية OAuth نجح. إعدادات المنتج وصلاحيات تنفيذ الطلبات محتاجة اختبار منفصل.';}));
   $('disconnect').addEventListener('click',()=>{if(window.confirm('تفصل الربط المحلي؟ العمليات السابقة هتفضل محفوظة، وسجلات Zoho مش هتتمسح.'))action($('status'),async()=>{await api('integrations/zoho/'+$('service').value,'DELETE');clearSecrets();$('share').checked=false;$('auto-sync').checked=false;$('status').textContent='تم فصل الربط المحلي. تقدر تلغي التفويض بالكامل من حساب Zoho.';});});

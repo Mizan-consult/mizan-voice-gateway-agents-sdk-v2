@@ -150,7 +150,10 @@ export async function calendarBooking(env: OperationsEnv, slug: string, session:
    zohoAccess=await accessToken(env,slug,'bookings');
    if(zohoAccess.row.revision!==config.connection_revision || new URL(zohoAccess.origin).hostname!==config.host)return {ok:false,detail:'Zoho booking connection changed; review configuration'};
    token=zohoAccess.token;
-  }catch{return {ok:false,detail:'Zoho OAuth unavailable; reconnect the calendar'};}
+  }catch{
+   // No booking request has been sent yet. Keep the local request, unconfirmed.
+   return null;
+  }
  }else {
   const secret=JSON.parse(await decryptPII(cfg.secret_enc,env));if(secret.tenant!==slug)throw new Error('Credential tenant mismatch');
   token=secret.key;

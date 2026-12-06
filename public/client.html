@@ -75,12 +75,22 @@
       </form>
       <div class="sp"></div>
       <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('client')">🎯 جولة تعريفية في البوابة</button>
-      <button class="ib" disabled aria-label="الإشعارات غير متاحة" title="الإشعارات غير متاحة"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"></path></svg></button>
+      <button type="button" class="ib" id="notifications-button" aria-label="إشعارات المتابعة" title="إشعارات المتابعة" aria-haspopup="dialog" onclick="openNotifications()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"></path></svg></button>
       <div class="us">
         <div class="av" id="avatar">م</div>
         <div><b id="tenant-name">بوابة المنشأة</b><span id="user-role-label">مدير الحساب</span></div>
       </div>
     </header>
+    <dialog id="notifications-dialog" aria-labelledby="notifications-title" style="max-width:min(90vw,32rem);width:100%;padding:1.25rem;border:1px solid var(--border);border-radius:12px">
+      <h3 id="notifications-title">إشعارات المتابعة</h3>
+      <p id="notifications-status" role="status" aria-live="polite">جاري التحميل...</p>
+      <ul id="notifications-list"></ul>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn o" onclick="loadNotifications()">تحديث</button>
+        <button type="button" class="btn" onclick="document.getElementById('notifications-dialog').close();showPage('clients');">عرض الطلبات</button>
+        <button type="button" class="btn o" onclick="document.getElementById('notifications-dialog').close()">إغلاق</button>
+      </div>
+    </dialog>
 
     <main class="ct">
       <!-- 1. OVERVIEW -->
@@ -679,6 +689,37 @@ async function loadBillingUsage() {
   } catch {
     feedback.textContent = 'تعذر تحميل الاستهلاك. لا توجد معلومات دفع مؤكدة.';
   }
+}
+
+// In-app notifications are a live view of existing tenant-scoped open requests, not push alerts.
+let notificationsLoading = false;
+async function openNotifications() {
+  const dialog = document.getElementById('notifications-dialog');
+  if (!dialog.open) dialog.showModal();
+  await loadNotifications();
+}
+async function loadNotifications() {
+  if (notificationsLoading) return;
+  notificationsLoading = true;
+  const status = document.getElementById('notifications-status');
+  const list = document.getElementById('notifications-list');
+  list.replaceChildren();
+  status.textContent = 'جاري تحميل الطلبات المفتوحة...';
+  try {
+    const response = await fetch('/api/client/requests?status=open', {credentials:'same-origin',cache:'no-store'});
+    if (!response.ok) throw new Error('Failed to load notifications');
+    const data = await response.json();
+    if (!Array.isArray(data.requests)) throw new Error('Invalid notifications response');
+    const rows = data.requests.filter(row => row.status === 'open');
+    status.textContent = rows.length ? (rows.length === 100 ? 'آخر 100 طلب مفتوح — قد توجد طلبات أخرى' : rows.length + ' طلب مفتوح') : 'مفيش طلبات متابعة جديدة.';
+    for (const row of rows.slice(0, 20)) {
+      const item = document.createElement('li');
+      item.textContent = String(row.subject || 'طلب متابعة') + ' · ' + String(row.created_at || '');
+      list.append(item);
+    }
+  } catch {
+    status.textContent = 'تعذر تحميل الإشعارات. حاول تاني.';
+  } finally { notificationsLoading = false; }
 }
 
 async function loadFollowups() {
