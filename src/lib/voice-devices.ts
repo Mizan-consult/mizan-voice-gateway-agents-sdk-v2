@@ -370,6 +370,13 @@ export async function recordDeviceEvent(db: D1Database, device: VoiceDevice, inp
 }
 
 export async function cleanupVoiceDevices(db: D1Database) {
+  // Older deployments and intentional legacy-schema tests have no device tables yet.
+  // Skip only when the entire feature schema is absent; partial migrations and
+  // real database failures must still surface rather than be silently ignored.
+  const schema = await db.prepare(`SELECT COUNT(*) AS count FROM sqlite_master
+    WHERE type = 'table' AND name IN ('voice_devices','voice_device_nonces','voice_device_events')`).first<{count:number}>();
+  if (schema?.count === 0) return;
+  if (schema?.count !== 3) throw new Error('Incomplete voice device schema: apply migration-015.sql');
   const now = Math.floor(Date.now() / 1000);
   await db.batch([
     db.prepare(`DELETE FROM voice_device_nonces WHERE expires_at <= ?`).bind(now),
