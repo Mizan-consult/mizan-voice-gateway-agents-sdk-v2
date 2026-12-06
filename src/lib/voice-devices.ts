@@ -151,9 +151,11 @@ export async function enrollDevice(
   const id = newDeviceId();
   const secret = newDeviceSecret();
   const cleanLabel = (label || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80);
-  await db.prepare(`INSERT INTO voice_devices (id, tenant_slug, label, secret_hash, status, created_at)
-    VALUES (?, ?, ?, ?, 'active', unixepoch())`)
-    .bind(id, tenantSlug, cleanLabel, await hashDeviceSecret(secret)).run();
+  const inserted = await db.prepare(`INSERT INTO voice_devices (id, tenant_slug, label, secret_hash, status, created_at)
+    SELECT ?, ?, ?, ?, 'active', unixepoch()
+    WHERE (SELECT COUNT(*) FROM voice_devices WHERE tenant_slug = ? AND status = 'active') < 20`)
+    .bind(id, tenantSlug, cleanLabel, await hashDeviceSecret(secret), tenantSlug).run();
+  if (inserted.meta.changes !== 1) return {error: 'Active device limit reached', status: 429} as const;
   const row = await db.prepare(`SELECT * FROM voice_devices WHERE id = ?`).bind(id).first<VoiceDevice>();
   return {device: row ? publicDevice(row) : null, secret} as const;
 }
