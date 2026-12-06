@@ -36,6 +36,7 @@ import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
 import { UUID, privateVoiceKey, reserveVoiceCall, verifyCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
+import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
@@ -69,6 +70,7 @@ interface Env extends FleetBindings, ZohoMailApiEnv {
   OPENROUTER_MODEL?: string;
   OPENROUTER_BASE_URL?: string;
   ENVIRONMENT: string;
+  VOICE_DEVICE_TENANTS?: string;
 }
 
 const tenantLearningRoute = new RegExp(`^/api/client/learning${learningReviewKeyPath}$`, 'u');
@@ -123,6 +125,10 @@ export default {
     if (request.headers.get("Upgrade") === "websocket") {
       return handleVoiceWebSocket(request, env, url);
     }
+
+    // Signed cellular-gateway control requests need the exact raw body for HMAC.
+    const deviceResponse = await deviceApi(request, env, url);
+    if (deviceResponse) return deviceResponse;
 
     // API routes
     if (url.pathname.startsWith("/api/")) {
@@ -191,6 +197,7 @@ export default {
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(Promise.all([
       cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
+      cleanupVoiceDevices(env.DB),
       expirePilots(env),
       recoverLearningObservations(env, messages => env.BACKGROUND_QUEUE.sendBatch(messages)).catch(() => {
         console.error("Could not recover pending learning observations");
@@ -445,6 +452,14 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     const params = parseSearchInput(url, ["all", "knowledge", "calls"]);
     if ("error" in params) return json({ error: params.error }, params.status);
     return json({ results: await searchClientData(env.DB, slug, params.q, params.scope), mode: "text" });
+  }
+
+  // Cellular gateway health, last heartbeat, call outcomes and provider errors.
+  if (path === "/api/client/voice-devices" && request.method === "GET") {
+    const member = await env.DB.prepare(`SELECT 1 AS ok FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
+      WHERE u.id = ? AND u.tenant_slug = ? AND t.status <> 'suspended'`).bind(user.id, slug).first<{ok:number}>();
+    if (!member) return json({error:"Forbidden"},403);
+    return json(await gatewayStatus(env.DB, slug));
   }
 
   // Read-only usage reporting. No invoicing, charging, or payment side effects.
@@ -723,6 +738,32 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
       text: "This synthetic message verifies the Zoho Mail API transport in Mizan Preview.",
     });
     return json(result, result.ok ? 200 : result.code === "not_configured" ? 503 : 502);
+  }
+  if (path === "/api/admin/voice-devices") {
+    if (request.method === "GET") {
+      const tenant = url.searchParams.get("tenant") || undefined;
+      if (tenant && !/^[a-z0-9][a-z0-9-]{1,62}$/u.test(tenant)) return json({error:"Invalid tenant"},400);
+      return json({devices: await listDevices(env.DB, tenant), allowedTenants: allowedDeviceTenants(env)});
+    }
+    if (request.method !== "POST") return json({error:"Method not allowed"},405);
+    const body = await request.json<{tenantSlug?:unknown;label?:unknown}>().catch(() => null);
+    if (!body || typeof body.tenantSlug !== "string") return json({error:"tenantSlug is required"},400);
+    const result = await enrollDevice(env.DB, body.tenantSlug, typeof body.label === "string" ? body.label : "", allowedDeviceTenants(env));
+    if ("error" in result) return json({error: result.error}, result.status);
+    return json(result, 201);
+  }
+  const deviceMatch = path.match(/^\/api\/admin\/voice-devices\/(dv_[0-9a-f-]{36})\/(rotate|revoke)$/u);
+  if (deviceMatch) {
+    if (request.method !== "POST") return json({error:"Method not allowed"},405);
+    const row = await env.DB.prepare(`SELECT tenant_slug FROM voice_devices WHERE id = ?`).bind(deviceMatch[1])
+      .first<{tenant_slug:string}>();
+    if (!row) return json({error:"Device not found"},404);
+    if (deviceMatch[2] === "rotate") {
+      const rotated = await rotateDeviceSecret(env.DB, row.tenant_slug, deviceMatch[1]);
+      return rotated ? json({id: deviceMatch[1], secret: rotated.secret}) : json({error:"Device is not active"},409);
+    }
+    const revoked = await revokeDevice(env.DB, row.tenant_slug, deviceMatch[1]);
+    return revoked ? json({ok:true}) : json({error:"Device is not active"},409);
   }
   const learning = path.match(adminLearningRoute);
   if (learning) {
