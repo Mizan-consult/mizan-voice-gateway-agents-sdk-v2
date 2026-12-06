@@ -70,7 +70,8 @@ async function test(name, fn) {
 }
 
 const hq = await devices.enrollDevice(db, 'mizan-hq', 'HONOR X6c', ['mizan-hq']);
-assert.ok(hq.device && hq.secret.startsWith('mzd_'));
+assert.ok(hq.device);
+assert.match(hq.secret, /^mzd_[0-9a-f]{64}$/u);
 
 await test('enrollment is limited to the configured tenant allowlist', async () => {
   const denied = await devices.enrollDevice(db, 'other-tenant', 'not allowed', ['mizan-hq']);
@@ -134,7 +135,10 @@ await test('call reservation derives the tenant server-side and returns a single
   assert.equal(call.tenantSlug, 'mizan-hq');
   assert.match(call.wsPath, /^\/agents\/mizan-voice-agent\/mizan-hq\?/);
   assert.equal(await access.verifyCallTicket(call.token, env.SESSION_SECRET, 'mizan-hq', call.sessionId, origin), true);
-  assert.equal(await access.claimVoiceCall(db, 'mizan-hq', call.sessionId), true);
+  const ticket = await access.readCallTicket(call.token, env.SESSION_SECRET, 'mizan-hq', call.sessionId, origin);
+  assert.equal(ticket.device.id, hq.device.id);
+  assert.equal(await access.claimVoiceCall(db, 'mizan-hq', call.sessionId), false);
+  assert.equal(await access.claimVoiceCall(db, 'mizan-hq', call.sessionId, ticket.device), true);
   const device = sqlite.prepare('SELECT active_session_id FROM voice_devices WHERE id=?').get(hq.device.id);
   assert.equal(device.active_session_id, call.sessionId);
 });
@@ -156,8 +160,11 @@ await test('caller identity rejects a device bound to another tenant', async () 
 await test('concurrent call reservations are serialized and only one wins', async () => {
   const active = sqlite.prepare('SELECT active_session_id FROM voice_devices WHERE id=?').get(hq.device.id).active_session_id;
   if (active) {
-    await worker.fetch(signedRequest('/api/voice/device/end', {sessionId: active},
+    const end = await worker.fetch(signedRequest('/api/voice/device/end', {sessionId: active},
       {id: hq.device.id, secret: hq.secret}), env, {});
+    assert.equal(end.status, 200);
+    assert.equal(sqlite.prepare('SELECT state FROM voice_admissions WHERE session_id=?').get(active).state, 'connected');
+    await access.releaseVoiceCall(db, 'mizan-hq', active); // agent WebSocket close
   }
   const req1 = signedRequest('/api/voice/device/call', {}, {id: hq.device.id, secret: hq.secret});
   const req2 = signedRequest('/api/voice/device/call', {}, {id: hq.device.id, secret: hq.secret});
@@ -171,11 +178,16 @@ await test('concurrent call reservations are serialized and only one wins', asyn
 
 await test('a returning caller receives a new session and the old one stays completed', async () => {
   const firstRes = await worker.fetch(signedRequest('/api/voice/device/call', {}, {id: hq.device.id, secret: hq.secret}), env, {});
+  assert.equal(firstRes.status, 200);
   const first = await firstRes.json();
+  const ticket = await access.readCallTicket(first.token, env.SESSION_SECRET, 'mizan-hq', first.sessionId, origin);
+  assert.equal(await access.claimVoiceCall(db, 'mizan-hq', first.sessionId, ticket.device), true);
   sqlite.prepare("INSERT INTO call_sessions(id,tenant_slug,call_status,started_at) VALUES(?,?,'active',unixepoch())")
     .run(first.sessionId, 'mizan-hq');
   await worker.fetch(signedRequest('/api/voice/device/end', {sessionId: first.sessionId},
     {id: hq.device.id, secret: hq.secret}), env, {});
+  assert.equal(sqlite.prepare('SELECT call_status FROM call_sessions WHERE id=?').get(first.sessionId).call_status, 'active');
+  await access.releaseVoiceCall(db, 'mizan-hq', first.sessionId);
   const secondRes = await worker.fetch(signedRequest('/api/voice/device/call', {}, {id: hq.device.id, secret: hq.secret}), env, {});
   const second = await secondRes.json();
   assert.notEqual(second.sessionId, first.sessionId);
@@ -185,14 +197,39 @@ await test('a returning caller receives a new session and the old one stays comp
     {id: hq.device.id, secret: hq.secret}), env, {});
 });
 
-await test('session end is tenant-scoped, settles the call and clears the active pointer', async () => {
-  sqlite.prepare("INSERT INTO call_sessions(id,tenant_slug,call_status,started_at) VALUES(?,?,'active',unixepoch()-5)")
-    .run(call.sessionId, 'mizan-hq');
-  const request = signedRequest('/api/voice/device/end', {sessionId: call.sessionId}, {id: hq.device.id, secret: hq.secret});
-  const response = await worker.fetch(request, env, {});
+await test('reserved session end is owner-scoped and idempotent', async () => {
+  const response = await worker.fetch(signedRequest('/api/voice/device/call', {}, {id: hq.device.id, secret: hq.secret}), env, {});
   assert.equal(response.status, 200);
-  assert.equal(sqlite.prepare('SELECT call_status FROM call_sessions WHERE id=?').get(call.sessionId).call_status, 'completed');
+  const reserved = await response.json();
+  const second = await devices.enrollDevice(db, 'mizan-hq', 'another phone', ['mizan-hq']);
+  const denied = await worker.fetch(signedRequest('/api/voice/device/end', {sessionId: reserved.sessionId},
+    {id: second.device.id, secret: second.secret}), env, {});
+  assert.equal(denied.status, 404);
+  const forgedEvent = await worker.fetch(signedRequest('/api/voice/device/event', {eventId:'evt-forged-owner',type:'call_outcome',sessionId:reserved.sessionId},
+    {id: second.device.id, secret: second.secret}), env, {});
+  assert.equal(forgedEvent.status, 400);
+  for (let i=0;i<2;i++) {
+    const ended = await worker.fetch(signedRequest('/api/voice/device/end', {sessionId: reserved.sessionId},
+      {id: hq.device.id, secret: hq.secret}), env, {});
+    assert.equal(ended.status, 200);
+  }
+  assert.equal(sqlite.prepare('SELECT state FROM voice_admissions WHERE session_id=?').get(reserved.sessionId).state, 'closed');
   assert.equal(sqlite.prepare('SELECT active_session_id FROM voice_devices WHERE id=?').get(hq.device.id).active_session_id, null);
+});
+
+await test('Android gateway event types and credential rotation are compatible', async () => {
+  const response = await worker.fetch(signedRequest('/api/voice/device/call', {}, {id: hq.device.id, secret: hq.secret}), env, {});
+  assert.equal(response.status, 200);
+  const reserved = await response.json();
+  const ticket = await access.readCallTicket(reserved.token, env.SESSION_SECRET, 'mizan-hq', reserved.sessionId, origin);
+  const event = await worker.fetch(signedRequest('/api/voice/device/event', {eventId:'evt-pilot-outcome',type:'call_outcome',sessionId:reserved.sessionId},
+    {id: hq.device.id, secret: hq.secret}), env, {});
+  assert.equal(event.status, 200);
+  const rotated = await devices.rotateDeviceSecret(db,'mizan-hq',hq.device.id);
+  assert.match(rotated.secret, /^mzd_[0-9a-f]{64}$/u);
+  assert.equal(await access.claimVoiceCall(db,'mizan-hq',reserved.sessionId,ticket.device),false);
+  hq.secret = rotated.secret;
+  await worker.fetch(signedRequest('/api/voice/device/end',{sessionId:reserved.sessionId},{id:hq.device.id,secret:hq.secret}),env,{});
 });
 
 await test('duplicate events are deduplicated and personal data is scrubbed from detail', async () => {
@@ -236,7 +273,7 @@ await test('cleanup tolerates pre-device schema but rejects incomplete schema an
   const legacy = new DatabaseSync(':memory:');
   const legacyDb = {
     prepare(sql) {
-      return {async first() { return legacy.prepare(sql).get(); }};
+      return {bind() { return this; }, async first() { return legacy.prepare(sql).get(); }};
     },
     async batch() { throw new Error('cleanup must not mutate absent device tables'); },
   };
