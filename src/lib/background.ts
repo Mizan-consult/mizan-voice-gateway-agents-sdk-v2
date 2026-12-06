@@ -2,6 +2,7 @@ import type { BackgroundMessage } from '../agent';
 import { redactPII } from './crypto';
 import {updateCallSessionOutcome} from "./conversation-manager/db";
 import {settleCallContact} from "./private-contact";
+import {syncSessionContact} from './zoho/api';
 import {releaseVoiceCall} from './voice-access';
 import {processLearningObservation} from './learning-observation';
 
@@ -48,6 +49,12 @@ export async function processBackgroundMessage(msg: BackgroundMessage, env: {DB:
   if (msg.type === 'end_session') {
     await releaseVoiceCall(env.DB, msg.tenantSlug, msg.sessionId, occurredAt);
     if (msg.outcome) await updateCallSessionOutcome(env.DB, msg.sessionId, msg.tenantSlug, msg.outcome, true);
-    if (env.CONTACT_ENC_KEY) await settleCallContact(env.DB, msg.tenantSlug, msg.sessionId, env.CONTACT_ENC_KEY, occurredAt);
+    if (env.CONTACT_ENC_KEY) {
+      await settleCallContact(env.DB, msg.tenantSlug, msg.sessionId, env.CONTACT_ENC_KEY, occurredAt);
+      const sync = await syncSessionContact({DB: env.DB, CONTACT_ENC_KEY: env.CONTACT_ENC_KEY}, msg.tenantSlug, msg.sessionId);
+      if (sync?.status === 'pending' && !sync.replayed) {
+        console.warn('zoho_auto_sync_pending', msg.tenantSlug, msg.sessionId, sync.error ?? 'reconciliation_required');
+      }
+    }
   }
 }

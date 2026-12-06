@@ -243,4 +243,47 @@ await test('Billing verify forces token refresh',async()=>{
   assert.equal(calls.length,1,'cached token reused');
   assert.equal((await api('integrations/zoho/billing/verify','POST')).status,200);assert.equal(calls.length,2,'verify forces refresh');
 });
+
+await test('call completion retries CRM preflight and reconciles ambiguous writes',async()=>{
+ const slug='tenant-b', id='crm-auto-close';
+ await configure('crm',slug);
+ await session(id,slug);
+ const message={body:{type:'end_session',tenantSlug:slug,sessionId:id},ack(){acked++;},retry(){retried++;}};
+ let acked=0,retried=0;
+ const close=()=>worker.queue({messages:[message]},env);
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=fakeFetch;
+ try {
+  await close();
+  assert.equal(calls.length,0,'existing configurations require opt-in');
+  const settings={region:'us',config:{...configs.crm,auto_sync_contacts:true},share_contact:true};
+  assert.equal((await api('integrations/zoho/crm','PUT',settings,slug)).status,200);
+  await session('crm-auto-no-contact',slug,false);
+  await worker.queue({messages:[{...message,body:{...message.body,sessionId:'crm-auto-no-contact'}}]},env);
+  assert.equal(calls.length,0,'a call without a confirmed contact makes no provider request');
+  behavior=async url=>url.endsWith('/token')?new Response(null,{status:503}):undefined;
+  await close();
+  assert.equal(retried,1);
+  assert.equal(db.prepare('SELECT status FROM zoho_exports WHERE session_id=?').get(id),undefined);
+  let reference;
+  behavior=async (url,init)=>{
+   if(url.endsWith('/upsert')){
+    reference=JSON.parse(init.body).data[0].Mizan_Reference;
+    throw new Error('response lost');
+   }
+   if(url.endsWith('/987654'))return Response.json({data:[{id:'987654',Mizan_Reference:reference}]});
+  };
+  await close();
+  assert.equal(acked,3);
+  const history=await (await api('integrations/zoho/exports','GET',undefined,slug)).json();
+  assert.equal(history.results.find(row=>row.session_id===id)?.status,'pending');
+  const count=calls.length;
+  await close();
+  assert.equal(calls.length,count);
+  assert.equal(db.prepare('SELECT total_calls FROM crm_contacts_secure WHERE tenant_id=?').get(slug)?.total_calls,1);
+  const result=await api('sessions/'+id+'/zoho/crm/reconcile','POST',{confirm:true,external_id:'987654'},slug);
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).status,'confirmed');
+ } finally {globalThis.fetch=originalFetch;}
+});
 db.close();console.log(`Zoho integrations: ${groups} groups passed; real SQLite and Worker routing, mocked provider I/O only.`);
