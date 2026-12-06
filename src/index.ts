@@ -35,7 +35,7 @@ import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
-import { UUID, privateVoiceKey, reserveVoiceCall, verifyCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
+import { UUID, privateVoiceKey, reserveVoiceCall, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
 import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
@@ -250,10 +250,11 @@ async function handleVoiceWebSocket(
   }
 
   const token = url.searchParams.get("call_token") || "";
-  if (!requestedSessionId || !callerOrigin || !await verifyCallTicket(token, env.SESSION_SECRET, slug, sessionId, callerOrigin)) {
+  const ticket = requestedSessionId && callerOrigin ? await readCallTicket(token, env.SESSION_SECRET, slug, sessionId, callerOrigin) : null;
+  if (!ticket || (ticket.device && !allowedDeviceTenants(env).includes(slug))) {
     return new Response("Invalid or expired call ticket", {status:403, headers:securityHeaders});
   }
-  if (!await claimVoiceCall(env.DB, slug, sessionId)) {
+  if (!await claimVoiceCall(env.DB, slug, sessionId, ticket.device)) {
     return new Response("Call ticket already used or expired", {status:409, headers:securityHeaders});
   }
 
