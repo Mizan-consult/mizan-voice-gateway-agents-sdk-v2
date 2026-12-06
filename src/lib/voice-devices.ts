@@ -19,6 +19,7 @@ export const EVENT_ID = /^[A-Za-z0-9_.:-]{8,128}$/u;
 export const EVENT_TYPES = new Set([
   'call_missed', 'call_answered', 'call_ended', 'provider_error',
   'handoff_requested', 'audio_ready', 'audio_unavailable', 'gateway_state',
+  'call_outcome', 'gateway_fallback',
 ]);
 export const MAX_CLOCK_SKEW_SECONDS = 120;
 export const ONLINE_WINDOW_SECONDS = 90;
@@ -79,7 +80,9 @@ export function newDeviceId(): string {
 
 export function newDeviceSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return `mzd_${b64u(bytes)}`;
+  // The Android pilot accepts 32 random bytes encoded as lowercase hex.
+  // Existing base64url credentials remain valid in verifyCallerIdentity.
+  return `mzd_${hex(bytes)}`;
 }
 
 export async function hashDeviceSecret(secret: string): Promise<string> {
@@ -296,8 +299,8 @@ export async function reserveDeviceCall(
 export async function releaseDeviceSession(
   db: D1Database, device: VoiceDevice, sessionId: string, endedAt = Math.floor(Date.now() / 1000),
 ): Promise<boolean> {
-  const admitted = await db.prepare(`SELECT 1 AS ok FROM voice_admissions WHERE session_id = ? AND tenant_slug = ?`)
-    .bind(sessionId, device.tenant_slug).first<{ok: number}>();
+  const admitted = await db.prepare(`SELECT 1 AS ok FROM voice_admissions WHERE session_id = ? AND tenant_slug = ? AND ip_key = ?`)
+    .bind(sessionId, device.tenant_slug, `device:${device.id}`).first<{ok: number}>();
   if (!admitted) return false;
   await releaseVoiceCall(db, device.tenant_slug, sessionId, endedAt);
   await db.prepare(`UPDATE voice_devices SET active_session_id = NULL, active_call_started_at = NULL
@@ -360,6 +363,8 @@ export async function recordDeviceEvent(db: D1Database, device: VoiceDevice, inp
   const type = typeof input.type === 'string' ? input.type : '';
   if (!EVENT_ID.test(eventId) || !EVENT_TYPES.has(type)) return 'invalid' as const;
   const sessionId = typeof input.sessionId === 'string' && UUID.test(input.sessionId) ? input.sessionId : null;
+  if (sessionId && !await db.prepare(`SELECT 1 AS ok FROM voice_admissions WHERE session_id = ? AND tenant_slug = ? AND ip_key = ?`)
+    .bind(sessionId, device.tenant_slug, `device:${device.id}`).first<{ok:number}>()) return 'invalid' as const;
   const outcome = safeText(input.outcome, 48);
   const detail = safeText(input.detail, 160);
   const result = await db.prepare(`INSERT OR IGNORE INTO voice_device_events
