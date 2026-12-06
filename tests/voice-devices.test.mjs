@@ -273,7 +273,7 @@ await test('cleanup tolerates pre-device schema but rejects incomplete schema an
   const legacy = new DatabaseSync(':memory:');
   const legacyDb = {
     prepare(sql) {
-      return {async first() { return legacy.prepare(sql).get(); }};
+      return {bind() { return this; }, async first() { return legacy.prepare(sql).get(); }};
     },
     async batch() { throw new Error('cleanup must not mutate absent device tables'); },
   };
