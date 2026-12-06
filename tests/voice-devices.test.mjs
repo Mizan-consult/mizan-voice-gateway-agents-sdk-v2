@@ -7,6 +7,7 @@ import {importTs} from './helpers/runtime.mjs';
 const devices = await importTs('src/lib/voice-devices.ts');
 const access = await importTs('src/lib/voice-access.ts');
 const {default: worker} = await importTs('src/index.ts');
+const {createSessionResponse} = await importTs('src/lib/auth.ts');
 
 const sqlite = new DatabaseSync(':memory:');
 sqlite.exec('PRAGMA foreign_keys=ON');
@@ -21,7 +22,11 @@ function statement(sql, params = []) {
     bind(...p) { return statement(sql, p); },
     async first() { return sqlite.prepare(sql).get(...params) || null; },
     async all() { return {results: sqlite.prepare(sql).all(...params)}; },
-    async run() { return {meta: {changes: Number(sqlite.prepare(sql).run(...params).changes)}}; },
+    async run() {
+      const prepared = sqlite.prepare(sql);
+      if (prepared.columns().length) return {results: prepared.all(...params), meta: {changes: 0}};
+      return {results: [], meta: {changes: Number(prepared.run(...params).changes)}};
+    },
   };
 }
 const db = {
@@ -289,6 +294,94 @@ await test('cleanup tolerates pre-device schema but rejects incomplete schema an
   } finally {
     legacy.close();
   }
+});
+
+const portalEnv = {...env, VOICE_DEVICE_TENANTS: 'mizan-hq,other-tenant'};
+const cookies = {};
+for (const [id, tenantSlug, role] of [
+  ['hq-admin', 'mizan-hq', 'clinic_admin'],
+  ['other-admin', 'other-tenant', 'clinic_admin'],
+  ['hq-employee', 'mizan-hq', 'employee'],
+  ['demoted-admin', 'mizan-hq', 'clinic_admin'],
+]) {
+  const email = id + '@example.test';
+  sqlite.prepare('INSERT INTO portal_users(id,tenant_slug,email,password_hash,role) VALUES(?,?,?,?,?)')
+    .run(id, tenantSlug, email, 'test-only', id === 'demoted-admin' ? 'employee' : role);
+  cookies[id] = (await createSessionResponse({id, tenantSlug, role, email}, portalEnv)).split(';')[0];
+}
+function portal(suffix, {user = 'hq-admin', data, from = origin, config = portalEnv} = {}) {
+  return worker.fetch(new Request(origin + '/api/client/voice-devices' + suffix, {
+    method: data === undefined ? 'GET' : 'POST',
+    headers: {Cookie: cookies[user] ?? '', Origin: from, 'Content-Type': 'application/json'},
+    body: data === undefined ? undefined : JSON.stringify(data),
+  }), config, {});
+}
+
+await test('full Worker portal enforces enrollment scope and current admin access through rotate and revoke', async () => {
+  assert.equal((await portal('', {user:'unknown'})).status, 401);
+  assert.equal((await portal('', {user:'hq-employee', data:{label:'Denied'}})).status, 403);
+  assert.equal((await portal('', {user:'demoted-admin', data:{label:'Denied'}})).status, 403);
+  assert.equal((await portal('', {data:{label:'Denied'}, from:'https://outside.example'})).status, 403);
+  assert.equal((await portal('', {user:'other-admin', config:env})).status, 403);
+  assert.equal((await portal('', {data:{label:'Denied', tenantSlug:'other-tenant'}})).status, 400);
+  const enrollment = await portal('', {data:{label:'Pilot portal device'}});
+  assert.equal(enrollment.status, 201);
+  assert.equal(enrollment.headers.get('Cache-Control'), 'no-store');
+  const {deviceId, secret} = await enrollment.json();
+  assert.equal((await portal('/' + deviceId + '/rotate', {user:'other-admin', data:{}})).status, 404);
+  assert.equal((await portal('/' + deviceId + '/revoke', {user:'other-admin', data:{}})).status, 404);
+  const status = await (await portal('')).json();
+  assert.ok(status.devices.some(device => device.id === deviceId));
+  assert.ok(!JSON.stringify(status).includes(secret));
+  const rotation = await portal('/' + deviceId + '/rotate', {data:{}});
+  assert.equal(rotation.status, 200);
+  assert.equal(rotation.headers.get('Cache-Control'), 'no-store');
+  const {secret:rotated} = await rotation.json();
+  assert.notEqual(rotated, secret);
+  const heartbeat = credential => signedRequest('/api/voice/device/heartbeat', {}, {id:deviceId, secret:credential});
+  assert.equal((await worker.fetch(heartbeat(secret), portalEnv, {})).status, 401);
+  assert.equal((await worker.fetch(heartbeat(rotated), portalEnv, {})).status, 200);
+  assert.equal((await portal('/' + deviceId + '/revoke', {data:{}})).status, 200);
+  assert.equal((await worker.fetch(heartbeat(rotated), portalEnv, {})).status, 403);
+});
+
+await test('full Worker reviews an existing callback once with stable refresh and tenant isolation', async () => {
+  const enrollment = await (await portal('', {data:{label:'Callback fixture'}})).json();
+  const credentials = {id:enrollment.deviceId, secret:enrollment.secret};
+  const event = (eventId, type) => worker.fetch(signedRequest('/api/voice/device/event',
+    {eventId,type}, credentials), portalEnv, {});
+  assert.equal((await event('callback-fixture', 'handoff_requested')).status, 200);
+  assert.equal((await event('ordinary-fixture', 'provider_error')).status, 200);
+  const first = await (await portal('')).json();
+  const request = first.events.find(e => e.eventId === 'callback-fixture');
+  assert.match(request.callbackRequestId, access.UUID);
+  assert.equal(request.callbackReviewedAt, null);
+  const path = '/callbacks/' + request.callbackRequestId + '/review';
+  assert.equal((await portal(path, {user:'other-admin', data:{tenantSlug:'mizan-hq'}})).status, 404);
+  assert.equal((await portal(path, {user:'unknown', data:{}})).status, 401);
+  assert.equal((await portal(path, {user:'hq-employee', data:{}})).status, 403);
+  assert.equal((await portal(path, {user:'demoted-admin', data:{}})).status, 403);
+  assert.equal((await portal(path, {data:{}, from:'https://outside.example'})).status, 403);
+  assert.equal((await portal(path)).status, 405);
+  assert.equal((await portal('/callbacks/' + randomUUID() + '/review', {data:{}})).status, 404);
+  const otherId = sqlite.prepare("SELECT id FROM voice_device_events WHERE event_id='ordinary-fixture'").get().id;
+  assert.equal((await portal('/callbacks/' + otherId + '/review', {data:{}})).status, 404);
+  assert.equal((await event('/callback-reviewed/' + request.callbackRequestId, 'handoff_requested')).status, 400);
+  assert.equal((await event('fake-marker', 'callback_reviewed')).status, 400);
+  const reviewed = await portal(path, {data:{}});
+  assert.equal(reviewed.status, 200);
+  assert.equal(reviewed.headers.get('Cache-Control'), 'no-store');
+  const {reviewedAt} = await reviewed.json();
+  assert.ok(Number.isSafeInteger(reviewedAt));
+  const again = await portal(path, {data:{}});
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), {reviewedAt});
+  const refresh = await (await portal('')).json();
+  assert.equal(refresh.events.find(e => e.eventId === 'callback-fixture').callbackReviewedAt, reviewedAt);
+  assert.equal(refresh.events.some(e => e.type === 'callback_reviewed'), false);
+  assert.equal(refresh.last24h.callback_reviewed, undefined);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM voice_device_events WHERE type='callback_reviewed'").get().n, 1);
+  assert.equal((await (await portal('', {user:'other-admin'})).json()).events.length, 0);
 });
 
 sqlite.close();

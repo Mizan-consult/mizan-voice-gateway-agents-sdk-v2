@@ -36,7 +36,7 @@ import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
 import { UUID, privateVoiceKey, reserveVoiceCall, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
-import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants } from "./lib/voice-devices";
+import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants, reviewDeviceCallback } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
@@ -457,14 +457,21 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
   // Current tenant administrators manage their own devices; reuse the existing registry.
   const clientDevice = path.match(/^\/api\/client\/voice-devices(?:\/(dv_[0-9a-f-]{36})\/(rotate|revoke))?$/u);
-  if (clientDevice) {
+  const callbackReview = path.match(/^\/api\/client\/voice-devices\/callbacks\/([^/]+)\/review$/u);
+  if (clientDevice || callbackReview) {
     const member = await env.DB.prepare(`SELECT 1 AS ok FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
       WHERE u.id = ? AND u.tenant_slug = ? AND u.role IN ('super_admin','clinic_admin') AND t.status <> 'suspended'`).bind(user.id, slug).first<{ok:number}>();
     const noStore = {"Cache-Control":"no-store"};
     if (!member || !allowedDeviceTenants(env).includes(slug)) return json({error:"Forbidden"},403,noStore);
-    if (!clientDevice[1] && request.method === "GET") return json(await gatewayStatus(env.DB,slug),200,noStore);
+    if (clientDevice && !clientDevice[1] && request.method === "GET") return json(await gatewayStatus(env.DB,slug),200,noStore);
     if (request.method !== "POST") return json({error:"Method not allowed"},405,noStore);
     if (request.headers.get("Origin") !== url.origin) return json({error:"Forbidden"},403,noStore);
+    if (callbackReview) {
+      if (!UUID.test(callbackReview[1])) return json({error:"Callback request not found"},404,noStore);
+      const reviewedAt = await reviewDeviceCallback(env.DB, slug, callbackReview[1]);
+      return reviewedAt === null ? json({error:"Callback request not found"},404,noStore) : json({reviewedAt},200,noStore);
+    }
+    if (!clientDevice) return json({error:"Not found"},404,noStore);
     if (!clientDevice[1]) {
       const body = await readJsonBody(request,4096);
       if (Object.keys(body).some(k=>k!=="label") || typeof body.label !== "string" || !body.label.trim() || body.label.length > 80) return json({error:"Invalid device label"},400,noStore);

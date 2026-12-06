@@ -38,7 +38,7 @@ p=json.load(sys.stdin);now=int(time.time())
 def reserve(i):
  c=sqlite3.connect(p['file'],timeout=30)
  try:
-  cur=c.execute(p['sql'],(str(uuid.uuid4()),'tenant-a','race-'+str(i),now,now+60,'tenant-a',now,3,'tenant-a',now-3600,'race-'+str(i),now-3600,'tenant-a','tenant-a',now,'tenant-a',time.strftime('%Y-%m',time.gmtime(now)),'tenant-a'));c.commit();return cur.rowcount
+  cur=c.execute(p['sql'],(str(uuid.uuid4()),'tenant-a','race-'+str(i),now,now+60,'tenant-a',now,3,'tenant-a',now-3600,'race-'+str(i),now-3600,10,'tenant-a','tenant-a',now,'tenant-a',time.strftime('%Y-%m',time.gmtime(now)),'tenant-a'));c.commit();return cur.rowcount
  finally:c.close()
 with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex: print(sum(ex.map(reserve,range(20))))`;
   assert.equal(Number(execFileSync('python3',['-c',race],{encoding:'utf8',input:JSON.stringify({file:db.file,sql:admissionSql})})),3);
@@ -57,7 +57,7 @@ def reserve(i):
  c=sqlite3.connect(p['file'],timeout=30);sid=str(uuid.uuid4());slug='tenant-b'
  try:
   c.execute('BEGIN IMMEDIATE')
-  cur=c.execute(p['admission'],(sid,slug,'quota-'+str(i),now,now+60,slug,now,20,slug,now-3600,'quota-'+str(i),now-3600,slug,slug,now,slug,period,slug));admitted=cur.rowcount
+  cur=c.execute(p['admission'],(sid,slug,'quota-'+str(i),now,now+60,slug,now,20,slug,now-3600,'quota-'+str(i),now-3600,10,slug,slug,now,slug,period,slug));admitted=cur.rowcount
   c.execute(p['usage'],(period,slug,slug,sid,slug));c.commit();return admitted
  finally:c.close()
 with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex: print(sum(ex.map(reserve,range(20))))`;
