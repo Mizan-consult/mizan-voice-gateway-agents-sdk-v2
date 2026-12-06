@@ -455,12 +455,28 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     return json({ results: await searchClientData(env.DB, slug, params.q, params.scope), mode: "text" });
   }
 
-  // Cellular gateway health, last heartbeat, call outcomes and provider errors.
-  if (path === "/api/client/voice-devices" && request.method === "GET") {
+  // Current tenant administrators manage their own devices; reuse the existing registry.
+  const clientDevice = path.match(/^\/api\/client\/voice-devices(?:\/(dv_[0-9a-f-]{36})\/(rotate|revoke))?$/u);
+  if (clientDevice) {
     const member = await env.DB.prepare(`SELECT 1 AS ok FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
-      WHERE u.id = ? AND u.tenant_slug = ? AND t.status <> 'suspended'`).bind(user.id, slug).first<{ok:number}>();
-    if (!member) return json({error:"Forbidden"},403);
-    return json(await gatewayStatus(env.DB, slug));
+      WHERE u.id = ? AND u.tenant_slug = ? AND u.role IN ('super_admin','clinic_admin') AND t.status <> 'suspended'`).bind(user.id, slug).first<{ok:number}>();
+    const noStore = {"Cache-Control":"no-store"};
+    if (!member || !allowedDeviceTenants(env).includes(slug)) return json({error:"Forbidden"},403,noStore);
+    if (!clientDevice[1] && request.method === "GET") return json(await gatewayStatus(env.DB,slug),200,noStore);
+    if (request.method !== "POST") return json({error:"Method not allowed"},405,noStore);
+    if (request.headers.get("Origin") !== url.origin) return json({error:"Forbidden"},403,noStore);
+    if (!clientDevice[1]) {
+      const body = await readJsonBody(request,4096);
+      if (Object.keys(body).some(k=>k!=="label") || typeof body.label !== "string" || !body.label.trim() || body.label.length > 80) return json({error:"Invalid device label"},400,noStore);
+      const result = await enrollDevice(env.DB,slug,body.label,allowedDeviceTenants(env));
+      if ("error" in result) return json({error:result.error},result.status,noStore);
+      return json({serverUrl:url.origin,deviceId:result.device?.id,secret:result.secret},201,noStore);
+    }
+    if (clientDevice[2] === "rotate") {
+      const result = await rotateDeviceSecret(env.DB,slug,clientDevice[1]);
+      return result ? json({serverUrl:url.origin,deviceId:clientDevice[1],secret:result.secret},200,noStore) : json({error:"Device not active"},404,noStore);
+    }
+    return await revokeDevice(env.DB,slug,clientDevice[1]) ? json({ok:true},200,noStore) : json({error:"Device not active"},404,noStore);
   }
 
   // Read-only usage reporting. No invoicing, charging, or payment side effects.
