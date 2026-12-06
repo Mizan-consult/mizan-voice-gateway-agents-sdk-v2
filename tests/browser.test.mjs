@@ -9,7 +9,7 @@ const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-browser-'));
 const db=new SqliteD1(path.join(temporary,'app.sqlite'));
 const {default:worker}=await importTs('src/index.ts');
 const auth=await importTs('src/lib/auth.ts');
-for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql','migration-011.sql','migration-012.sql'])db.apply(file);
+for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql','migration-011.sql','migration-012.sql','migration-015.sql'])db.apply(file);
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,max_concurrent_sessions) VALUES ('hq','mizan-hq','Mizan Consult','general',3)`).run();
 await db.prepare(`INSERT INTO tenant_voice_config(tenant_slug,system_prompt) VALUES ('mizan-hq','legacy')`).run();
 await db.prepare(`INSERT INTO tenants(id,slug,name,industry,theme_color) VALUES ('tenant-b','tenant-b','المنشأة التجريبية','general','#cc9000')`).run();
@@ -27,6 +27,12 @@ const env={DB:db,SESSION_SECRET:'browser-test-session-secret-with-more-than-32-c
   return new Response('Not found',{status:404});
 }}};
 const adminCookie=await auth.createSessionResponse({id:'admin',email:'admin@example.test',role:'super_admin',tenantSlug:'mizan-hq'},env);
+await db.prepare(`INSERT INTO portal_users (id,tenant_slug,email,password_hash,role)
+  VALUES ('admin','mizan-hq','admin@example.test','test-only','super_admin')`).run();
+await db.prepare(`INSERT INTO voice_devices (id,tenant_slug,label,secret_hash)
+  VALUES ('dv_00000000-0000-0000-0000-000000000001','mizan-hq','Browser fixture','test-only')`).run();
+await db.prepare(`INSERT INTO voice_device_events (id,device_id,tenant_slug,event_id,type)
+  VALUES ('00000000-0000-0000-0000-000000000002','dv_00000000-0000-0000-0000-000000000001','mizan-hq','browser-callback','handoff_requested')`).run();
 const server=http.createServer(async(req,res)=>{
   try {
     const base='http://127.0.0.1:'+server.address().port;
@@ -105,6 +111,15 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.goto(base+'/client');
   await page.locator('#mz-tour-close-btn').click();
+  await page.locator('[data-page=voice-devices]').click();
+  const reviewCallback = page.getByRole('button',{name:'تأكيد مراجعة الطلب',exact:true});
+  await reviewCallback.click();
+  await expect(page.locator('#device-events')).toContainText('تمّت المراجعة');
+  await page.reload();
+  await page.locator('[data-page=voice-devices]').click();
+  await expect(page.locator('#device-events')).toContainText('تمّت المراجعة');
+  await expect(reviewCallback).toHaveCount(0);
+  console.log('PASS portal callback review persists after browser refresh');
   await page.locator('[data-page=knowledge]').click();
   await expect(page.locator('.ct > .page:visible')).toHaveCount(1);
   await expect(page.locator('#page-overview')).toBeHidden();

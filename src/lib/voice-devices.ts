@@ -151,9 +151,11 @@ export async function enrollDevice(
   const id = newDeviceId();
   const secret = newDeviceSecret();
   const cleanLabel = (label || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80);
-  await db.prepare(`INSERT INTO voice_devices (id, tenant_slug, label, secret_hash, status, created_at)
-    VALUES (?, ?, ?, ?, 'active', unixepoch())`)
-    .bind(id, tenantSlug, cleanLabel, await hashDeviceSecret(secret)).run();
+  const inserted = await db.prepare(`INSERT INTO voice_devices (id, tenant_slug, label, secret_hash, status, created_at)
+    SELECT ?, ?, ?, ?, 'active', unixepoch()
+    WHERE (SELECT COUNT(*) FROM voice_devices WHERE tenant_slug = ? AND status = 'active') < 20`)
+    .bind(id, tenantSlug, cleanLabel, await hashDeviceSecret(secret), tenantSlug).run();
+  if (inserted.meta.changes !== 1) return {error: 'Active device limit reached', status: 429} as const;
   const row = await db.prepare(`SELECT * FROM voice_devices WHERE id = ?`).bind(id).first<VoiceDevice>();
   return {device: row ? publicDevice(row) : null, secret} as const;
 }
@@ -182,16 +184,37 @@ export async function listDevices(db: D1Database, tenantSlug?: string) {
   return rows.results.map(row => publicDevice(row, now));
 }
 
+// The slash-prefixed key is outside the device event ID alphabet.
+const CALLBACK_REVIEW_PREFIX = '/callback-reviewed/';
+
+export async function reviewDeviceCallback(db: D1Database, tenantSlug: string, requestId: string) {
+  const markerId = CALLBACK_REVIEW_PREFIX + requestId;
+  const [, reviewed] = await db.batch<{created_at:number}>([
+    db.prepare(`INSERT OR IGNORE INTO voice_device_events (id, device_id, tenant_slug, event_id, type)
+      SELECT ?, device_id, tenant_slug, ?, 'callback_reviewed'
+      FROM voice_device_events WHERE id = ? AND tenant_slug = ? AND type = 'handoff_requested'`)
+      .bind(markerId, markerId, requestId, tenantSlug),
+    db.prepare(`SELECT created_at FROM voice_device_events
+      WHERE id = ? AND tenant_slug = ? AND type = 'callback_reviewed'`)
+      .bind(markerId, tenantSlug),
+  ]);
+  return reviewed.results[0]?.created_at ?? null;
+}
+
 export async function gatewayStatus(db: D1Database, tenantSlug: string) {
   const [devices, events, counts] = await Promise.all([
     db.prepare(`SELECT * FROM voice_devices WHERE tenant_slug = ? ORDER BY created_at DESC LIMIT 100`)
       .bind(tenantSlug).all<VoiceDevice>(),
-    db.prepare(`SELECT event_id, device_id, type, session_id, outcome, detail, created_at
-      FROM voice_device_events WHERE tenant_slug = ? ORDER BY created_at DESC LIMIT 50`)
-      .bind(tenantSlug).all<{event_id: string; device_id: string; type: string; session_id: string | null;
-        outcome: string | null; detail: string | null; created_at: number}>(),
+    db.prepare(`SELECT e.id, e.event_id, e.device_id, e.type, e.session_id, e.outcome, e.detail, e.created_at,
+      review.created_at AS callback_reviewed_at
+      FROM voice_device_events e LEFT JOIN voice_device_events review
+        ON e.type = 'handoff_requested' AND review.id = ? || e.id
+        AND review.tenant_slug = e.tenant_slug AND review.device_id = e.device_id AND review.type = 'callback_reviewed'
+      WHERE e.tenant_slug = ? AND e.type <> 'callback_reviewed' ORDER BY e.created_at DESC, e.id DESC LIMIT 50`)
+      .bind(CALLBACK_REVIEW_PREFIX, tenantSlug).all<{id: string; event_id: string; device_id: string; type: string; session_id: string | null;
+        outcome: string | null; detail: string | null; created_at: number; callback_reviewed_at: number | null}>(),
     db.prepare(`SELECT type, COUNT(*) AS n FROM voice_device_events
-      WHERE tenant_slug = ? AND created_at > unixepoch() - 86400 GROUP BY type`)
+      WHERE tenant_slug = ? AND type <> 'callback_reviewed' AND created_at > unixepoch() - 86400 GROUP BY type`)
       .bind(tenantSlug).all<{type: string; n: number}>(),
   ]);
   const now = Math.floor(Date.now() / 1000);
@@ -201,6 +224,7 @@ export async function gatewayStatus(db: D1Database, tenantSlug: string) {
     events: events.results.map(row => ({
       eventId: row.event_id, deviceId: row.device_id, type: row.type,
       sessionId: row.session_id, outcome: row.outcome, detail: row.detail, createdAt: row.created_at,
+      ...(row.type === 'handoff_requested' ? {callbackRequestId: row.id, callbackReviewedAt: row.callback_reviewed_at} : {}),
     })),
     last24h: Object.fromEntries(counts.results.map(row => [row.type, row.n])),
     capabilities: {
