@@ -119,7 +119,10 @@ try {
   assert.ok(slotOutcome.rejected>=2);assert.equal(agent.cmSession.slots.phone.value,normalized.phone);
   // Open a new uncompleted request to cover cancel/expiry without accidentally executing it.
   agent.privateContact=null;
-  agent.cmSession.actionResult=null;agent.cmSession.intent='book_appointment';agent.cmSession.state='DATA_COLLECTION';
+  // A second, distinct action must start from an actual caller request rather than
+  // bypassing the explicit-intent guard by assigning an internal state directly.
+  await agent.handleFinalTranscript(connection,'عايز أحجز بكرة الساعة أربعة','ar');
+  assert.equal(agent.cmSession.callerBookingRequested,true);
   await agent.onMessage(connection,JSON.stringify({type:'contact_request'}));const pending=agent.contactPending;assert.ok(pending);
   pending.expires=Date.now()-1;
   await agent.onMessage(connection,JSON.stringify({type:'contact_submit',requestId:pending.id,confirmed:true,contact:privateData}));assert.equal(pending.phase,'editing');assert.equal(agent.contactPaused,true);
