@@ -17,11 +17,15 @@ const definitions = {
 } as const;
 
 function cairoToday(now: Date) {
-  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit", numberingSystem: "latn", calendar: "iso8601" }).formatToParts(now);
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value;
+  const date = `${part("year")}-${part("month")}-${part("day")}`;
   const utc = Date.parse(date + "T00:00:00Z");
-  const offset = new Intl.DateTimeFormat("en", { timeZone: "Africa/Cairo", timeZoneName: "longOffset" })
-    .formatToParts(new Date(utc - 3600000)).find(part => part.type === "timeZoneName")?.value;
-  return Math.floor(Date.parse(date + "T00:00:00" + (offset?.slice(3) || "Z")) / 1000);
+  const name = new Intl.DateTimeFormat("en", { timeZone: "Africa/Cairo", timeZoneName: "longOffset" })
+    .formatToParts(new Date(utc - 3600000)).find(entry => entry.type === "timeZoneName")?.value;
+  const offset = name?.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+  const zone = offset ? `${offset[1]}${offset[2].padStart(2, "0")}:${offset[3] ?? "00"}` : "Z";
+  return Math.floor(Date.parse(date + "T00:00:00" + zone) / 1000);
 }
 
 type ToolName = keyof typeof definitions;

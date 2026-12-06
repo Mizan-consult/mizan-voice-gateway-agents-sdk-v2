@@ -159,8 +159,10 @@ class SmtpIo {
   private readonly decoder = new TextDecoder();
   private readonly encoder = new TextEncoder();
   private buffer = "";
+  private readonly deadline: number;
 
-  constructor(socket: SmtpSocket, private readonly deadline: number) {
+  constructor(socket: SmtpSocket, deadline: number) {
+    this.deadline = deadline;
     this.reader = socket.readable.getReader();
     this.writer = socket.writable.getWriter();
   }

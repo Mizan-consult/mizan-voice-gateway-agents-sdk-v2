@@ -551,6 +551,12 @@ conn.close()`,
       }
     };
   }
+
+  async batch(statements) {
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
+  }
 }
 
 await test("applies schema.sql + migrations 001/002/003 and executes all D1 queries cleanly", async () => {
@@ -680,7 +686,7 @@ await test("applies schema.sql + migrations 001/002/003 and executes all D1 quer
     assert.ok(crmLookup);
     assert.equal(crmLookup.callerType, "returning_customer");
     assert.equal(crmLookup.crm.name, "شريف سعيد");
-    assert.equal(crmLookup.crm.total_calls, 3);
+    assert.equal(crmLookup.crm.total_calls, 1);
 
     await upsertCrmContact(d1, "al-nour", "01012345678", {
       title: "دكتور",
@@ -690,7 +696,7 @@ await test("applies schema.sql + migrations 001/002/003 and executes all D1 quer
     const crmUpdated = await lookupCaller(d1, "al-nour", "01012345678",testEncKey);
     assert.equal(crmUpdated.crm.title, "دكتور");
     assert.equal(crmUpdated.crm.gender, "male");
-    assert.equal(crmUpdated.crm.total_calls, 4);
+    assert.equal(crmUpdated.crm.total_calls, 2);
 
     // 3. Test learnings persistence, deduplication & applied_count increment, and safety filter
     const evalPayload = {

@@ -41,13 +41,22 @@ export class SmartTurnDetector {
   private sampledPause = false;
   private inFlight = false;
   private generation = 0;
+  private readonly mode: Mode;
+  private readonly predict: (audio: string) => Promise<Prediction>;
+  private readonly finalize: () => boolean;
+  private readonly report: (result: Result) => void;
 
   constructor(
-    private readonly mode: Mode,
-    private readonly predict: (audio: string) => Promise<Prediction>,
-    private readonly finalize: () => boolean,
-    private readonly report: (result: Result) => void,
-  ) {}
+    mode: Mode,
+    predict: (audio: string) => Promise<Prediction>,
+    finalize: () => boolean,
+    report: (result: Result) => void,
+  ) {
+    this.mode = mode;
+    this.predict = predict;
+    this.finalize = finalize;
+    this.report = report;
+  }
 
   reset(): void {
     this.frames = [];
