@@ -1,7 +1,7 @@
 import {InputError,readJsonBody} from '../request-validation';
 import {readCallContact} from '../private-contact';
 import {cairoStart} from '../calendar-providers';
-import {accessToken,connection,disconnect,saveConnection,serviceName,validId,ZohoError,zohoRequest,type ZohoEnv,type ZohoService} from './connection';
+import {accessToken,connection,disconnect,saveConnection,serviceName,validId,ZohoError,zohoRequest,type Connection,type ZohoEnv,type ZohoService} from './connection';
 import {createBillingDraft,submitBillingForReview,approveBilling,rejectBilling,getBillingStatus} from './billing';
 
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -14,17 +14,21 @@ function confirmedId(service:ZohoService,data:any):string|null {
  return validId(value)?value:null;
 }
 interface ExportRow {connection_revision:string;status:'pending'|'confirmed';external_id:string|null}
-async function exportSession(env:ZohoEnv,slug:string,sessionId:string,service:'crm'|'desk',fetcher:typeof fetch) {
- const row=await connection(env,slug,service);
+interface SyncResult {status:'pending'|'confirmed';external_id?:string|null;replayed?:boolean;reconciliation_required?:boolean;error?:string}
+async function exportSessionResult(env:ZohoEnv,slug:string,sessionId:string,service:'crm'|'desk',fetcher:typeof fetch,automaticConnection?:Connection):Promise<SyncResult|null> {
+ const row=automaticConnection??await connection(env,slug,service);
  const previous=await env.DB.prepare('SELECT connection_revision,status,external_id FROM zoho_exports WHERE tenant_slug=? AND service=? AND session_id=?').bind(slug,service,sessionId).first<ExportRow>();
  if(previous) {
   if(previous.connection_revision!==row.revision)throw new ZohoError('zoho_export_connection_changed',409);
-  return json({status:previous.status,external_id:previous.external_id,replayed:true},previous.status==='confirmed'?200:202);
+  return {status:previous.status,external_id:previous.external_id,replayed:true,...(previous.status==='pending'?{reconciliation_required:true}:{})};
  }
  const session=await env.DB.prepare('SELECT intent_id,booking_confirmed FROM call_sessions WHERE tenant_slug=? AND id=?').bind(slug,sessionId).first<{intent_id:string|null;booking_confirmed:number}>();
  if(!session)throw new InputError('Session not found',404);
  const contact=await readCallContact(env.DB,slug,sessionId,env.CONTACT_ENC_KEY);
- if(!contact)throw new InputError('Confirmed private contact form required',409);
+ if(!contact) {
+  if(automaticConnection)return null;
+  throw new InputError('Confirmed private contact form required',409);
+ }
  const access=await accessToken(env,slug,service,fetcher);
  if(access.row.revision!==row.revision)throw new ZohoError('zoho_connection_changed',409);
  const config=JSON.parse(access.row.config_json), ref=await reference(slug,sessionId);
@@ -40,16 +44,36 @@ async function exportSession(env:ZohoEnv,slug:string,sessionId:string,service:'c
   body={subject:'Mizan: customer follow-up',departmentId:config.department_id,description:summary,contact:{lastName:contact.name,phone,...(contact.email?{email:contact.email}:{})}};
  }
  const claim=await env.DB.prepare("INSERT OR IGNORE INTO zoho_exports(tenant_slug,service,session_id,connection_revision,status) VALUES(?,?,?,?,'pending')").bind(slug,service,sessionId,row.revision).run();
- if(!claim.meta.changes)return json({status:'pending',reconciliation_required:true},202);
+ if(!claim.meta.changes)return {status:'pending',reconciliation_required:true};
  // From here on, no automatic replays: a timeout can occur after remote success.
  try {
   const data=await zohoRequest(env,access,path,{method:'POST',headers:{'Content-Type':'application/json',...(service==='desk'?{orgId:config.org_id}:{})},body:JSON.stringify(body)},fetcher);
   const id=confirmedId(service,data);
   if(!id)throw new ZohoError('zoho_confirmation_missing');
   await env.DB.prepare("UPDATE zoho_exports SET status='confirmed',external_id=?,updated_at=unixepoch() WHERE tenant_slug=? AND service=? AND session_id=? AND connection_revision=? AND status='pending'").bind(id,slug,service,sessionId,row.revision).run();
-  return json({status:'confirmed',external_id:id});
+  return {status:'confirmed',external_id:id};
  } catch(error) {
-  return json({status:'pending',reconciliation_required:true,error:error instanceof ZohoError?error.code:'zoho_export_unconfirmed'},202);
+  return {status:'pending',reconciliation_required:true,error:error instanceof ZohoError?error.code:'zoho_export_unconfirmed'};
+ }
+}
+async function exportSession(env:ZohoEnv,slug:string,sessionId:string,service:'crm'|'desk',fetcher:typeof fetch) {
+ const result=await exportSessionResult(env,slug,sessionId,service,fetcher);
+ return json(result,result?.status==='confirmed'?200:202);
+}
+/** Preflight failures can be retried because no provider write has been attempted. */
+export async function syncSessionContact(env:ZohoEnv,slug:string,sessionId:string,fetcher:typeof fetch=fetch):Promise<SyncResult|null> {
+ let row:Connection;
+ try {row=await connection(env,slug,'crm');}
+ catch(error) {
+  if(error instanceof ZohoError && error.code==='zoho_not_connected')return null;
+  if(/no such table: (?:main\.)?zoho_integrations\b/i.test(String(error)))return null;
+  throw new Error('zoho_auto_sync_connection_lookup_failed');
+ }
+ try {
+  if(JSON.parse(row.config_json).auto_sync_contacts!==true)return null;
+  return await exportSessionResult(env,slug,sessionId,'crm',fetcher,row);
+ } catch(error) {
+  throw new Error(error instanceof ZohoError?error.code:'zoho_auto_sync_preflight_failed');
  }
 }
 async function reconcile(env:ZohoEnv,slug:string,sessionId:string,service:'crm'|'desk',externalId:unknown,fetcher:typeof fetch) {

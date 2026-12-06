@@ -33,15 +33,16 @@ export function regionName(value:unknown): ZohoRegion {
  return value as ZohoRegion;
 }
 export const validId = (v:unknown): v is string => typeof v==='string' && /^[1-9]\d{0,39}$/.test(v);
-export function validateConfig(service:ZohoService, body:Record<string,unknown>): Record<string,string> {
+export function validateConfig(service:ZohoService, body:Record<string,unknown>): Record<string,string|boolean> {
   const config=body.config;
   if(!config||typeof config!=='object'||Array.isArray(config))throw new InputError('Zoho config required');
   const c=config as Record<string,unknown>;
-  const allowed=service==='crm'?['module','external_id_field']:service==='desk'?['org_id','department_id']:service==='bookings'?['service_id','staff_id']:['org_id'];
+  const allowed=service==='crm'?['module','external_id_field','auto_sync_contacts']:service==='desk'?['org_id','department_id']:service==='bookings'?['service_id','staff_id']:['org_id'];
   if(Object.keys(c).some(k=>!allowed.includes(k)))throw new InputError('Unknown Zoho config field');
   if(service==='crm') {
    if(!['Leads','Contacts'].includes(String(c.module)) || typeof c.external_id_field!=='string' || !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(c.external_id_field) || ['Last_Name','First_Name','Phone','Mobile','Email','Company','Description','id','Owner'].includes(c.external_id_field))throw new InputError('CRM requires Leads/Contacts and a dedicated unique external ID field');
-   return {module:String(c.module),external_id_field:c.external_id_field};
+   if(c.auto_sync_contacts!==undefined && typeof c.auto_sync_contacts!=='boolean')throw new InputError('Automatic CRM sync must be a boolean');
+   return {module:String(c.module),external_id_field:c.external_id_field,...(c.auto_sync_contacts===true?{auto_sync_contacts:true}:{})};
   }
   if(!allowed.every(k=>validId(c[k])))throw new InputError('Zoho numeric IDs must be strings');
   return Object.fromEntries(allowed.map(k=>[k,String(c[k])]));
