@@ -232,5 +232,27 @@ await test('cleanup expires nonces and stale active-call pointers without touchi
   assert.equal(sqlite.prepare('SELECT active_session_id FROM voice_devices WHERE id=?').get(fresh.device.id).active_session_id, null);
 });
 
+await test('cleanup tolerates pre-device schema but rejects incomplete schema and database failures', async () => {
+  const legacy = new DatabaseSync(':memory:');
+  const legacyDb = {
+    prepare(sql) {
+      return {async first() { return legacy.prepare(sql).get(); }};
+    },
+    async batch() { throw new Error('cleanup must not mutate absent device tables'); },
+  };
+  try {
+    await devices.cleanupVoiceDevices(legacyDb);
+    legacy.exec('CREATE TABLE voice_devices (id TEXT PRIMARY KEY)');
+    await assert.rejects(devices.cleanupVoiceDevices(legacyDb), /Incomplete voice device schema/);
+    legacy.exec('CREATE TABLE voice_device_nonces (nonce TEXT); CREATE TABLE voice_device_events (id TEXT)');
+    await assert.rejects(devices.cleanupVoiceDevices(legacyDb), /cleanup must not mutate absent device tables/);
+    await assert.rejects(devices.cleanupVoiceDevices({
+      prepare() { throw new Error('database unavailable'); },
+    }), /database unavailable/);
+  } finally {
+    legacy.close();
+  }
+});
+
 sqlite.close();
 console.log(`Voice devices: ${groups} groups passed; no provider calls or remote resources.`);
