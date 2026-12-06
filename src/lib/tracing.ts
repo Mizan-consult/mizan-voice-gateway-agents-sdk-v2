@@ -14,11 +14,19 @@ export interface TracingEnv extends PromptEnv {
 // Deliberately omit all free text, audio, tool arguments and provider errors:
 // callers can disclose medical information and names that regexes cannot redact.
 export class VoiceTrace {
+  private provider: BasicTracerProvider | undefined;
+  private root: Span | undefined;
+  private attributes: Attributes;
+
   private constructor(
-    private provider: BasicTracerProvider | undefined,
-    private root: Span | undefined,
-    private attributes: Attributes
-  ) {}
+    provider: BasicTracerProvider | undefined,
+    root: Span | undefined,
+    attributes: Attributes
+  ) {
+    this.provider = provider;
+    this.root = root;
+    this.attributes = attributes;
+  }
 
   static start(env: TracingEnv, sessionId: string, tenantId: string, name = "process-voice-turn"): VoiceTrace {
     const attributes: Attributes = {

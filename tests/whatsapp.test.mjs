@@ -3,6 +3,7 @@ import {createHmac} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {registerHooks} from 'node:module';
+import {importTs} from './helpers/runtime.mjs';
 
 registerHooks({resolve(path,context,next){
   return next(path === './crypto' && context.parentURL?.endsWith('/whatsapp.ts') ? './crypto.ts' : path,context);
@@ -48,4 +49,9 @@ try {
   assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
   assert.equal(sends,1);
   assert.equal((await (await whatsappInbox(env,'one')).json()).messages[0].deliveryId,'sent-1');
+  const {discoverCapabilities}=await importTs('src/lib/capabilities.ts');
+  sqlite.exec('CREATE TABLE IF NOT EXISTS zoho_integrations(tenant_slug TEXT,service TEXT,enabled INTEGER); CREATE TABLE IF NOT EXISTS calendar_integrations(tenant_slug TEXT,enabled INTEGER); CREATE TABLE IF NOT EXISTS telegram_links(tenant_slug TEXT); CREATE TABLE IF NOT EXISTS company_settings(tenant_slug TEXT,page_id TEXT,token_enc TEXT)');
+  const statusFor=async(overrides)=>(await discoverCapabilities({...env,...overrides},'one','tenant_admin','dashboard')).find(c=>c.id==='whatsapp').status;
+  assert.equal(await statusFor({COMPANY_OPERATIONS:'enabled'}),'configured');
+  assert.equal(await statusFor({COMPANY_OPERATIONS:'enabled',WHATSAPP_ACCESS_TOKEN:undefined}),'unavailable');
 } finally { globalThis.fetch=original; sqlite.close(); }

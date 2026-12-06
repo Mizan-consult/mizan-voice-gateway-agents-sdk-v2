@@ -79,7 +79,9 @@ export class TelephonyLabSession {
   private codec: TelephonyCodec | null = null;
   private sequence = -1;
   private ended = false;
-  constructor(readonly tenantSlug: string) {
+  readonly tenantSlug: string;
+  constructor(tenantSlug: string) {
+    this.tenantSlug = tenantSlug;
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(tenantSlug)) throw new Error('Invalid authorized tenant route');
   }
 

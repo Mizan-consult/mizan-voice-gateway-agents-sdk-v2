@@ -474,8 +474,11 @@ export function guardUnconfirmedBookingClaim(speech: string, bookingConfirmed: b
  */
 export class SpeechChunker {
   #buf = "";
+  private readonly onChunk: (text: string) => void;
 
-  constructor(private readonly onChunk: (text: string) => void) {}
+  constructor(onChunk: (text: string) => void) {
+    this.onChunk = onChunk;
+  }
 
   push(delta: string): void {
     this.#buf += delta;

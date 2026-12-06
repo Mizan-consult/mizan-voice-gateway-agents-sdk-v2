@@ -302,11 +302,18 @@ export class DeepgramStreamingSession {
   private static readonly DUPLICATE_FRAME_WINDOW_MS = 40;
   private static readonly DUPLICATE_UTTERANCE_WINDOW_MS = 1200;
 
+  private readonly apiKey: string;
+  private readonly callbacks: DeepgramCallbacks;
+  private readonly config: DeepgramStreamConfig;
+
   constructor(
-    private readonly apiKey: string,
-    private readonly callbacks: DeepgramCallbacks,
-    private readonly config: DeepgramStreamConfig = {}
+    apiKey: string,
+    callbacks: DeepgramCallbacks,
+    config: DeepgramStreamConfig = {}
   ) {
+    this.apiKey = apiKey;
+    this.callbacks = callbacks;
+    this.config = config;
     if (!apiKey || !apiKey.trim()) {
       throw new Error("DEEPGRAM_API_KEY secret is not configured");
     }

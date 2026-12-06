@@ -44,7 +44,7 @@ export async function verifyEndTicket(token:string,secret:string,slug:string,ses
   return t.slug===slug && t.sessionId===sessionId && t.origin===origin && Number.isSafeInteger(t.exp) && t.exp>now && t.exp<=now+MAX_CALL_SECONDS+120;
  }catch{return false;}
 }
-export async function reserveVoiceCall(db: D1Database, slug: string, ipKey: string, max: number, origin: string, secret: string) {
+export async function reserveVoiceCall(db: D1Database, slug: string, ipKey: string, max: number, origin: string, secret: string, ipHourlyLimit = 10) {
   const now = Math.floor(Date.now()/1000), sessionId = crypto.randomUUID();
   // One SQLite statement serializes concurrent requests. Reservations count before DO creation.
   const period=new Date(now*1000).toISOString().slice(0,7);
@@ -53,13 +53,13 @@ export async function reserveVoiceCall(db: D1Database, slug: string, ipKey: stri
     SELECT ?, ?, ?, ?, ?, 'reserved'
     WHERE (SELECT COUNT(*) FROM voice_admissions WHERE tenant_slug = ? AND expires_at > ? AND state IN ('reserved','connected')) < ?
       AND (SELECT COUNT(*) FROM voice_admissions WHERE tenant_slug = ? AND created_at > ?) < 60
-      AND (SELECT COUNT(*) FROM voice_admissions WHERE ip_key = ? AND created_at > ?) < 10
+      AND (SELECT COUNT(*) FROM voice_admissions WHERE ip_key = ? AND created_at > ?) < ?
       AND ((SELECT monthly_seconds FROM tenant_billing WHERE tenant_slug=?) IS NULL OR
         COALESCE((SELECT max_call_seconds FROM tenant_billing WHERE tenant_slug=?),1500) +
         COALESCE((SELECT SUM(CASE WHEN started_at IS NULL AND expires_at<=? THEN 0 ELSE COALESCE(used_seconds,reserved_seconds) END)
           FROM usage_reservations WHERE tenant_slug=? AND period=?),0)
         <= (SELECT monthly_seconds FROM tenant_billing WHERE tenant_slug=?))`)
-    .bind(sessionId,slug,ipKey,now,now+60,slug,now,max,slug,now-3600,ipKey,now-3600,slug,slug,now,slug,period,slug),
+    .bind(sessionId,slug,ipKey,now,now+60,slug,now,max,slug,now-3600,ipKey,now-3600,ipHourlyLimit,slug,slug,now,slug,period,slug),
     db.prepare(`INSERT INTO usage_reservations(session_id,tenant_slug,period,reserved_seconds,rate_piasters,started_at,admitted_at,expires_at)
       SELECT session_id,tenant_slug,?,COALESCE((SELECT max_call_seconds FROM tenant_billing WHERE tenant_slug=?),1500),
       COALESCE((SELECT rate_piasters_per_minute FROM tenant_billing WHERE tenant_slug=?),0),NULL,created_at,expires_at

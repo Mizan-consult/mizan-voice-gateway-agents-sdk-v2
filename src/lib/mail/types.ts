@@ -24,9 +24,13 @@ export interface Mailer {
 }
 
 export class MailError extends Error {
-  constructor(public code: MailErrorCode, public retryable = false) {
+  code: MailErrorCode;
+  retryable: boolean;
+  constructor(code: MailErrorCode, retryable = false) {
     super(code);
     this.name = "MailError";
+    this.code = code;
+    this.retryable = retryable;
   }
 }
 

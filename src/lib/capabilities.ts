@@ -13,6 +13,7 @@ export interface CapabilityEnv {
   COMPANY_OPERATIONS?: string;
   WHATSAPP_TENANT?: string;
   WHATSAPP_PHONE_ID?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
   WHATSAPP_VERIFY_TOKEN?: string;
   META_APP_SECRET?: string;
 }
@@ -66,7 +67,7 @@ export async function discoverCapabilities(env: CapabilityEnv, slug: string, rol
       status = env.COMPANY_OPERATIONS !== "enabled" ? "unavailable" : metaPage === undefined ? "unverified" : metaPage ? "configured" : "unavailable";
     else if (id === "whatsapp" && privileged)
       status = env.COMPANY_OPERATIONS === "enabled" && env.WHATSAPP_TENANT === slug && env.WHATSAPP_PHONE_ID &&
-        env.WHATSAPP_VERIFY_TOKEN && env.META_APP_SECRET ? "configured" : "unavailable";
+        env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_VERIFY_TOKEN && env.META_APP_SECRET ? "configured" : "unavailable";
     else if (["zoho_books", "zoho_mail", "instagram"].includes(id)) status = "unavailable";
     else if (permission === "integration" || id === "voice_calls") status = "unverified";
     return { id, label, permission, setup, authorized, status };

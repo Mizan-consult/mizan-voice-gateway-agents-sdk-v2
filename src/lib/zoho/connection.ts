@@ -22,7 +22,8 @@ interface Credentials {
  access_token?:string; expires_at?:number; api_domain?:string;
 }
 export class ZohoError extends Error {
- constructor(public code:string, public status=502) { super(code); }
+ code:string; status:number;
+ constructor(code:string, status=502) { super(code); this.code=code; this.status=status; }
 }
 export function serviceName(value:string): ZohoService {
   if(value!=='crm' && value!=='desk' && value!=='bookings' && value!=='billing')throw new InputError('Unsupported Zoho service');
