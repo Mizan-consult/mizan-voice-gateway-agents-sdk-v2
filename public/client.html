@@ -43,6 +43,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18M7 15h4"></path></svg>
         الفواتير
       </a>
+      <a class="nv" data-page="voice-devices" href="#page-voice-devices" onclick="showPage('voice-devices', this); return false">أجهزة بوابة ميزان</a>
       <a class="nv" data-page="zoho" href="#page-zoho" onclick="showPage('zoho', this); return false">تكاملات Zoho</a>
       <a class="nv" data-page="settings" href="#page-settings" onclick="showPage('settings', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg>
@@ -393,6 +394,26 @@
         </div>
       </div>
 
+      <section id="page-voice-devices" class="page" hidden>
+        <h2>أجهزة بوابة ميزان</h2>
+        <p>سجّل جهاز أندرويد، أو راجع آخر اتصال به. استخدم بيانات الربط داخل التطبيق فقط.</p>
+        <div class="card">
+          <label for="device-label">اسم الجهاز</label>
+          <input id="device-label" maxlength="80" value="Mizan Android">
+          <button id="device-add" class="btn" type="button" onclick="manageVoiceDevice()">إنشاء بيانات الربط</button>
+          <button class="btn o" type="button" onclick="loadVoiceDevices()">تحديث</button>
+          <p id="device-status" role="status"></p>
+          <div id="device-credentials" hidden>
+            <p>السر يظهر مرة واحدة فقط. احفظه في التطبيق، ولا تشاركه مع أي شخص.</p>
+            <pre id="device-credential-text" dir="ltr" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+            <button class="btn o" type="button" onclick="clearDeviceCredentials()">إخفاء بيانات الربط</button>
+          </div>
+          <div id="device-list"></div>
+          <h3>آخر أحداث الأجهزة</h3>
+          <div id="device-events"></div>
+        </div>
+      </section>
+
       <!-- 10. Internal text search over tenant knowledge and redacted call records -->
       <div id="page-search" class="page" hidden>
         <div class="hd">
@@ -481,12 +502,77 @@ function showPage(name, navEl) {
   if (name === 'settings') loadSettings();
   if (name === 'zoho') window.MizanZoho?.load();
   if (name === 'links') loadLinks();
+  if (name === 'voice-devices') loadVoiceDevices();
+  else clearDeviceCredentials();
 }
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 function safeId(value) { return /^[a-zA-Z0-9_-]+$/.test(String(value)) ? value : ''; }
+
+function clearDeviceCredentials() {
+  document.getElementById('device-credential-text').textContent = '';
+  document.getElementById('device-credentials').hidden = true;
+}
+let deviceBusy = false;
+async function manageVoiceDevice(id, op) {
+  if (deviceBusy) return;
+  if (id && !window.confirm(op === 'rotate' ? 'تجديد السر يلغي بيانات الربط القديمة. هل تريد المتابعة؟' : 'إلغاء ربط الجهاز يمنع مكالمات جديدة. هل تريد المتابعة؟')) return;
+  deviceBusy = true;
+  clearDeviceCredentials();
+  const status = document.getElementById('device-status');
+  try {
+    const path = '/api/client/voice-devices' + (id ? '/' + encodeURIComponent(id) + '/' + op : '');
+    const response = await fetch(path, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify(id ? {} : {label:document.getElementById('device-label').value.trim()})});
+    const data = await response.json();
+    if (!response.ok) throw Error('تعذر تنفيذ العملية. راجع صلاحيات الحساب أو حالة الجهاز.');
+    await loadVoiceDevices();
+    if (data.secret && !document.getElementById('page-voice-devices').hidden) {
+      document.getElementById('device-credential-text').textContent = 'Server: ' + data.serverUrl + '\nDevice ID: ' + data.deviceId + '\nSecret: ' + data.secret;
+      document.getElementById('device-credentials').hidden = false;
+    }
+    status.textContent = 'تم تنفيذ العملية بنجاح.';
+  } catch (err) { status.textContent = err.message || 'تعذر الاتصال.'; }
+  finally { deviceBusy = false; }
+}
+async function loadVoiceDevices() {
+  const status = document.getElementById('device-status');
+  const list = document.getElementById('device-list');
+  const events = document.getElementById('device-events');
+  list.replaceChildren();
+  events.replaceChildren();
+  status.textContent = 'جاري التحميل...';
+  document.getElementById('device-add').disabled = true;
+  try {
+    const response = await fetch('/api/client/voice-devices', {credentials:'same-origin',cache:'no-store'});
+    if (!response.ok) throw Error('بيانات الأجهزة غير متاحة لهذا الحساب.');
+    const data = await response.json();
+    const devices = Array.isArray(data.devices) ? data.devices : [];
+    const date = value => value ? new Date(value * 1000).toLocaleString('ar-EG') : '—';
+    status.textContent = devices.length ? 'عدد الأجهزة: ' + devices.length : 'لا توجد أجهزة مسجلة.';
+    for (const d of devices) {
+      const row = document.createElement('div');
+      const label = document.createElement('p');
+      label.textContent = d.label + ' · ' + (d.status === 'revoked' ? 'ملغى' : d.online ? 'متصل' : 'غير متصل') + ' · آخر اتصال: ' + date(d.lastSeenAt) + ' · الصوت: ' + (d.audioReady === true ? 'جاهز' : d.audioReady === false ? 'غير جاهز' : 'غير معروف');
+      row.append(label);
+      if (d.status === 'active') {
+        for (const [op,title] of [['rotate','تجديد السر'],['revoke','إلغاء الربط']]) {
+          const b = document.createElement('button'); b.type='button'; b.className='btn o'; b.textContent=title; b.onclick=()=>manageVoiceDevice(d.id,op); row.append(b);
+        }
+      }
+      list.append(row);
+    }
+    const labels = {handoff_requested:'طلب تدخل بشري',provider_error:'خطأ مزود الصوت',call_missed:'مكالمة فائتة',call_outcome:'نتيجة مكالمة',gateway_fallback:'العودة للهاتف',call_answered:'رد على مكالمة'};
+    for (const e of data.events || []) {
+      const item = document.createElement('p');
+      item.textContent = (labels[e.type] || e.type) + ' · ' + date(e.createdAt);
+      events.append(item);
+    }
+    if (!events.childNodes.length) events.textContent = 'لا توجد أحداث.';
+    document.getElementById('device-add').disabled = false;
+  } catch (err) { status.textContent = err.message || 'تعذر الاتصال.'; }
+}
 
 async function loadOverview() {
   try {
