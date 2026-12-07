@@ -57,6 +57,7 @@ custom_domain = true
 # `workers_dev` is set above, before the [[routes]] tables — see the note there.
 
 [vars]
+ZOHO_CRM_OAUTH_REDIRECT_URI = "https://www.mizanconsult.com/api/client/integrations/zoho/crm/oauth/callback"
 ENVIRONMENT = "production"
 COMPANY_OPERATIONS = "enabled"
 META_GRAPH_VERSION = "v27.0"

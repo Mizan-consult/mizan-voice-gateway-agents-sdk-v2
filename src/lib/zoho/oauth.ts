@@ -97,8 +97,8 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
       }
       const state = crypto.randomUUID()+crypto.randomUUID();
       await env.DB.batch([
-        env.DB.prepare("DELETE FROM zoho_oauth_states WHERE expires_at<=unixepoch()"),
-        env.DB.prepare(`INSERT INTO zoho_oauth_states(state_hash,tenant_slug,actor_id,session_hash,client_hash,expires_at)
+        env.DB.prepare("DELETE FROM zoho_oauth_states_v2 WHERE expires_at<=unixepoch()"),
+        env.DB.prepare(`INSERT INTO zoho_oauth_states_v2(state_hash,tenant_slug,actor_id,session_hash,client_hash,expires_at)
           VALUES(?,?,?,?,?,unixepoch()+600) ON CONFLICT(tenant_slug,actor_id,session_hash)
           DO UPDATE SET state_hash=excluded.state_hash,client_hash=excluded.client_hash,expires_at=excluded.expires_at`)
           .bind(await hash(state),tenant,user.id,sessionHash,await hash(cfg.clientId)),
@@ -115,7 +115,7 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
         (body.cancelled !== true && (typeof body.code !== "string" || !/^[A-Za-z\d._-]{8,1024}$/u.test(body.code)))) {
       throw new InputError("Invalid OAuth response");
     }
-    const pending = await env.DB.prepare(`DELETE FROM zoho_oauth_states
+    const pending = await env.DB.prepare(`DELETE FROM zoho_oauth_states_v2
       WHERE state_hash=? AND tenant_slug=? AND actor_id=? AND session_hash=? AND expires_at>unixepoch()
       RETURNING client_hash`).bind(await hash(body.state),tenant,user.id,sessionHash).first<{client_hash:string}>();
     if (!pending) throw new ZohoError("zoho_oauth_state_invalid",409);

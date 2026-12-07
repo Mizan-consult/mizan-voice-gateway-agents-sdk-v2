@@ -61,8 +61,21 @@ const send = (suffix, {cookie='',method='POST',body={},origin=host,config=env}={
 const secrets = /synthetic-(?:client-secret|refresh-token|access-token|verified-token)/u;
 
 try {
-  for (const file of ['schema.sql', ...Array.from({length:8},(_,i)=>'migration-00'+(i+1)+'.sql'),'migration-016.sql','migration-016.sql']) DB.apply(file);
+  for (const file of ['schema.sql', ...Array.from({length:8},(_,i)=>'migration-00'+(i+1)+'.sql')]) DB.apply(file);
   for (const tenant of ['mizan-hq','elsewhere']) await DB.prepare('INSERT INTO tenants(id,slug,name) VALUES(?,?,?)').bind(tenant,tenant,tenant).run();
+  const legacy = process.env.MIZAN_TEST_LEGACY_OAUTH === '1';
+  const oldRow = {state_hash:'old-state',tenant_slug:'mizan-hq',actor_id:'admin',config_json:'{}',expires_at:4102444800};
+  if (legacy) {
+    await DB.prepare(`CREATE TABLE zoho_oauth_states (
+      state_hash TEXT PRIMARY KEY, tenant_slug TEXT NOT NULL, actor_id TEXT NOT NULL,
+      config_json TEXT NOT NULL, expires_at INTEGER NOT NULL, UNIQUE(tenant_slug, actor_id)
+    )`).run();
+    await DB.prepare('INSERT INTO zoho_oauth_states VALUES(?,?,?,?,?)').bind(...Object.values(oldRow)).run();
+  }
+  DB.apply('migration-016.sql');
+  DB.apply('migration-016.sql');
+  assert.deepEqual((await DB.prepare('PRAGMA table_info(zoho_oauth_states_v2)').all()).results.map(column=>column.name),
+    ['state_hash','tenant_slug','actor_id','session_hash','client_hash','expires_at']);
   const makeUser = async (id,tenantSlug,role) => {
     const email = id+'@example.test';
     await DB.prepare("INSERT INTO portal_users(id,tenant_slug,email,password_hash,role) VALUES(?,?,?,'fixture',?)")
@@ -109,7 +122,7 @@ try {
   assert.equal((await complete(ownerCookie,cancelled,{cancelled:true,code:null})).status,200);
   assert.equal((await complete(ownerCookie,cancelled)).status,409);
   const expired = await newState(adminCookie);
-  await DB.prepare('UPDATE zoho_oauth_states SET expires_at=unixepoch()-1').run();
+  await DB.prepare('UPDATE zoho_oauth_states_v2 SET expires_at=unixepoch()-1').run();
   assert.equal((await complete(adminCookie,expired)).status,409);
   const scoped = await newState(adminCookie);
   assert.equal((await complete(otherAdminSession,scoped)).status,409);
@@ -205,6 +218,14 @@ try {
       await browser.close();
     }
   }
+  if (legacy) {
+    assert.deepEqual(await DB.prepare('SELECT * FROM zoho_oauth_states').first(),oldRow);
+    assert.deepEqual((await DB.prepare('PRAGMA table_info(zoho_oauth_states)').all()).results.map(column=>column.name),
+      Object.keys(oldRow));
+  } else {
+    assert.equal(await DB.prepare("SELECT 1 FROM sqlite_master WHERE name='zoho_oauth_states'").first(),null);
+  }
+  console.log(`PASS additive OAuth state migration and Worker flow on ${legacy ? 'legacy' : 'fresh'} schema`);
   console.log('PASS HQ CRM OAuth via Worker: scope, same-session consume, cancellation, expiry, missing grant, encrypted link, verify, replay and disconnected local request');
 } finally {
   globalThis.fetch = originalFetch;

@@ -29,3 +29,20 @@ The callback strips query parameters, uses a same-origin POST to recover the exi
 Run `node tests/zoho-hq-oauth.test.mjs` with synthetic fixtures. Set `MIZAN_TEST_CHROMIUM=/usr/bin/chromium` to exercise the button and cross-site callback locally. All provider calls are intercepted. See the run output for current results.
 
 Verified locally with exit code 0: `npm run typecheck`, `npm run assets:check`, `npm run test:zoho`, `node tests/zoho-crm-desk-handoff.test.mjs` and `MIZAN_TEST_CHROMIUM=/usr/bin/chromium node tests/zoho-hq-oauth.test.mjs`. Chromium linked after a synthetic external consent page, carried the Strict cookie only on the completion POST, and returned to the HQ integrations panel. The source inventory check reported the pre-existing regex-based `/api/client/voice-devices` marker mismatch on main. The route and its regex were preserved.
+
+
+### Production schema compatibility
+
+The live database has a legacy `zoho_oauth_states` table. Migration 016 creates
+`zoho_oauth_states_v2` and its expiry index. It leaves the legacy schema and
+rows intact. The Worker and the release schema check use the new table. The
+mock release tests run the complete flow against fresh and legacy fixtures,
+including replay and verification that the legacy row and columns survive.
+
+For the release commit marked `[deploy via workers builds]`, the production job
+in GitHub Actions skips deployment, and the existing Workers Builds main trigger
+publishes. The public redirect is declared in Wrangler configuration so it is
+included with that Worker version. Record the current Worker version and D1
+Time Travel bookmark before migrating. Worker rollback restores the prior
+version without reversing the additive migration. A D1 restore would affect
+subsequent database writes and is a separate incident recovery decision.
