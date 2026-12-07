@@ -12,6 +12,10 @@ export interface SessionUser {
 }
 
 const COOKIE_NAME = "__Host-mizan_session";
+export function sessionToken(request: Request): string | null {
+  return parseCookie(request, COOKIE_NAME);
+}
+
 const SESSION_TTL = 7 * 24 * 60 * 60; // 7 days in seconds
 
 /**
@@ -22,7 +26,7 @@ export async function getSessionUser(
   request: Request,
   env: { SESSION_SECRET: string }
 ): Promise<SessionUser | null> {
-  const cookie = parseCookie(request, COOKIE_NAME);
+  const cookie = sessionToken(request);
   if (!cookie) return null;
 
   try {
@@ -41,7 +45,7 @@ export async function createSessionResponse(
   env: { SESSION_SECRET: string }
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const token = await signToken({ ...user, iat: now, exp: now + SESSION_TTL }, env.SESSION_SECRET);
+  const token = await signToken({ ...user, jti: crypto.randomUUID(), iat: now, exp: now + SESSION_TTL }, env.SESSION_SECRET);
   return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL}`;
 }
 
@@ -69,7 +73,7 @@ export function canAccessTenant(
 // ---------------------------------------------------------------------------
 
 async function signToken(
-  payload: SessionUser & { iat: number; exp: number },
+  payload: SessionUser & { iat: number; exp: number; jti: string },
   secret: string
 ): Promise<string> {
   const enc = new TextEncoder();

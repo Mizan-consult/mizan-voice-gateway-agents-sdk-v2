@@ -44,7 +44,9 @@ import {messengerWebhook} from './lib/messenger';
 import {whatsappWebhook} from './lib/whatsapp';
 import {companyApi,runCompany,type FleetBindings} from './lib/company';
 
-interface Env extends FleetBindings, ZohoMailApiEnv {
+import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
+
+interface Env extends FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv {
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -100,6 +102,8 @@ const corsHeaders = {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === crmOAuthPath + '/callback' && request.method === 'GET') return zohoOAuthCallbackPage(url);
 
     if (url.pathname === '/webhooks/telegram') return handleTelegramWebhook(request, env);
     if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
@@ -420,6 +424,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const learning = path.match(tenantLearningRoute);
   if (learning) return learningReviewApi(request,env.DB,slug,user,
     learning[1] ? {version:learning[1],fingerprint:learning[2]} : null);
+  if (path === crmOAuthPath + "/start" || path === crmOAuthPath + "/complete" || path === crmOAuthPath + "/status") return crmOAuth(request,env,user);
   const zoho=await zohoApi(request,env,slug,user.role);
   if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);

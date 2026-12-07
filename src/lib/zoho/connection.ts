@@ -60,7 +60,7 @@ async function credentials(env:ZohoEnv,row:Connection):Promise<Credentials> {
  if(!secretField(c.client_id)||!secretField(c.client_secret)||!secretField(c.refresh_token))throw new ZohoError('zoho_credentials_invalid',409);
  return c;
 }
-export async function saveConnection(env:ZohoEnv,slug:string,service:ZohoService,body:Record<string,unknown>) {
+export async function saveConnection(env:ZohoEnv,slug:string,service:ZohoService,body:Record<string,unknown>,mode?: "first-link") {
  if(Object.keys(body).some(k=>!['region','config','credentials','share_contact'].includes(k)) || body.share_contact!==true)throw new InputError('Explicit share_contact consent is required');
  const region=regionName(body.region), config=validateConfig(service,body);
  let c:Credentials;
@@ -76,8 +76,9 @@ export async function saveConnection(env:ZohoEnv,slug:string,service:ZohoService
  // Each setup edit invalidates in-flight exports and cached access tokens.
  delete c.access_token;delete c.expires_at;delete c.api_domain;
  const revision=crypto.randomUUID(),encrypted=await encryptPII(JSON.stringify(c),env);
+ const conflict = mode === "first-link" ? "WHERE zoho_integrations.enabled=0" : "";
  const writes=[env.DB.prepare(`INSERT INTO zoho_integrations(tenant_slug,service,region,config_json,secret_enc,revision) VALUES(?,?,?,?,?,?)
- ON CONFLICT(tenant_slug,service) DO UPDATE SET region=excluded.region,config_json=excluded.config_json,secret_enc=excluded.secret_enc,revision=excluded.revision,enabled=1,updated_at=unixepoch()`)
+ ON CONFLICT(tenant_slug,service) DO UPDATE SET region=excluded.region,config_json=excluded.config_json,secret_enc=excluded.secret_enc,revision=excluded.revision,enabled=1,updated_at=unixepoch() ${conflict}`)
  .bind(slug,service,region,JSON.stringify(config),encrypted,revision)];
  if(service==='bookings') {
   writes.push(env.DB.prepare(`INSERT OR IGNORE INTO zoho_calendar_backup(tenant_slug,provider,config_json,secret_enc,enabled)
@@ -88,7 +89,8 @@ export async function saveConnection(env:ZohoEnv,slug:string,service:ZohoService
   ON CONFLICT(tenant_slug) DO UPDATE SET provider='zoho',config_json=excluded.config_json,secret_enc=excluded.secret_enc,enabled=1,updated_at=unixepoch()`)
   .bind(slug,JSON.stringify({...config,host:new URL(REGIONS[region].api).hostname,oauth_connection:true,connection_revision:revision}),marker));
  }
- await env.DB.batch(writes);
+ const [result] = await env.DB.batch(writes);
+ if (mode === "first-link" && result.meta.changes !== 1) throw new ZohoError("zoho_oauth_already_connected",409);
 }
 export async function disconnect(env:ZohoEnv,slug:string,service:ZohoService) {
  const writes=[env.DB.prepare('UPDATE zoho_integrations SET enabled=0,secret_enc=NULL,revision=?,updated_at=unixepoch() WHERE tenant_slug=? AND service=?').bind(crypto.randomUUID(),slug,service)];

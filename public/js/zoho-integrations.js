@@ -31,6 +31,7 @@
           <div class="fld"><label class="l" for="zoho-refresh-token">Refresh Token</label><input id="zoho-refresh-token" type="password" autocomplete="new-password" dir="ltr" maxlength="4096"></div>
         </details>
         <p><label><input id="zoho-share" type="checkbox" required> أوافق على استخدام هذا الحساب لاستكمال طلبات العملاء ومشاركة بيانات التواصل المؤكدة معه.</label></p>
+        <button class="btn" type="button" id="zoho-connect-crm" hidden>ربط Zoho CRM</button>
         <button class="btn" type="submit">حفظ الربط</button>
         <button class="btn o" type="button" id="zoho-verify">فحص OAuth</button>
         <button class="btn o" type="button" id="zoho-disconnect">فصل الربط</button>
@@ -71,6 +72,7 @@
   async function load() {
     const product = $('service').value, current = ++generation;
     hasConnection = false;
+    $('connect-crm').hidden = true;
     clearSecrets();$('share').checked = false;$('auto-sync').checked = false;
     $('export-confirm').checked = false;$('export-status').textContent = '';
     root.querySelectorAll('[data-zoho-service]').forEach(el => el.hidden = el.dataset.zohoService !== product);
@@ -85,7 +87,14 @@
       $('auto-sync').checked = cfg.auto_sync_contacts === true;
       $('region').value = c?.region || 'us';$('module').value = cfg.module || 'Leads';
       for (const [id,key] of [['external-field','external_id_field'],['org','org_id'],['department','department_id'],['booking-service','service_id'],['staff','staff_id']]) $(id).value = cfg[key] || '';
-      $('status').textContent = c?.enabled ? 'بيانات الربط محفوظة. استخدم فحص OAuth ثم اختبر العملية.' : 'الخدمة غير مفعلة.';
+      const connectedStatus = product === 'crm'
+        ? 'بيانات الربط محفوظة. Zoho CRM مربوط. استخدم فحص OAuth للتأكد من الصلاحية.'
+        : 'بيانات الربط محفوظة. استخدم فحص OAuth للتأكد من الصلاحية.';
+      $('status').textContent = c?.enabled ? connectedStatus : 'الخدمة غير مفعلة.';
+      if (product === 'crm' && !hasConnection) {
+        const oauth = await api('integrations/zoho/crm/oauth/status').catch(() => null);
+        if (current === generation) $('connect-crm').hidden = oauth?.available !== true;
+      }
     } catch(error) { if (current === generation) $('status').textContent = error.message; }
     await history();
   }
@@ -121,6 +130,14 @@
     $('export-status').textContent=data.status==='confirmed'?'التصدير مؤكد. رقم السجل: '+data.external_id:'النتيجة معلّقة للمراجعة. راجع Zoho قبل أي محاولة جديدة.';
     await history();
   }
+  $('connect-crm').addEventListener('click',()=>action($('status'),async()=>{
+    if (!$('share').checked) throw new Error('أكد مشاركة بيانات التواصل مع Zoho أولًا.');
+    const data = await api('integrations/zoho/crm/oauth/start','POST',{share_contact:true});
+    const target = new URL(data.authorization_url);
+    if (target.origin !== 'https://accounts.zoho.com' || target.pathname !== '/oauth/v2/auth')
+      throw new Error('رابط تفويض Zoho غير صالح.');
+    location.assign(target.href);
+  }));
   $('export').addEventListener('click',()=>action($('export-status'),()=>exportOrReconcile(false)));
   $('reconcile').addEventListener('click',()=>action($('export-status'),()=>exportOrReconcile(true)));
   $('history-refresh').addEventListener('click',history);
