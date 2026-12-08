@@ -12,6 +12,7 @@ import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
 import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, elevenLabsTtsKey, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
+import { KEMETONE_MODEL, kemetoneCanSpeak, streamKemetoneSpeech, warmKemetone } from "./lib/tts/kemetone";
 import { createLlmModel, resolveLlmProvider } from "./lib/llm-model";
 import {
   resolveTenant,
@@ -100,6 +101,7 @@ export interface Env extends TracingEnv {
   ELEVENLABS_TTS_KEY?: string;
   ELEVENLABS_API_KEY?: string;
   GOOGLE_TTS_API_KEY?: string;
+  KEMETONE_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
   GOOGLE_TTS_STREAM_MODEL?: string;
   GOOGLE_CHIRP_URL?: string;
@@ -149,6 +151,7 @@ const FALLBACK_LLM_TIMEOUT_MS = 4_000;
 const TURN_GENERATION_BUDGET_MS = 11_000;
 const DEEPSEEK_VOICE_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
+const KEMETONE_FIRST_AUDIO_TIMEOUT_MS = 6_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
@@ -413,6 +416,9 @@ export class MizanVoiceAgent extends Agent<Env> {
     await this.syncOperations(connection);
     if(this.sessionClosed)return;
     if(!this.aiPaused)this.startStt(connection);
+    if (!this.aiPaused && !this.cellularGateway && this.env.KEMETONE_API_KEY?.trim()) {
+      this.ctx.waitUntil(warmKemetone());
+    }
     this.operationsTimer=setInterval(()=>{void this.syncOperations(connection).catch(()=>{
       this.aiPaused=true;this.stopStt();
       connection.send(JSON.stringify({type:'handoff',status:'human_required',auto_dial:false}));
@@ -856,7 +862,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     let formInstructionId: string | undefined;
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
     const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
-      !!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt && this.tenantIndustry === "general" &&
+      (!!this.env.KEMETONE_API_KEY?.trim() || (!!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt)) && this.tenantIndustry === "general" &&
       this.cmSession.intent === "inquiry" && !actionSpec?.action && !this.contactPending &&
       !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
     const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
@@ -1253,7 +1259,11 @@ export class MizanVoiceAgent extends Agent<Env> {
       const chirpUrl = this.env.GOOGLE_CHIRP_URL?.trim();
       const chirpToken = this.env.MIZAN_CHIRP_TOKEN?.trim();
       const chirp = chirpUrl && chirpToken ? { url: chirpUrl, token: chirpToken } : undefined;
-      const attempts: Array<{ provider: "google" | "elevenlabs"; model: string; startupMs: number }> = [];
+      const kemetoneKey = this.env.KEMETONE_API_KEY?.trim() ?? "";
+      const attempts: Array<{ provider: "google" | "elevenlabs" | "kemetone"; model: string; startupMs: number }> = [];
+      if (streamOnly && kemetoneKey && kemetoneCanSpeak(reply, this.responseLanguage)) {
+        attempts.push({ provider: "kemetone", model: KEMETONE_MODEL, startupMs: KEMETONE_FIRST_AUDIO_TIMEOUT_MS });
+      }
       if (streamOnly && chirp) {
         attempts.push({ provider: "google", model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
       }
@@ -1292,7 +1302,9 @@ export class MizanVoiceAgent extends Agent<Env> {
 
         try {
           const stats = await voiceTrace.step("stream-speech", "span", () =>
-            provider === "elevenlabs" && elevenConfig
+            provider === "kemetone"
+              ? streamKemetoneSpeech(reply, kemetoneKey, {firstAudioTimeoutMs, timeoutMs: remaining, signal: speechAbort.signal}, forward)
+              : provider === "elevenlabs" && elevenConfig
               ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward, fetch, speechAbort.signal)
               : streamGoogleSpeech(reply, googleKey, {
                   language: this.responseLanguage,
@@ -1315,7 +1327,7 @@ export class MizanVoiceAgent extends Agent<Env> {
               this.googleRetryAt = Date.now() + GOOGLE_RATE_LIMIT_COOLDOWN_MS;
             }
           }
-          console.warn(provider === "google" ? "Google streaming unavailable" : "ElevenLabs streaming unavailable", {
+          console.warn(provider + " streaming unavailable", {
             model,
             partial: sentChunks > 0,
             reason: error instanceof Error ? error.message.slice(0, 100) : "unknown"
