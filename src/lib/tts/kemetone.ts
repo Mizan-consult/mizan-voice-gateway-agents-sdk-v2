@@ -25,7 +25,7 @@ export async function warmKemetone(fetcher: typeof fetch = workerFetch): Promise
 export async function streamKemetoneSpeech(
   text: string,
   apiKey: string,
-  options: { firstAudioTimeoutMs: number; timeoutMs: number; signal?: AbortSignal },
+  options: { firstAudioTimeoutMs: number; timeoutMs: number; idleTimeoutMs?: number; signal?: AbortSignal },
   onAudio: (wav: ArrayBuffer) => void | Promise<void>,
   fetcher: typeof fetch = workerFetch
 ): Promise<{bytes: number; chunks: number}> {
@@ -33,7 +33,13 @@ export async function streamKemetoneSpeech(
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal,controller.signal]) : controller.signal;
   const totalTimer = setTimeout(() => controller.abort(), options.timeoutMs);
+  let timeoutPhase = "first audio";
   const firstTimer = setTimeout(() => controller.abort(), options.firstAudioTimeoutMs);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const resetIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { timeoutPhase = "audio stalled"; controller.abort(); }, options.idleTimeoutMs ?? 15000);
+  };
   let bytes = 0, chunks = 0, carry: number | undefined;
   try {
     const res = await fetcher(BASE + "/v1/tts", {
@@ -73,6 +79,8 @@ export async function streamKemetoneSpeech(
         }
         if (!data.length) continue;
         clearTimeout(firstTimer);
+        timeoutPhase = "completion";
+        resetIdle();
         for (let offset=0;offset<data.length;offset+=9600) {
           if (signal.aborted) throw new Error("KemeTone interrupted");
           await onAudio(pcm16ToWav(data.subarray(offset,offset+9600),24000));
@@ -86,12 +94,13 @@ export async function streamKemetoneSpeech(
     return {bytes,chunks};
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (signal.aborted) throw new Error("KemeTone timed out");
+    if (signal.aborted) throw new Error("KemeTone timed out (" + timeoutPhase + ")");
     if (error instanceof Error && error.message.startsWith("KemeTone ")) throw error;
     throw new Error("KemeTone network or audio error");
   } finally {
     clearTimeout(totalTimer);
     clearTimeout(firstTimer);
+    clearTimeout(idleTimer);
     controller.abort();
   }
 }

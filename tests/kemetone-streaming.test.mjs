@@ -28,4 +28,24 @@ await assert.rejects(streamKemetoneSpeech(text,"key",options,()=>{},async()=>new
 await assert.rejects(streamKemetoneSpeech(text,"key",options,()=>{},async()=>new Response(pcm)),/invalid audio format/);
 await assert.rejects(streamKemetoneSpeech(text,"key",options,()=>{},async()=>new Response(pcm.subarray(0,3),{headers})),/incomplete audio/);
 await warmKemetone(async(url,init)=>{assert.match(url,/\/health$/);assert.equal(init.headers,undefined);return new Response("{}");});
+
+// The startup timeout is no longer the deadline after the first PCM arrives.
+const delayed = (init, delay) => new ReadableStream({
+  start(c) {
+    c.enqueue(pcm.subarray(0,4));
+    const timer=setTimeout(()=>{c.enqueue(pcm.subarray(4));c.close();},delay);
+    init.signal.addEventListener("abort",()=>{clearTimeout(timer);try{c.error(new Error("aborted"));}catch{}},{once:true});
+  }
+});
+const longFrames=[];
+await streamKemetoneSpeech(text,"key",{firstAudioTimeoutMs:20,timeoutMs:500,idleTimeoutMs:300},
+  w=>longFrames.push(Buffer.from(w).subarray(44)),
+  async(_,init)=>new Response(delayed(init,80),{headers}));
+assert.deepEqual(Buffer.concat(longFrames),pcm);
+await assert.rejects(streamKemetoneSpeech(text,"key",{firstAudioTimeoutMs:100,timeoutMs:500,idleTimeoutMs:20},
+  ()=>{},async(_,init)=>new Response(delayed(init,150),{headers})),/audio stalled/);
+const abort = new AbortController();
+await assert.rejects(streamKemetoneSpeech(text,"key",{firstAudioTimeoutMs:100,timeoutMs:500,idleTimeoutMs:300,signal:abort.signal},
+  ()=>abort.abort(new Error("caller interrupted")),async(_,init)=>new Response(delayed(init,100),{headers})),/caller interrupted/);
+
 console.log("KemeTone streaming tests passed");

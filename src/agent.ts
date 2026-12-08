@@ -152,7 +152,9 @@ const FALLBACK_LLM_TIMEOUT_MS = 4_000;
 const TURN_GENERATION_BUDGET_MS = 11_000;
 const DEEPSEEK_VOICE_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
-const KEMETONE_FIRST_AUDIO_TIMEOUT_MS = 6_000;
+const KEMETONE_FIRST_AUDIO_TIMEOUT_MS = 8_000;
+const KEMETONE_COMPLETION_TIMEOUT_MS = 45_000;
+const KEMETONE_IDLE_TIMEOUT_MS = 15_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
@@ -1323,7 +1325,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         try {
           const stats = await voiceTrace.step("stream-speech", "span", () =>
             provider === "kemetone"
-              ? streamKemetoneSpeech(reply, kemetoneKey, {firstAudioTimeoutMs, timeoutMs: remaining, signal: speechAbort.signal}, forward)
+              ? streamKemetoneSpeech(reply, kemetoneKey, {firstAudioTimeoutMs, timeoutMs: KEMETONE_COMPLETION_TIMEOUT_MS, idleTimeoutMs: KEMETONE_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
               : provider === "elevenlabs" && elevenConfig
               ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward, fetch, speechAbort.signal)
               : streamGoogleSpeech(reply, googleKey, {
