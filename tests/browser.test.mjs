@@ -199,7 +199,7 @@ try {
     await page.screenshot({path:'artifacts/call-feedback-'+device+'.png'});
   }
   await page.setViewportSize({width:390,height:844});
-  for (const [status, expected] of [['executing','بينفّذ'],['recorded','اكتمل تسجيل الطلب محليًا'],['failed','تعذّر']]) {
+  for (const [status, expected] of [['executing','بينفّذ'],['recorded','طلبك اتسجّل.'],['failed','تعذّر']]) {
     await page.evaluate(status=>window.__voiceSockets[0].emit({type:'action_feedback',status,detail:'private-fixture'}),status);
     await expect(page.locator(status==='executing'?'#call-phase':'#call-result')).toContainText(expected);
     await expect(page.locator('body')).not.toContainText('private-fixture');

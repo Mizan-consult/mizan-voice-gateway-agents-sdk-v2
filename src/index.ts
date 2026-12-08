@@ -1558,7 +1558,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             if(privateContact.handle(m)){phase.textContent='';return;}
             if(m.type==='action_feedback'){
               if(m.status==='executing'){phase.textContent='ميزان بينفّذ الطلب';result.textContent='';}
-              if(m.status==='recorded'){phase.textContent='';result.textContent='اكتمل تسجيل الطلب محليًا. التصدير لـ CRM أو Desk لسه مش مؤكّد.';}
+              if(m.status==='recorded'){phase.textContent='';result.textContent='طلبك اتسجّل.';}
               if(m.status==='failed'){phase.textContent='';result.textContent='تعذّر تأكيد تنفيذ الطلب.';}
               return;
             }
@@ -1631,7 +1631,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     }
     function endCall(errorText){
       document.getElementById('call-phase').textContent='';
-      if(calling&&!document.getElementById('call-result').textContent)document.getElementById('call-result').textContent='مفيش تأكيد لتصدير نتيجة المكالمة لـ CRM أو Desk.';
+      if(calling&&!document.getElementById('call-result').textContent)document.getElementById('call-result').textContent='المكالمة انتهت.';
       notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
       setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';audioDiagnostics.hidden=true;document.getElementById('latencyMetric').textContent='اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.';muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
       if(timerInt){clearInterval(timerInt);timerInt=null}if(micWatchInt){clearInterval(micWatchInt);micWatchInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}

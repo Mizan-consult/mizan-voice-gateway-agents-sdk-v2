@@ -61,7 +61,7 @@ try {
  // Fixture for an already-confirmed private form. No external media or provider calls.
  await saveCallContact(db,'zoho-fixture',callId,{name:'Synthetic Customer',phone:'01012345678',email:'synthetic@example.test'},env.CONTACT_ENC_KEY);
  await page.locator('#callBtn').click();
- await expect(page.locator('#call-result')).toContainText('مفيش تأكيد');
+ await expect(page.locator('#call-result')).toHaveText('المكالمة انتهت.');
  await page.goto(base+'/fixture-login');
  // The onboarding overlay is unrelated; dismiss through its actual UI if shown.
  const tour=page.locator('#mz-tour-close-btn');if(await tour.isVisible())await tour.click();
