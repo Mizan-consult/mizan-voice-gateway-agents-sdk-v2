@@ -129,12 +129,15 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
     }
     stage = "exchange_code";
     const response = await fetcher(us.accounts+"/oauth/v2/token",{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(8000),
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
       body:new URLSearchParams({grant_type:"authorization_code",client_id:cfg.clientId,
         client_secret:cfg.secret,code:String(body.code),redirect_uri:redirectUri}),
     });
-    if (!response.ok) throw new ZohoError("zoho_oauth_exchange_failed",502);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new ZohoError("zoho_oauth_exchange_failed",502);
+    }
     const tokens = await providerJson(response);
     if (tokens?.api_domain !== us.api || typeof tokens.refresh_token !== "string" || !tokens.refresh_token ||
         typeof tokens.access_token !== "string" || !tokens.access_token) {

@@ -22,7 +22,7 @@ const fakeFetch=async(url,init={})=>{
  if(behavior){const response=await behavior(String(url),init);if(response)return response;}
  const u=new URL(url);
  if(u.pathname==='/oauth/v2/token') {
-  assert.equal(init.redirect,'error');assert.ok(init.signal);
+  assert.ok(['manual','error'].includes(init.redirect));assert.ok(init.signal);
   assert.equal(new URLSearchParams(init.body).get('refresh_token'),creds.refresh_token);
   const region=Object.values(core.REGIONS).find(r=>r.accounts===u.origin);
   return Response.json({access_token:'access-token-example-123',expires_in:3600,api_domain:region.api});

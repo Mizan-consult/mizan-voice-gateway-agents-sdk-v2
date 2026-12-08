@@ -125,7 +125,7 @@ export async function accessToken(env:ZohoEnv,slug:string,service:ZohoService,fe
  const validDomain=(domain:unknown)=>domain===expected || (service==='desk' && domain===region.api);
  if(!forceRefresh && c.access_token && validDomain(c.api_domain) && (c.expires_at??0)>Date.now()+60000)return {row,token:c.access_token,origin:expected};
  let response:Response;
- try {response=await fetcher(region.accounts+'/oauth/v2/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:c.client_id,client_secret:c.client_secret,refresh_token:c.refresh_token})});}
+ try {response=await fetcher(region.accounts+'/oauth/v2/token',{method:'POST',redirect:service==='crm'?'manual':'error',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:c.client_id,client_secret:c.client_secret,refresh_token:c.refresh_token})});}
  catch {throw new ZohoError('zoho_token_unavailable');}
  if(!response.ok){await response.body?.cancel();throw new ZohoError('zoho_token_rejected',409);}
  const data=await providerJson(response);
@@ -142,7 +142,7 @@ export async function zohoRequest(env:ZohoEnv,access:Access,path:string,init:Req
  await assertCurrent(env,access);
  const headers=new Headers(init.headers);headers.set('Authorization','Zoho-oauthtoken '+access.token);
  let response:Response;
- try {response=await fetcher(access.origin+path,{...init,headers,redirect:'error',signal:AbortSignal.timeout(8000)});}
+ try {response=await fetcher(access.origin+path,{...init,headers,redirect:access.row.service==='crm'?'manual':'error',signal:AbortSignal.timeout(8000)});}
  catch {throw new ZohoError('zoho_network_or_timeout');}
  if(!response.ok) {
   await response.body?.cancel();
