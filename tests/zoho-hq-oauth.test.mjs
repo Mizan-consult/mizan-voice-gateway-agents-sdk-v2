@@ -25,10 +25,10 @@ env.ASSETS = {fetch(request) {
   if (!/^\/(css|js|brand)\/[a-z0-9.-]+$/iu.test(path) || !existsSync(file)) return new Response(null,{status:404});
   return new Response(readFileSync(file),{headers:{'Content-Type':path.endsWith('.css')?'text/css':path.endsWith('.js')?'text/javascript':'image/webp'}});
 }};
-const codes = {valid:'test-code-valid', incomplete:'test-code-no-refresh', wrongDomain:'test-code-wrong-domain'};
+const codes = {valid:'test-code-valid', incomplete:'test-code-no-refresh', wrongDomain:'test-code-wrong-domain', unreachable:'test-code-network-failure'};
 const provider = {exchanges:0,refreshes:0,writes:0};
 const originalFetch = globalThis.fetch;
-globalThis.fetch = async (url,init) => {
+globalThis.fetch = async function (url,init) {
   if (String(url) === 'https://www.zohoapis.com/crm/v8/Leads/upsert') {
     provider.writes++;
     assert.equal(init.method,'POST');
@@ -46,9 +46,11 @@ globalThis.fetch = async (url,init) => {
     assert.equal(fields.get('refresh_token'),'synthetic-refresh-token');
     return Response.json({access_token:'synthetic-verified-token',expires_in:3600,api_domain:'https://www.zohoapis.com'});
   }
+  assert.equal(this,globalThis);
   provider.exchanges++;
   assert.equal(fields.get('grant_type'),'authorization_code');
   assert.equal(fields.get('redirect_uri'),redirect);
+  if (fields.get('code') === codes.unreachable) throw new Error('synthetic-client-secret');
   return Response.json({
     access_token:'synthetic-access-token',
     ...(fields.get('code') === codes.incomplete ? {} : {refresh_token:'synthetic-refresh-token'}),
@@ -135,13 +137,26 @@ try {
   assert.equal((await complete(adminCookie,scoped,{code:codes.incomplete})).status,502);
   assert.equal((await complete(adminCookie,scoped)).status,409);
   assert.equal((await complete(adminCookie,await newState(adminCookie),{code:codes.wrongDomain})).status,502);
+  const unreachable = await newState(adminCookie);
+  const originalWarn = console.warn;
+  const events = [];
+  console.warn = (...args) => events.push(args);
+  try {
+    const failed = await complete(adminCookie,unreachable,{code:codes.unreachable});
+    assert.equal(failed.status,503);
+    assert.deepEqual(await failed.json(),{error:'zoho_oauth_unavailable'});
+    assert.deepEqual(events,[['zoho_crm_oauth_completion_failed',{stage:'exchange_code',failure:'unexpected'}]]);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal((await complete(adminCookie,unreachable)).status,409);
   assert.equal((await DB.prepare('SELECT COUNT(*) n FROM zoho_integrations').first()).n,0);
 
   const state = await newState(ownerCookie);
   const replies = await Promise.all([complete(ownerCookie,state),complete(ownerCookie,state)]);
   assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
   for (const result of replies) assert.doesNotMatch(await result.text(),secrets);
-  assert.equal(provider.exchanges,3);
+  assert.equal(provider.exchanges,4);
   const row = await DB.prepare("SELECT config_json,secret_enc FROM zoho_integrations WHERE tenant_slug='mizan-hq' AND service='crm'").first();
   assert.deepEqual(JSON.parse(row.config_json),{module:'Leads',external_id_field:'Mizan_Reference'});
   assert.doesNotMatch(row.secret_enc,secrets);

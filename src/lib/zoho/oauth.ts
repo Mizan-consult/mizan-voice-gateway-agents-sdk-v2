@@ -72,7 +72,7 @@ async function allowed(env: ZohoOAuthEnv, user: SessionUser) {
     .bind(user.id,tenant).first());
 }
 
-export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: SessionUser, fetcher:typeof fetch=fetch) {
+export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: SessionUser, fetcher:typeof fetch=(input,init)=>globalThis.fetch(input,init)) {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === crmOAuthPath + "/status") {
     try {
@@ -84,6 +84,7 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
     }
   }
   if (request.method !== "POST" || request.headers.get("Origin") !== url.origin) return json({error:"Forbidden"},403);
+  let stage = "authorize";
   try {
     const token = sessionToken(request);
     if (!token || !await allowed(env,user)) return json({error:"Forbidden"},403);
@@ -115,6 +116,7 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
         (body.cancelled !== true && (typeof body.code !== "string" || !/^[A-Za-z\d._-]{8,1024}$/u.test(body.code)))) {
       throw new InputError("Invalid OAuth response");
     }
+    stage = "consume_state";
     const pending = await env.DB.prepare(`DELETE FROM zoho_oauth_states_v2
       WHERE state_hash=? AND tenant_slug=? AND actor_id=? AND session_hash=? AND expires_at>unixepoch()
       RETURNING client_hash`).bind(await hash(body.state),tenant,user.id,sessionHash).first<{client_hash:string}>();
@@ -125,6 +127,7 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
         (body.accountsServer != null && body.accountsServer !== us.accounts)) {
       throw new ZohoError("zoho_oauth_region_mismatch",400);
     }
+    stage = "exchange_code";
     const response = await fetcher(us.accounts+"/oauth/v2/token",{
       method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -137,7 +140,9 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
         typeof tokens.access_token !== "string" || !tokens.access_token) {
       throw new ZohoError("zoho_oauth_exchange_failed",502);
     }
+    stage = "recheck_membership";
     if (!await allowed(env,user)) return json({error:"Forbidden"},403);
+    stage = "save_connection";
     await saveConnection(env,tenant,"crm",{
       region:"us", config:{module:"Leads",external_id_field:"Mizan_Reference"}, share_contact:true,
       credentials:{client_id:cfg.clientId,client_secret:cfg.secret,refresh_token:tokens.refresh_token},
@@ -146,6 +151,11 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
   } catch (error) {
     if (error instanceof ZohoError || error instanceof InputError) {
       return json({error:error instanceof ZohoError ? error.code : error.message},error.status);
+    }
+    const failure = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+      ? "timeout" : "unexpected";
+    if (url.pathname === crmOAuthPath + "/complete") {
+      console.warn("zoho_crm_oauth_completion_failed", {stage,failure});
     }
     return json({error:"zoho_oauth_unavailable"},503);
   }
