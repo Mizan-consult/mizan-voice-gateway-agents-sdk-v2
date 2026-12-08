@@ -26,7 +26,7 @@ try {
     await assert.rejects(privacy.encryptPII(plain,{CONTACT_ENC_KEY:invalid}),/32-byte AES key/);
   }
   console.log('PASS existing AES-256 key works interchangeably as hex/base64 without rotation; invalid lengths rejected');
-  for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql'])db.apply(file);
+  for(const file of ['schema.sql','migration-001.sql','migration-002.sql','migration-003.sql','migration-004.sql','migration-005.sql','migration-006.sql','migration-007.sql','migration-008.sql','migration-017.sql'])db.apply(file);
   db.apply('migration-005.sql');
   await db.prepare(`INSERT INTO tenants(id,slug,name,industry,domain,max_concurrent_sessions) VALUES ('a','tenant-a','Example A','general','customer.example',3),('b','tenant-b','Example B','general',NULL,1),('hq','mizan-hq','Mizan Consult','general',NULL,3)`).run();
   await db.prepare(`INSERT INTO tenant_voice_config(tenant_slug,system_prompt) VALUES ('tenant-a','legacy'),('mizan-hq','legacy')`).run();

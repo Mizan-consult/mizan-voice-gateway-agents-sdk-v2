@@ -92,6 +92,42 @@ await test('CRM uses confirmed form only, stable unique external ID, no transcri
  assert.equal(calls.length,count);
  const ledger=JSON.stringify(db.prepare('SELECT * FROM zoho_exports').all());assert.doesNotMatch(ledger,/Synthetic|01012345678|refresh-test|access-token/);
 });
+await test('voice policy is tenant/channel scoped, fails closed and cannot grant an unknown tool',async()=>{
+ const {loadVoiceEnvironment,voiceTools,describeEnvironment}=await importTs('src/agent-env.ts');
+ const {DEFAULT_INTENTS,executeTool,newSession}=await importTs('src/lib/conversation-manager/manager.ts');
+ const names=(state,channel)=>voiceTools(state,channel,DEFAULT_INTENTS,true).map(tool=>tool.name);
+ const limited=await loadVoiceEnvironment(env.DB,'tenant-a'); // Policy migration intentionally absent.
+ assert.equal(limited.limited,true);
+ assert.deepEqual(names(limited,'browser'),[]);
+ db.exec(fs.readFileSync('migration-017.sql','utf8'));
+ db.exec(fs.readFileSync('migration-017.sql','utf8'));
+ db.exec("INSERT INTO tenant_tools VALUES('tenant-a','browser','perform_action',0),('tenant-a','browser','invented',1)");
+ const a=await loadVoiceEnvironment(env.DB,'tenant-a'),b=await loadVoiceEnvironment(env.DB,'tenant-b');
+ assert.ok(!names(a,'browser').includes('perform_action'));
+ assert.ok(!names(a,'browser').includes('invented'));
+ assert.ok(names(b,'browser').includes('perform_action'));
+ assert.ok(!names(b,'phone').includes('perform_action'));
+ const description=describeEnvironment(a,voiceTools(a,'browser',DEFAULT_INTENTS,true));
+ assert.doesNotMatch(description,/perform_action|invented|Synthetic Customer|111111/);
+ assert.match(description,/متاح حسب إيصال/);
+ const denied=await executeTool({allowedTools:new Set(names(a,'browser')),runAction(){assert.fail()}},newSession(),'perform_action',{});
+ assert.match(denied.content,/unavailable/);
+});
+await test('settings projects only safe receipts and rechecks signed account membership',async()=>{
+ const id='feedback-owner';
+ db.prepare("INSERT INTO portal_users(id,tenant_slug,email,password_hash,role) VALUES(?,'tenant-b','feedback@example.test','fixture','clinic_admin')").run(id);
+ const cookie=await auth.createSessionResponse({id,tenantSlug:'tenant-b',email:'feedback@example.test',role:'clinic_admin'},env);
+ const read=()=>worker.fetch(new Request('https://mizanconsult.com/api/client/call-feedback?tenant_slug=tenant-a&session_id=crm-success',{headers:{Cookie:cookie}}),env,{waitUntil(){}});
+ const response=await read();
+ assert.equal(response.headers.get('Cache-Control'),'no-store');
+ const {events}=await response.json();
+ assert.equal(events.length,1);
+ assert.deepEqual(Object.keys(events[0]).sort(),['action','status','time']);
+ assert.equal(events[0].status,'no_receipt');
+ db.prepare("UPDATE portal_users SET role='employee' WHERE id=?").run(id);
+ assert.equal((await read()).status,403);
+ db.prepare('DELETE FROM portal_users WHERE id=?').run(id);
+});
 await test('ambiguous CRM timeout stays pending; explicit reconciliation validates external reference',async()=>{
  await session('crm-timeout');let pendingRef;
  behavior=async(url,init)=>{if(url.endsWith('/Leads/upsert')){pendingRef=JSON.parse(init.body).data[0].Mizan_Reference;throw new Error('provider accepted then lost response');}};

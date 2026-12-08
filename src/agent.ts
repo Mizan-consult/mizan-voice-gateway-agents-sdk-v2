@@ -1,3 +1,4 @@
+import {describeEnvironment, limitedEnvironment, loadVoiceEnvironment, voiceTools} from "./agent-env";
 import { settleCallContact } from "./lib/private-contact";
 import { resolvePrompt } from "./lib/managed-prompts";
 import { promptCatalog } from "./lib/prompt-catalog";
@@ -209,6 +210,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   private tenantName = "ميزان";
   private tenantIndustry = "general";
   private knowledgeContext = "";
+  private voiceEnvironment = limitedEnvironment();
   private businessHours: string | null = null;
   private escalationPhone: string | null = null;
   private industryGuard = "";
@@ -286,8 +288,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.tenantName = this.tenantSlug === "mizan-hq" ? MIZAN_PROFILE.status : tenant.name || this.tenantSlug;
     this.tenantIndustry = tenant.industry || "general";
     this.intents=structuredClone(DEFAULT_INTENTS);
-    const calendar=await this.env.DB.prepare("SELECT provider FROM calendar_integrations WHERE tenant_slug=? AND enabled=1").bind(this.tenantSlug).first<{provider:string}>();
-    if(calendar?.provider==='calcom')for(const intent of this.intents)if(intent.action==='book_appointment'){
+    this.voiceEnvironment = await loadVoiceEnvironment(this.env.DB,this.tenantSlug);
+    if(this.voiceEnvironment.calendar==='calcom')for(const intent of this.intents)if(intent.action==='book_appointment'){
       const email=intent.slots.find(slot=>slot.name==='email');if(email){email.required=true;email.label='attendee email (private form)';}
     }
 
@@ -763,6 +765,10 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
   }
 
+  private sessionTools() {
+    return voiceTools(this.voiceEnvironment, this.cellularGateway ? 'phone' : 'browser', this.intents, Boolean(this.escalationPhone));
+  }
+
   private createToolDeps(): ToolDeps {
     if (!this.callContext) {
       this.callContext = {
@@ -792,31 +798,45 @@ export class MizanVoiceAgent extends Agent<Env> {
       };
     }
 
+    const allowedTools = new Set(this.sessionTools().map(tool=>tool.name));
     return {
+      allowedTools,
       secureContact:true,
       ctx: this.callContext,
       intents: this.intents,
       runAction: async (action, slots, idempotencyKey) => {
+        if (!allowedTools.has("perform_action")) return {ok:false, detail:"Action unavailable for this call."};
         if(this.activeConnection)await this.syncOperations(this.activeConnection);
         if(this.aiPaused || this.sessionClosed)return {ok:false,detail:'Session paused or ended'};
         if (this.contactPaused || this.contactDeclined || !this.privateContact) {
           return {ok:false,detail:"Complete the private on-screen contact form before executing this request."};
         }
-        const privateSlots={...slots,...this.privateContact};
-        const calendar=action==='book_appointment' ? await calendarBooking(this.env,this.tenantSlug!,this.sessionId!,idempotencyKey,privateSlots) : null;
-        if(calendar && !calendar.ok)return calendar;
-        return executeTenantBusinessAction({
-          db: this.env.DB,
-          sessionId: this.sessionId!,
-          tenantSlug: this.tenantSlug!,
-          action,
-          slots: privateSlots,
-          verifiedCalendarBooking:calendar?.ok===true,
-          idempotencyKey,
-          contactEncKey: this.env.CONTACT_ENC_KEY
-        });
+        const notify = (status:string) => {
+          try { this.activeConnection?.send(JSON.stringify({type:'action_feedback',status})); } catch { /* disconnected */ }
+        };
+        notify('executing');
+        try {
+          const privateSlots={...slots,...this.privateContact};
+          const calendar=action==='book_appointment' ? await calendarBooking(this.env,this.tenantSlug!,this.sessionId!,idempotencyKey,privateSlots) : null;
+          if(calendar && !calendar.ok){notify('failed'); return calendar;}
+          const receipt = await executeTenantBusinessAction({
+            db: this.env.DB,
+            sessionId: this.sessionId!,
+            tenantSlug: this.tenantSlug!,
+            action,
+            slots: privateSlots,
+            verifiedCalendarBooking:calendar?.ok===true,
+            idempotencyKey,
+            contactEncKey: this.env.CONTACT_ENC_KEY
+          });
+          notify(receipt.ok ? 'recorded' : 'failed');
+          return receipt;
+        } catch {
+          notify('failed');
+          return {ok:false,detail:'Could not confirm the request.'};
+        }
       },
-      canTransfer: () => Boolean(this.escalationPhone)
+      canTransfer: () => allowedTools.has("transfer_to_human")
     };
   }
 
@@ -855,7 +875,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     }).catch(() => console.error("Could not queue caller turn")));
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
-    const needsContact=Boolean(actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
+    const needsContact=Boolean(toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
     let shortReply = "";
     let llmMs: number | null = null;
@@ -1011,7 +1031,7 @@ export class MizanVoiceAgent extends Agent<Env> {
               parsedTool.input ?? {}
             ));
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
-            if (!this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
+            if (toolDeps.allowedTools?.has("perform_action") && !this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
               this.requestContact(connection);
               formInstructionId=this.contactPending?.id;
               reply=this.responseLanguage === "en"
@@ -1430,11 +1450,14 @@ export class MizanVoiceAgent extends Agent<Env> {
     const toolDeps = this.createToolDeps();
     const safeContext={...toolDeps.ctx,business:{...toolDeps.ctx.business,knowledge:this.tenantSlug === "mizan-hq" ? MIZAN_HQ_FACTS : this.protect(toolDeps.ctx.business.knowledge ?? ""),hours:this.protect(toolDeps.ctx.business.hours ?? "")},callerPhone:null,caller:{firstName:null,title:null,gender:"unknown" as const,lastSummary:null,lastCallAt:null,email:null}};
     const safeSession=JSON.parse(this.protect(JSON.stringify(this.cmSession))) as Session;
-    const liveState = renderLiveState(safeSession, safeContext, this.intents);
+    for (const slot of Object.values(safeSession.slots)) slot.value='[provided]';
+    safeSession.pendingPhoneDigits='';
+    if(safeSession.actionResult) safeSession.actionResult.detail=safeSession.actionResult.ok ? 'Recorded' : 'Unconfirmed';
+    const liveState = renderLiveState(safeSession, safeContext, this.intents) + "\n" + describeEnvironment(this.voiceEnvironment, this.sessionTools());
     return managedSystemPromptVariables({
       industryGuard:this.protect(this.industryGuard),
       tenantCustomization:this.tenantSlug === "mizan-hq" ? "" : this.protect(this.tenantCustomization),
-      escalationPhone: this.escalationPhone,
+      escalationPhone: null,
       ctx: safeContext,
       personContext: {role:"caller"},
       reviewedGuidance: this.reviewedGuidance,

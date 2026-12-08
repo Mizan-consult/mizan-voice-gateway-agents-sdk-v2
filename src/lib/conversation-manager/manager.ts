@@ -435,13 +435,13 @@ function setIntent(s: Session, ctx: CallContext, intents: IntentSpec[], id: stri
 // ---------------------------------------------------------------------------
 const OBJECTIVE: Record<CallState, string> = {
   GREETING:
-    "Open warmly and find out why they called. Collect no personal data yet. As soon as the reason is clear → update_slots(intent=…).",
+    "Open warmly and find out why they called. Collect no personal data yet. Record the intent when permitted.",
   DATA_COLLECTION:
     "Collect ONLY the missing items, one per turn. Read back flagged items once. Never re-ask known items.",
   ACTION:
-    "Execute the request: acknowledge briefly → perform_action → explain the real outcome with details needed by the caller.",
+    "Execute the request: acknowledge briefly and explain the verified outcome.",
   CLOSING:
-    "Recap the verified result naturally. If the caller is done or declines, thank them and end_call without asking another question.",
+    "Recap the verified result naturally. If the caller is done or declines, thank them and close without asking another question.",
   ENDED: "The call is over. Say nothing more."
 };
 
@@ -516,7 +516,7 @@ export function renderLiveState(s: Session, ctx: CallContext, intents: IntentSpe
     if (s.state === "ACTION") {
       L.push(
         sp.action
-          ? `ACTION: ${sp.action} (call perform_action)`
+          ? `ACTION: ${sp.action} (only if authorized)`
           : "ACTION: none — answer from <business_knowledge>; keep the conversation open for follow-up questions"
       );
     }
@@ -529,7 +529,7 @@ export function renderLiveState(s: Session, ctx: CallContext, intents: IntentSpe
   L.push(`TURNS_IN_STATE: ${s.turnsInState}${openInquiry ? " (open inquiry; no collection deadline)" : ` (soft limit ${SOFT_LIMIT[s.state]})`}`);
   if (!openInquiry && s.turnsInState > SOFT_LIMIT[s.state] && s.state !== "ENDED") {
     L.push(
-      "STALLED: too long in this state. Change approach NOW — name the blocker, offer a human callback (intent callback_request) or transfer_to_human."
+      "STALLED: too long in this state. Change approach NOW — name the blocker, offer a human callback (intent callback_request) or request an available handoff."
     );
   }
   L.push("</live_state>");
@@ -558,7 +558,7 @@ export function buildTools(intents: IntentSpec[] = DEFAULT_INTENTS) {
     {
       name: "advance_state",
       description:
-        "Manual transitions only: any→CLOSING, ACTION→DATA_COLLECTION (action failed because of the data), CLOSING→DATA_COLLECTION (after update_slots with the new intent). Normal progress is automatic.",
+        "Request a manual state transition. Allowed transitions: any→CLOSING, ACTION→DATA_COLLECTION (action failed because of the data), CLOSING→DATA_COLLECTION (after update_slots with the new intent). Normal progress is automatic.",
       input_schema: {
         type: "object",
         properties: {
@@ -606,6 +606,7 @@ export interface ActionRunResult {
 }
 
 export interface ToolDeps {
+  allowedTools?: ReadonlySet<string>;
   secureContact?: boolean;
   ctx: CallContext;
   intents: IntentSpec[];
@@ -646,7 +647,7 @@ export function snapshotSession(s: Session, intents: IntentSpec[] = DEFAULT_INTE
           ? "All data ready. Say a short filler line, then call perform_action."
           : "Answer from business knowledge and continue follow-up questions naturally; close only when the caller is done."
         : s.state === "CLOSING"
-          ? "If the caller is finished or said no, thank them and end_call without a question. Otherwise recap any verified next step."
+          ? "If the caller is finished or said no, thank them and end_call without asking another question. Otherwise recap any verified next step."
           : "";
   return {
     state: s.state,
@@ -672,6 +673,7 @@ export async function executeTool(
   name: string,
   input: Record<string, unknown>
 ): Promise<ToolOutcome> {
+  if (d.allowedTools && !d.allowedTools.has(name)) return fail("Tool unavailable for this call.");
   if (s.state === "ENDED") return fail("The call has ended.");
 
   switch (name) {

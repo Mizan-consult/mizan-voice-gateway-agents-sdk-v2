@@ -188,6 +188,22 @@ try {
   await expect(page.locator('#callBtn')).toHaveClass(/active/);
   await expect(page.getByRole('button',{name:'إنهاء المكالمة'})).toBeVisible();
   await expect(page.getByRole('log')).toHaveCount(0);
+  await page.evaluate(()=>window.__voiceSockets[0].emit({type:'status',status:'listening'}));
+  await expect(page.locator('#call-phase')).toHaveText('ميزان بيسمع');
+  await expect(page.locator('#privacy-notice')).not.toHaveAttribute('open','');
+  await expect(page.locator('#call-phase')).toHaveCSS('color','rgb(255, 255, 255)');
+  for (const [device,width,height] of [['android',390,844],['desktop',1440,900]]) {
+    await page.setViewportSize({width,height});
+    await expect(page.locator('#call-phase')).toBeInViewport();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.screenshot({path:'artifacts/call-feedback-'+device+'.png'});
+  }
+  await page.setViewportSize({width:390,height:844});
+  for (const [status, expected] of [['executing','بينفّذ'],['recorded','اكتمل تسجيل الطلب محليًا'],['failed','تعذّر']]) {
+    await page.evaluate(status=>window.__voiceSockets[0].emit({type:'action_feedback',status,detail:'private-fixture'}),status);
+    await expect(page.locator(status==='executing'?'#call-phase':'#call-result')).toContainText(expected);
+    await expect(page.locator('body')).not.toContainText('private-fixture');
+  }
   const normalStatus=await page.locator('#status').evaluate(node=>getComputedStyle(node).clipPath);
   assert.notEqual(normalStatus,'none','routine call status is available to assistive technology only');
   await page.evaluate(()=>{
@@ -306,6 +322,8 @@ try {
   const endedSession=await page.evaluate(()=>new URL(window.__voiceSockets[0].url).searchParams.get('session_id'));
   await page.locator('#callBtn').click();
   await expect.poll(async()=> (await db.prepare('SELECT state FROM voice_admissions WHERE session_id=?').bind(endedSession).first())?.state).toBe('closed');
+  await page.evaluate(()=>window.__voiceSockets[0].emit({type:'action_feedback',status:'executing'}));
+  await expect(page.locator('#call-phase')).toBeEmpty();
   await page.goto(base+'/host');await page.getByRole('button',{name:'فتح نافذة المكالمة'}).click();
   await expect(page.locator('iframe')).toBeVisible();const frame=page.frameLocator('iframe');
   await expect(frame.locator('#voice-privacy-ack')).toBeVisible();

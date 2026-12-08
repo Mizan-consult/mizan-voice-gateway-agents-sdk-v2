@@ -327,6 +327,7 @@
       <!-- 8. VOICE SETTINGS -->
       <div id="page-zoho" class="page" hidden><div class="hd"><div><h1>تكاملات Zoho</h1><p>اربط المتابعة والدعم والحجز بحساب منشأتك</p></div></div><div id="zoho-integrations"></div></div>
       <div id="page-settings" class="page" hidden>
+        <section class="card"><h3>نتائج المكالمات</h3><div id="call-feedback" aria-live="polite"></div><a href="#page-zoho" onclick="showPage('zoho',document.querySelector('[data-page=zoho]'));return false">فتح تكاملات Zoho</a></section>
         <div class="hd"><div><h1>إعدادات الصوت</h1><p>خصّص صوت المساعد وشخصيته وتعليمات منشأتك الإضافية</p></div><span class="bd wip">حالة الخدمة الصوتية تُفحص عند بدء الاتصال</span></div>
         <div class="g2" style="grid-template-columns:1.5fr 1fr">
           <div style="display:flex;flex-direction:column;gap:20px">
@@ -499,7 +500,7 @@ function showPage(name, navEl) {
   if (name === 'performance') loadOverview();
   if (name === 'billing') loadBillingUsage();
   if (name === 'knowledge') loadKnowledge();
-  if (name === 'settings') loadSettings();
+  if (name === 'settings') { loadSettings(); loadCallFeedback(); }
   if (name === 'zoho') window.MizanZoho?.load();
   if (name === 'links') loadLinks();
   if (name === 'voice-devices') loadVoiceDevices();
@@ -967,6 +968,27 @@ async function saveKnowledgeItem() {
   } catch (e) {
     showToast('لم يتم حفظ بند المعرفة. حاول مجدداً.');
   }
+}
+
+async function loadCallFeedback() {
+  const container = document.getElementById('call-feedback');
+  container.textContent = 'بنحمّل النتائج…';
+  try {
+    const response = await fetch('/api/client/call-feedback',{credentials:'same-origin',cache:'no-store'});
+    if(response.status===403){container.textContent='عرض السجل محتاج صلاحية إدارة الحساب.';return;}
+    if(!response.ok)throw new Error();
+    const {events} = await response.json();
+    const rows = events.map(event => {
+      const row = document.createElement('p');
+      const action = event.action==='CRM' ? 'تصدير لـ CRM' : event.action==='Desk' ? 'فتح تذكرة Desk' : 'متابعة المكالمة';
+      const result = event.status==='confirmed' ? 'اكتمل — وصل تأكيد من الخدمة' :
+        event.status==='pending' ? 'معلّق — مستنيين تأكيد الخدمة' : 'مفيش تصدير مؤكّد لـ CRM أو Desk';
+      row.textContent = action+' · '+result+' · '+new Date(event.time*1000).toLocaleString('ar-EG');
+      return row;
+    });
+    container.replaceChildren(...rows);
+    if(!rows.length)container.textContent='لسه مفيش مكالمات مسجلة.';
+  } catch {container.textContent='تعذّر تحميل نتائج المكالمات.';}
 }
 
 async function loadSettings() {
