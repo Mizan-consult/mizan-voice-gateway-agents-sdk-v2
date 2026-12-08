@@ -15,7 +15,7 @@
 name = "mizan-voice-gateway"
 main = "src/index.ts"
 compatibility_date = "2026-11-08"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
 # Deliberately off: the only public hostnames are the two Custom Domains below.
 # Do not set this to true; a second workers.dev hostname serving the same app is
