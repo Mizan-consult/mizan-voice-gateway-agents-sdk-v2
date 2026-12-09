@@ -26,7 +26,7 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
         .bind(msg.tenantSlug,occurredAt,eventId);
       break;
     case 'end_session':
-      mutation = env.DB.prepare(`UPDATE call_sessions SET call_status = 'completed', ended_at = ?
+      mutation = env.DB.prepare(`UPDATE call_sessions SET call_status = 'completed', ended_at = MAX(started_at,?)
         WHERE id = ? AND tenant_slug = ? AND ended_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)`)
         .bind(occurredAt,msg.sessionId,msg.tenantSlug,eventId);
