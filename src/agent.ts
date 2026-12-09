@@ -62,6 +62,7 @@ import {
   type CallOutcome
 } from "./lib/conversation-manager/db";
 import { MAX_CALL_SECONDS, releaseVoiceCall } from "./lib/voice-access";
+import { enqueueCallJob } from "./lib/background-outbox";
 import {MIZAN_PROFILE,MIZAN_HQ_FACTS} from "./lib/mizan-profile";
 import {validatePrivateContact,saveCallContact,maskContactText,type PrivateContact} from "./lib/private-contact";
 import { redactPII } from "./lib/crypto";
@@ -846,14 +847,14 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     // A supplied phone is not identity verification: never load another caller's history.
-    if (!this.cellularGateway) this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send({
+    if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
       type: "record_turn",
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
       speaker: "caller",
       transcript: redactPII(transcript),
       turnIndex: this.turnCount
-    }).catch(() => console.error("Could not queue caller turn")));
+    }));
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(outcomes.some(outcome => !outcome.isError) && toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
@@ -1072,7 +1073,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     const playbackResult = remainingSpeech
       ? await this.playVoicePart(connection, remainingSpeech, voiceTrace, audio, turnStart, llmMs, operationsEpoch, streamOnly)
       : earlyResult;
-    if (!this.cellularGateway) this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send({
+    if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
       type: "record_turn",
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
@@ -1082,7 +1083,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       firstAudioMs: audio.turnToFirstAudioMs,
       occurredAt: Math.floor(turnStart / 1000),
       turnIndex: agentTurnIndex
-    }).catch(() => console.error("Could not queue assistant turn")));
+    }));
 
     if (!this.sessionClosed && !this.aiPaused && operationsEpoch === this.operationsEpoch && !audio.controller.signal.aborted) {
       if (audio.chunks && (playbackResult !== "complete" || incompleteGeneration)) {
@@ -1478,9 +1479,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       { type: "end_session", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId, outcome: outcomeRecord },
       { type: "record_usage", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId },
     ];
-    await Promise.all(closeMessages.map(message => this.env.BACKGROUND_QUEUE.send(message).catch(() => {
-      console.warn("Could not enqueue call close event", { type: message.type });
-    })));
+    await Promise.all(closeMessages.map(message => enqueueCallJob(this.env,message)));
 
     if (hasAssistantTurn && !this.cellularGateway) {
       const evalState: ConversationState = {
