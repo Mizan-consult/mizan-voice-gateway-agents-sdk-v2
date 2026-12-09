@@ -103,7 +103,7 @@ export async function bookingAvailability(env:ZohoEnv,slug:string,date:string,fe
  return {date,slots:value.data,time_zone:value.time_zone};
 }
 /** Called only after the existing session authentication or super-admin gate. */
-export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:string,fetcher:typeof fetch=fetch):Promise<Response|null> {
+export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:string,fetcher:typeof fetch=fetch,actorId?:string):Promise<Response|null> {
  const url=new URL(request.url),p=url.pathname;
  const setup=p.match(/^\/api\/client\/integrations\/zoho\/(crm|desk|bookings|billing)(?:\/(verify|availability))?$/);
  const exportMatch=p.match(/^\/api\/client\/sessions\/([\w-]{1,128})\/zoho\/(crm|desk|billing)(?:\/(reconcile|review|approve|reject))?$/);
@@ -134,16 +134,18 @@ export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:strin
     const service=exportMatch[2] as 'crm'|'desk'|'billing';
     const action=exportMatch[3];
     if(service==='billing') {
-     const reviewerId=String(b.reviewer_id??''),reviewerRole=role;
-     if(action==='review')return submitBillingForReview(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
-     if(action==='approve')return approveBilling(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
-     if(action==='reject')return rejectBilling(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
-     return createBillingDraft(env,slug,exportMatch[1],fetcher);
+     const reviewerId=actorId,reviewerRole=role;
+     if(!reviewerId)throw new InputError('Authenticated reviewer required',403);
+     if(action==='review')return await submitBillingForReview(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
+     if(action==='approve')return await approveBilling(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
+     if(action==='reject')return await rejectBilling(env,slug,exportMatch[1],reviewerId,reviewerRole,fetcher);
+     if(action)throw new InputError('Unsupported billing action',405);
+     return await createBillingDraft(env,slug,exportMatch[1],b);
     }
     if(b.confirm!==true||Object.keys(b).some(k=>!['confirm','external_id'].includes(k)))throw new InputError('Explicit export confirmation required');
     return action?await reconcile(env,slug,exportMatch[1],service,b.external_id,fetcher):await exportSession(env,slug,exportMatch[1],service,fetcher);
    }
-   if(billingStatus&&request.method==='GET')return getBillingStatus(env,slug,billingStatus[1],fetcher);
+   if(billingStatus&&request.method==='GET')return await getBillingStatus(env,slug,billingStatus[1],fetcher);
    return json({error:'Method not allowed'},405);
  }catch(error) {
   if(error instanceof InputError)return json({error:error.message},error.status);

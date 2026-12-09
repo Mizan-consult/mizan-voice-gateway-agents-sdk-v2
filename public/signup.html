@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>اشتراك ميزان</title>
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/account.js" defer></script>
+</head>
+<body data-account-flow="signup">
+<header class="nav">
+  <a class="brand" href="/"><img src="/brand/mizan-mark.webp" width="42" height="42" alt="">ميزان</a>
+  <a href="/login">تسجيل الدخول</a>
+</header>
+<main class="account-layout">
+  <aside class="account-summary">
+    <h2>ميزان للأعمال</h2>
+    <p>مساعد لمنشأتك يرد على مكالمات الويب ورسائل تليجرام بالمصري.</p>
+    <dl data-plan-summary hidden>
+      <div><dt>الاشتراك</dt><dd data-plan-price></dd></div>
+      <div><dt>المكالمات</dt><dd data-plan-voice></dd></div>
+      <div><dt>الرسائل</dt><dd data-plan-messages></dd></div>
+      <div><dt>المكالمات المتزامنة</dt><dd data-plan-concurrency></dd></div>
+    </dl>
+    <a class="account-demo" href="/c/mizan-hq">جرّب مكالمة صوتية</a>
+  </aside>
+  <div class="account-card card">
+    <h1 id="account-heading" tabindex="-1">اشتراك ميزان</h1>
+    <p class="notice" id="account-test" hidden>وضع اختبار الدفع. استخدم بيانات الاختبار المعتمدة.</p>
+    <p id="account-feedback" role="status" aria-live="polite">جاري تحميل الاشتراك…</p>
+    <form id="account-link" hidden>
+      <label for="account-email">بريد العمل</label>
+      <input id="account-email" name="email" type="email" dir="ltr" autocomplete="email" maxlength="254" required>
+      <button class="btn" type="submit">أرسل رابط التأكيد</button>
+    </form>
+    <div id="account-verification" hidden>
+      <button class="btn" id="account-verify" type="button">أكّد البريد</button>
+    </div>
+    <form id="account-checkout" hidden>
+      <label for="account-organization">اسم المنشأة</label>
+      <input id="account-organization" name="organization" autocomplete="organization" minlength="2" maxlength="120" required>
+      <div class="account-fields">
+        <label>اسم صاحب الحساب
+          <input name="name" autocomplete="name" minlength="2" maxlength="100" required>
+        </label>
+        <label>الموبايل بصيغة دولية
+          <input name="phone" type="tel" dir="ltr" placeholder="+20" autocomplete="tel" maxlength="24" required>
+        </label>
+      </div>
+      <label for="account-password">كلمة مرور جديدة</label>
+      <input id="account-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <label class="check"><input name="consent" type="checkbox" required>
+        <span>أوافق على <a href="/terms" target="_blank" rel="noopener">شروط الاشتراك</a> والتجديد التلقائي كل 30 يومًا بالسعر المعروض. أقدر أوقف التجديد من بوابة المنشأة.</span>
+      </label>
+      <button class="btn" type="submit">تابع للدفع على Paymob</button>
+    </form>
+    <div class="actions" id="account-payment-actions" hidden>
+      <a class="btn" id="account-resume" hidden>كمّل الدفع</a>
+      <button class="btn outline" id="account-refresh" type="button">تحقق من حالة الدفع</button>
+    </div>
+    <a class="btn" id="account-sign-in" href="/login" hidden>ادخل بوابة المنشأة</a>
+    <p class="account-alternative"><a href="/#contact">تواصل مع ميزان أو اطلب عرض سعر مخصص</a></p>
+  </div>
+</main>
+</body>
+</html>

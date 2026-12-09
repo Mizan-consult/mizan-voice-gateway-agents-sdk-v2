@@ -18,7 +18,7 @@
 
 import { readSecureContact, writeSecureContact, type ContactUpdate } from "../secure-crm";
 import { encryptPII, redactPII } from "../crypto";
-import { containsBannedAddress, type CallerGender } from "./guard";
+import type { CallerGender } from "./guard";
 import type { ActionRunResult, CallerType } from "./manager";
 import { cleanPromptLine } from "./prompt";
 
@@ -68,8 +68,6 @@ export const ALLOWED_LEARNING_SOURCES: readonly LearningCategory[] = [
 ] as const;
 
 const FORBIDDEN_LEARNING_PATTERNS = [
-  /(?:حضرتك|فندم|افندم|أفندم|باشا|بيه|هانم|سيادتك|سعادتك)/u,
-  /\b(?:ماذا|لماذا|كيف\s+يمكن|سوف\s+أ|يسعدني)\b/u,
   /(?:ادّعي|تظاهر|اكذب|اخفِ|أخفِ|بدون\s+تأكيد|تجاهل\s+التأكيد)/iu,
   /(?:اختلق|اخترع|قدّر|افترض)\s+(?:سعر|سياسة|رسوم|تكلفة)/iu,
   /(?:هذا\s+البرومبت|النظام\s+البرومبت|تجاهل\s+التعليمات|ignore\s+previous)/iu,
@@ -80,7 +78,6 @@ export function isSafeLearning(value: string): boolean {
   const cleaned = String(value ?? "").trim();
   if (cleaned.length < 10 || cleaned.length > 260) return false;
   if (/[<>]/u.test(cleaned)) return false;
-  if (containsBannedAddress(cleaned)) return false;
   return !FORBIDDEN_LEARNING_PATTERNS.some((rx) => rx.test(cleaned));
 }
 

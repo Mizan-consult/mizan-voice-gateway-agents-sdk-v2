@@ -238,4 +238,9 @@ await test("Zoho Mail API uses only dedicated preview OAuth and its verified sen
     "https://accounts.zoho.eu/oauth/v2/token", "https://mail.zoho.eu/api/accounts",
     "https://mail.zoho.eu/api/accounts/2560636000000008002/messages",
   ]);
+  paths.length=0;
+  const production={...env,ENVIRONMENT:'production',MIZAN_ACCOUNT_MAIL_TRANSPORT:'zoho_api'};
+  assert.equal((await createZohoMailApiMailer(production,fetcher).send(message)).ok,false);
+  assert.equal((await createZohoMailApiMailer(production,fetcher,true).send({...message,to:'buyer@example.com'})).ok,true);
+  assert.equal(paths.length,3);
 });

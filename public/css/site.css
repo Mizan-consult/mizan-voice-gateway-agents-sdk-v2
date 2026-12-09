@@ -39,3 +39,50 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
   .hero .actions { margin-block-end: 0; }
   .hero .visual { border-radius: 18px; }
 }
+
+/* Subscription, checkout and account recovery */
+.account-layout {
+  max-width: 1040px;
+  margin-inline: auto;
+  padding: clamp(24px, 7vw, 88px) clamp(16px, 4vw, 40px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+  gap: clamp(16px, 3vw, 36px);
+  align-items: start;
+}
+.account-summary {
+  padding: clamp(20px, 3vw, 32px);
+  border-radius: 18px;
+  background: var(--navy);
+  color: #fff;
+}
+.account-summary h2 { font-size: 25px; }
+.account-summary p { color: #e3eff7; }
+.account-summary dl { margin-block: 24px; }
+.account-summary dl div, .public-plan dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 8px;
+  border-block-start: 1px solid #b6ced35e;
+}
+.account-summary dd, .public-plan dd { margin: 0; font-weight: 700; }
+.account-demo { color: #a1eff2; }
+.account-card h1 { font-size: clamp(25px, 3.5vw, 34px); }
+.account-card form { gap: 8px; }
+.account-card form > input, .account-fields { margin-block-end: 9px; }
+.account-card form .btn { margin-block-start: 8px; }
+.account-card .actions, .account-alternative { margin-block-end: 0; }
+.account-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.account-reset { grid-template-columns: minmax(0, 520px); justify-content: center; }
+.public-plan { display: flex; gap: 20px; justify-content: space-between; align-items: center; margin-block-end: 36px; }
+.public-plan h2 { margin: 0; }
+.public-plan p { font-size: 18px; font-weight: 700; color: var(--teal); }
+.public-plan dl { display: grid; gap: 8px; margin: 0; }
+.hero #home-voice-demo.outline { background: #fff; color: var(--navy); border-color: var(--line); }
+@media (max-width: 720px) {
+  .account-layout { grid-template-columns: minmax(0, 1fr); }
+  .account-layout > .account-card { grid-row: 1; }
+  .account-fields { grid-template-columns: minmax(0, 1fr); }
+  .public-plan { flex-wrap: wrap; }
+}

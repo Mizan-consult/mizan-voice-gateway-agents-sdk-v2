@@ -1,3 +1,4 @@
+import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
 // ============================================================================
 // Mizan Voice Gateway — Worker Entry Point (Agents SDK v2)
@@ -32,6 +33,13 @@ import { processBackgroundMessage } from "./lib/background";
 import { recoverLearningObservations } from "./lib/learning-observation";
 import { learningReviewApi, learningReviewKeyPath } from "./lib/learning-review";
 import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
+import { zohoMailer } from './lib/mail/zoho';
+import { cleanAccountLinks } from './lib/subscriptions/accounts';
+import { paymobWebhook, publicAccountApi, subscriptionApi, type CommerceEnv } from './lib/subscriptions/api';
+import { reconcileCommerce } from './lib/subscriptions/ledger';
+import { customerMessagingApi, customerTelegramWebhook } from './lib/customer-messaging/api';
+import { processCustomerMessage, receiveMetaCustomerMessage, recoverCustomerMessages, type CustomerEnv } from './lib/customer-messaging/messages';
+import { enabledChannel } from './lib/customer-messaging/providers';
 
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
@@ -46,7 +54,7 @@ import {companyApi,runCompany,type FleetBindings} from './lib/company';
 
 import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
 
-interface Env extends FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv {
+interface Env extends AnalyticsEnv, FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -105,10 +113,23 @@ export default {
 
     if (url.pathname === crmOAuthPath + '/callback' && request.method === 'GET') return zohoOAuthCallbackPage(url);
 
-    if (url.pathname === '/webhooks/telegram') return handleTelegramWebhook(request, env);
-    if (url.pathname === '/webhooks/meta/whatsapp' && env.COMPANY_OPERATIONS === 'enabled') return whatsappWebhook(request,env);
+    const paymentHook = url.pathname.match(/^\/webhooks\/paymob\/(sandbox|live)\/(transaction|subscription)$/u);
+    if (paymentHook) return paymobWebhook(request, env, paymentHook[1] === 'live' ? 'live' : 'sandbox', paymentHook[2]);
 
-    if (url.pathname === '/webhooks/meta/messenger' && env.COMPANY_OPERATIONS === 'enabled') return messengerWebhook(request,env,ctx);
+    const customerTelegram = url.pathname.match(/^\/webhooks\/customer\/telegram\/([^/]+)$/u);
+    if (customerTelegram) return customerTelegramWebhook(request, env, customerTelegram[1]);
+    if (url.pathname === '/webhooks/telegram') return handleTelegramWebhook(request, env);
+    const legacyMeta = env.COMPANY_OPERATIONS === 'enabled';
+    if (url.pathname === '/webhooks/meta/whatsapp') {
+      const customer = enabledChannel(env, 'whatsapp');
+      if (customer || legacyMeta) return whatsappWebhook(request, env,
+        customer ? event => receiveMetaCustomerMessage(env, 'whatsapp', event) : undefined, legacyMeta);
+    }
+    if (url.pathname === '/webhooks/meta/messenger') {
+      const customer = enabledChannel(env, 'messenger');
+      if (customer || legacyMeta) return messengerWebhook(request, env, ctx,
+        customer ? event => receiveMetaCustomerMessage(env, 'messenger', event) : undefined, legacyMeta);
+    }
 
     // CORS preflight
     if (request.method === "OPTIONS") {
@@ -163,7 +184,7 @@ export default {
         status: 200,
         headers: {
           "Content-Type": embeddedAsset.contentType,
-          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
+          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html", "/signup", "/checkout/return", "/reset-password"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
           ...securityHeaders
         }
       });
@@ -180,13 +201,14 @@ export default {
   async queue(batch: MessageBatch<BackgroundMessage>, env: Env): Promise<void> {
     for (const message of batch.messages) {
       try {
-        await processBackgroundMessage(message.body, env);
+        if (message.body.type === 'customer_message') await processCustomerMessage(env, message.body);
+        else await processBackgroundMessage(message.body, env);
         message.ack();
       } catch (err) {
         console.error("Background task failed:", {
           messageId: message.id,
-          error: message.body?.type === "observe_learning"
-            ? "Observation transaction failed"
+          error: message.body?.type === 'customer_message' ? 'Customer inbox transaction failed'
+            : message.body?.type === "observe_learning" ? "Observation transaction failed"
             : err instanceof Error ? err.message : String(err),
         });
         message.retry({ delaySeconds: 30 });
@@ -207,6 +229,8 @@ export default {
         console.error("Could not recover pending learning observations");
       }),
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
+      ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), reconcileCommerce(env)] : []),
+      recoverCustomerMessages(env),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
     ]));
   },
@@ -258,7 +282,7 @@ async function handleVoiceWebSocket(
   if (!ticket || (ticket.device && !allowedDeviceTenants(env).includes(slug))) {
     return new Response("Invalid or expired call ticket", {status:403, headers:securityHeaders});
   }
-  if (!await claimVoiceCall(env.DB, slug, sessionId, ticket.device)) {
+  if (!await claimVoiceCall(env.DB, slug, sessionId, ticket.device, tenant.plan_tier === 'self_serve')) {
     return new Response("Call ticket already used or expired", {status:409, headers:securityHeaders});
   }
 
@@ -316,7 +340,8 @@ async function handleApi(
       const tenant = await resolveTenant(body.slug,env);
       if (!tenant) return json({error:"Tenant not found"},404);
       const ipKey = await privateVoiceKey(env.SESSION_SECRET,request.headers.get("CF-Connecting-IP") || "unknown");
-      const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,tenant.max_concurrent_sessions,url.origin,env.SESSION_SECRET);
+      const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,tenant.max_concurrent_sessions,url.origin,env.SESSION_SECRET,
+        10, undefined, tenant.plan_tier === 'self_serve');
       return ticket ? json(ticket) : json({error:"Call capacity or usage budget exceeded"},429,{"Retry-After":"60"});
     }
     if(path==='/api/voice/end' && request.method==='POST') {
@@ -329,6 +354,9 @@ async function handleApi(
     if (path === "/api/public/quote-requests" && request.method === "POST") {
       return json(await submitQuote(await request.json<Record<string,unknown>>(),request.headers.get("CF-Connecting-IP") || "unknown",env),202);
     }
+    const accountResponse = await publicAccountApi(request, env, url, () => env.ENVIRONMENT === 'production' && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === 'zoho_api'
+      ? createZohoMailApiMailer(env,fetch,true) : zohoMailer(env));
+    if (accountResponse) return accountResponse;
     // Portal auth
     if (path === "/api/client/auth/login" && request.method === "POST")
       return await portalLogin(request, env);
@@ -377,11 +405,13 @@ async function portalLogin(request: Request, env: Env): Promise<Response> {
     return json({ error: "محاولات كثيرة. حاول لاحقاً." }, 429, { "Retry-After": String(retryAfter) });
   }
 
+  const revision = env.MIZAN_ACCOUNT_ORIGIN
+    ? ', (SELECT revision FROM account_session_revisions WHERE user_id=portal_users.id) AS revision' : '';
   const user = await env.DB.prepare(
-    `SELECT id, tenant_slug, email, password_hash, role FROM portal_users WHERE email = ?`
+    `SELECT id, tenant_slug, email, password_hash, role${revision} FROM portal_users WHERE email = ?`
   )
     .bind(email)
-    .first<{ id: string; tenant_slug: string; email: string; password_hash: string; role: string }>();
+    .first<{ id: string; tenant_slug: string; email: string; password_hash: string; role: string; revision?: string | null }>();
 
   if (!user || !(await verifyPassword(password, user.password_hash))) {
     await recordFailedLogin(env, rateKeys, now);
@@ -396,7 +426,7 @@ async function portalLogin(request: Request, env: Env): Promise<Response> {
     tenantSlug: user.tenant_slug,
   };
 
-  const setCookie = await createSessionResponse(sessionUser, env);
+  const setCookie = await createSessionResponse(sessionUser, env, user.revision);
   return json({ user: sessionUser }, 200, { "Set-Cookie": setCookie });
 }
 
@@ -421,6 +451,12 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const slug = user.tenantSlug;
   const path = url.pathname;
   if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
+  if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
+  if (path === '/api/client/subscription' || path.startsWith('/api/client/subscription/')) {
+    return subscriptionApi(request, env, url, user);
+  }
+  const messaging = await customerMessagingApi(request, env, url, user);
+  if (messaging) return messaging;
   if (path === "/api/client/call-feedback" && request.method === "GET") {
     const headers = {"Cache-Control":"no-store"};
     try {
@@ -442,7 +478,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   if (learning) return learningReviewApi(request,env.DB,slug,user,
     learning[1] ? {version:learning[1],fingerprint:learning[2]} : null);
   if (path === crmOAuthPath + "/start" || path === crmOAuthPath + "/complete" || path === crmOAuthPath + "/status") return crmOAuth(request,env,user);
-  const zoho=await zohoApi(request,env,slug,user.role);
+  const zoho=await zohoApi(request,env,slug,user.role,fetch,user.id);
   if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
@@ -478,7 +514,8 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   // Current tenant administrators manage their own devices; reuse the existing registry.
-  const clientDevice = path.match(/^\/api\/client\/voice-devices(?:\/(dv_[0-9a-f-]{36})\/(rotate|revoke))?$/u);
+  const clientDevice = path === '/api/client/voice-devices' ? [path]
+    : path.match(/^\/api\/client\/voice-devices\/(dv_[0-9a-f-]{36})\/(rotate|revoke)$/u);
   const callbackReview = path.match(/^\/api\/client\/voice-devices\/callbacks\/([^/]+)\/review$/u);
   if (clientDevice || callbackReview) {
     const member = await env.DB.prepare(`SELECT 1 AS ok FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
@@ -772,6 +809,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if (user.role !== "super_admin") return json({ error: "Forbidden" }, 403);
 
   const path = url.pathname;
+  if (path === "/api/admin/analytics") return analyticsApi(request, env, user, "admin");
   if (path === "/api/admin/preview/zoho-mail/test") {
     if (!["preview", "staging"].includes(env.ENVIRONMENT ?? "") || env.ZOHO_MAIL_TRANSPORT !== "api") {
       return json({ error: "Not found" }, 404);
@@ -837,7 +875,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if(zohoMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(zohoMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+zohoMatch[2];
-    return await zohoApi(new Request(mapped,request),env,zohoMatch[1],user.role) ?? json({error:'Not found'},404);
+    return await zohoApi(new Request(mapped,request),env,zohoMatch[1],user.role,fetch,user.id) ?? json({error:'Not found'},404);
   }
   if(opsMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(opsMatch[1]).first())return json({error:'Tenant not found'},404);

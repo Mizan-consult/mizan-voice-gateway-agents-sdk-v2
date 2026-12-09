@@ -1,37 +1,4 @@
-import { compilePrompt, type PromptVariables } from "../managed-prompts";
-import { promptCatalog } from "../prompt-catalog";
-// ============================================================================
-// Mizan Conversation Manager — Prompt Assembly & Context Rendering
-// ============================================================================
-// Ports the archive's 3-block system prompt design (STATIC, PER-CALL, LIVE)
-// and tag-spoofing sanitization (`clean` / `cleanBlock`) while integrating with
-// Mizan Voice Gateway v2's multi-layer config (global identity, industry guards,
-// tenant customization, knowledge base, and person address policy).
-// ============================================================================
-
-import {MIZAN_HQ_FACTS} from "../mizan-profile";
-import { STOCK_VOICE_LINES_BLOCK } from "../clips/registry";
-import type { CallContext, CallState, CallerType } from "./manager";
-import { resolvePersonAddressPolicy, type PersonTitleContext } from "./guard";
-
-export interface SystemBlock {
-  type: "text";
-  text: string;
-  cache_control?: { type: "ephemeral" };
-}
-
-export interface StructuredLearning {
-  id?: string;
-  scope?: "global" | "tenant";
-  key?: string;
-  category: string;
-  applies_state?: CallState | null;
-  applies_caller?: CallerType | null;
-  instruction: string;
-  example_ar?: string | null;
-  confidence: number;
-  support_count?: number;
-}
+import type { CallContext } from "./manager";
 
 // Anything originating from callers, CRM, or evaluator is untrusted DATA:
 // strip angle brackets (no XML/tag spoofing), flatten whitespace, cap length.
@@ -66,8 +33,6 @@ export function buildClock(tz = "Africa/Cairo", now = new Date()): CallContext["
   return { todayIso, weekday, localTime, timezone: tz, greetingWord };
 }
 
-export const STATIC_MASTER_RULES = promptCatalog["mizan-voice-turn"].split("\n\n{{call_context}}")[0];
-
 export function renderCallContext(c: CallContext): string {
   const lines = [
     `business_name: ${cleanPromptLine(c.business.name, 80)}`,
@@ -76,10 +41,9 @@ export function renderCallContext(c: CallContext): string {
     `agent_gender: ${c.business.agentGender}`,
     `direction: ${c.direction}`,
     `caller_type: ${c.callerType}`,
-    `caller_first_name: ${cleanPromptLine(resolvePersonAddressPolicy({callerName:c.caller.firstName}).firstName, 40) || "unknown"}`,
+    `caller_first_name: ${"unknown"}`,
     `caller_gender: ${c.caller.gender}`,
     `last_interaction_summary: ${cleanPromptLine(c.caller.lastSummary, 300) || "none"}`,
-    `greeting_word_for_now: ${c.clock.greetingWord}`,
     "<business_knowledge>",
     cleanPromptBlock(c.business.knowledge, 4000) ||
       "No knowledge base provided: do not state prices, policies or availability.",
@@ -87,115 +51,6 @@ export function renderCallContext(c: CallContext): string {
   ];
   return lines.join("\n");
 }
-
-export function renderLearnings(ls: Array<string | StructuredLearning>): string {
-  if (!ls.length) return "(none yet)";
-
-  const normalized: StructuredLearning[] = ls.map((item) =>
-    typeof item === "string"
-      ? { category: "flow", instruction: item, confidence: 0.8, applies_state: null }
-      : item
-  );
-
-  const order = ["ANY", "GREETING", "DATA_COLLECTION", "ACTION", "CLOSING"];
-  const groups = new Map<string, StructuredLearning[]>();
-  for (const l of normalized) {
-    const g = l.applies_state ?? "ANY";
-    groups.set(g, [...(groups.get(g) ?? []), l]);
-  }
-
-  const out: string[] = [];
-  for (const g of order) {
-    const items = groups.get(g);
-    if (!items?.length) continue;
-    out.push(`[${g === "ANY" ? "ALL STATES" : g}]`);
-    for (const l of items) {
-      const rule = cleanPromptLine(l.instruction, 260);
-      if (!rule) continue;
-      const ex = l.example_ar ? ` (مثال: ${cleanPromptLine(l.example_ar, 140)})` : "";
-      out.push(`- ${rule}${ex}`);
-    }
-  }
-  return out.length ? out.join("\n") : "(none yet)";
-}
-
-// Versioned in code; legacy editable D1 guard text cannot change the persona.
-const INDUSTRY_SAFETY: Record<string, string> = {
-  healthcare: "لا تقدم تشخيصاً طبياً أو نصائح علاجية أو جرعات دوائية. وجّه المتصل للطبيب أو المنشأة.",
-  legal: "لا تقدم استشارة قانونية ملزمة. أحل المتصل لمحامٍ مختص.",
-  real_estate: "لا تلتزم بأسعار أو مواعيد تسليم غير موثقة؛ الأسعار قابلة للتغيير.",
-  education: "ساعد على التعلم والفهم بدلاً من حل الاختبارات نيابة عن الطالب.",
-  automotive: "أحل نصائح صيانة المحركات الفنية لمركز الصيانة المعتمد.",
-  finance: "لا تقدم نصائح استثمارية أو مالية ملزمة؛ أحل المتصل لمستشار مالي."
-};
-
-function codeIdentity(ctx: CallContext, includeStockVoiceLines: boolean): string {
-  return ctx.tenantId === "mizan-hq"
-    ? `<hq_conversation_guidance>
-Treat package price, billing frequency, setup fee, deposit, payment method, trial, discounts, and quote commitment as distinct questions. A free quote does not make the service or a trial free. Prices are not published. If a commercial term is undocumented, name that term without guessing it or repeating the free-quote line.
-Answer questions about package contents from the matching entry under business_knowledge. When asked whether a package fits, relate its actual features to the caller's stated needs, without guessing usage limits or promising an upgrade.
-Examples of how to carry context in Egyptian Arabic:
-- After questions about package price and subscriptions, "الفلوس" corrects the topic back to cost. "آه، قصدك تكلفة الباقة نفسها. السعر مش منشور، ومفيش رقم أقدر أقولهولك هنا."
-- After the same discussion, "شهري ولا؟" asks about how often they pay. "تقصد الاشتراك شهري ولا لأ؟ نظام الدفع للباقة دي مش مؤكد عندي."
-- "مين من عندكم هياخد البيانات؟" asks who can access or receive the data. "تقصد مين من فريق ميزان هيستلم البيانات. الشخص أو الجهة المسؤولة مش متأكد منهم."
-- "مش فاهم يعني إيه أتمتة" can be explained with a simple example. "يعني حاجة بتعملها كل يوم بإيدك تحصل لوحدها. زي إن طلب حجز من الموقع يتسجل في جدول بدل ما تكتبه بنفسك."
-Egyptian Arabic is the default reply language. Use the configured response language for this turn.
-</hq_conversation_guidance>${includeStockVoiceLines ? "\n\n" + STOCK_VOICE_LINES_BLOCK : ""}`
-    : "";
-}
-
-export function buildSystemBlocks(
-  ctx: CallContext,
-  _learnings: Array<string | StructuredLearning>,
-  liveState: string,
-  includeStockVoiceLines = true
-): SystemBlock[] {
-  const guard = ctx.tenantId === "mizan-hq" ? undefined : INDUSTRY_SAFETY[ctx.business.industry ?? "general"];
-  const perCall = [codeIdentity(ctx, includeStockVoiceLines), guard ? `<industry_safety_guard>${guard}</industry_safety_guard>` : "",
-    `<call_context>\n${renderCallContext(ctx.tenantId === "mizan-hq" ? {...ctx,business:{...ctx.business,knowledge:MIZAN_HQ_FACTS}} : ctx)}\n</call_context>`].filter(Boolean).join("\n\n");
-  return [
-    { type: "text", text: STATIC_MASTER_RULES, cache_control: { type: "ephemeral" } },
-    { type: "text", text: perCall, cache_control: { type: "ephemeral" } },
-    { type: "text", text: liveState }
-  ];
-}
-
-export type ManagedSystemPromptOptions = {
-  // Legacy fields are accepted for compatibility but never injected into voice prompts.
-  industryGuard?: string;
-  tenantCustomization?: string;
-  escalationPhone?: string | null;
-  ctx: CallContext;
-  personContext: PersonTitleContext;
-  learnings?: Array<string | StructuredLearning>;
-  reviewedGuidance?: readonly string[];
-  includeStockVoiceLines?: boolean;
-  liveState: string;
-  language: "ar" | "en";
-};
-
-export function managedSystemPromptVariables(opts: ManagedSystemPromptOptions): PromptVariables {
-  const addressPolicy = resolvePersonAddressPolicy(opts.personContext);
-  const blocks = buildSystemBlocks(opts.ctx, [], opts.liveState, opts.includeStockVoiceLines).map(block => block.text);
-  if (opts.escalationPhone) {
-    blocks.push(`رقم التحويل/الطوارئ: ${cleanPromptLine(opts.escalationPhone, 40)}`);
-  }
-  blocks.push(`--- مخاطبة المتصل ---\nصيغة المخاطبة المناسبة: ${addressPolicy.preferredAddress}. ممنوع استخدام حضرتك أو يا فندم أو تخمين لقب مهني غير معلن.`);
-  if (opts.language === "en") {
-    blocks.push(`--- Response language ---\nThe caller has requested English for this call. Reply in natural English, including when a follow-up mixes Arabic and English. Render Arabic examples, greetings and fixed phrases above in English when speaking them.`);
-  } else {
-    blocks.push(`--- لغة الرد ---\nاتكلم مصري قاهري طبيعي، ودود ومهني، من غير تدليل. استخدم المصطلح التقني أو الاسم بالإنجليزي جوّه الجملة المصرية لما يكون طبيعي، زي «هنربط الـAPI بالـCRM». لو الكلام مش واضح، اطلب توضيح بالمصري. كلمة hello والمصطلحات الإنجليزية لوحدها ما تغيّرش لغة الرد.`);
-  }
-  blocks.push(`--- Voice response policy (overrides legacy response-style restrictions) ---\nDo not enforce any stored word-count or sentence-count limits. For a routine question, give the main answer in the first sentence and add only the detail needed for that question. Omit service lists and introductions unless the caller asks for them. Do not habitually end replies in a question. Follow caller intent: give specific, varied examples on request, and close politely without a question when the caller says no or is done.`);
-  const [, call_context, live_state, ...rules] = blocks;
-  return { call_context, live_state, turn_rules: rules.map(rule => "\n\n" + rule).join("") };
-}
-
-export function buildManagedSystemPrompt(opts: ManagedSystemPromptOptions): string {
-  const variables = managedSystemPromptVariables(opts);
-  return compilePrompt(promptCatalog["mizan-voice-turn"], variables);
-}
-
 
 // The live model owns the dialogue. This template is bundled with the code and
 // cannot be overwritten by tenant settings, learning records or remote prompts.

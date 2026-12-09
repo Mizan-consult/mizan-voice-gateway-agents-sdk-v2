@@ -4,6 +4,15 @@ export class InputError extends Error {
 }
 export async function readJsonBody(request: Request, limit = 64 * 1024): Promise<Record<string, unknown>> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw new InputError('Expected application/json', 415);
+  const bytes = await readRequestBytes(request, limit);
+  let body: unknown;
+  try { body = JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(bytes)); }
+  catch { throw new InputError('Malformed JSON or UTF-8'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new InputError('Expected a JSON object');
+  return body as Record<string, unknown>;
+}
+
+export async function readRequestBytes(request: Request, limit: number) {
   const reader = request.body?.getReader();
   if (!reader) throw new InputError('Missing request body');
   const chunks: Uint8Array[] = []; let size = 0;
@@ -17,11 +26,7 @@ export async function readJsonBody(request: Request, limit = 64 * 1024): Promise
   } finally { reader.releaseLock(); }
   const bytes = new Uint8Array(size); let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.length; }
-  let body: unknown;
-  try { body = JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(bytes)); }
-  catch { throw new InputError('Malformed JSON or UTF-8'); }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new InputError('Expected a JSON object');
-  return body as Record<string, unknown>;
+  return bytes;
 }
 export function validateFields(body: Record<string,unknown>, fields: Record<string,(v:unknown)=>boolean>) {
   const keys = Object.keys(body);

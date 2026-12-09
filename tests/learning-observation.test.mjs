@@ -6,7 +6,7 @@ import {importTs,SqliteD1} from './helpers/runtime.mjs';
 
 const {default:worker,MizanVoiceAgent}=await importTs('src/index.ts');
 const {readReviewedGuidance}=await importTs('src/lib/learning-observation.ts');
-const {buildManagedSystemPrompt}=await importTs('src/lib/conversation-manager/prompt.ts');
+const {buildCoreVoicePrompt}=await importTs('src/lib/conversation-manager/prompt.ts');
 const dir=mkdtempSync(join(tmpdir(),'mizan-learning-observation-'));
 const db=new SqliteD1(join(dir,'fixture.sqlite'));
 const tenant='tenant-observe';
@@ -148,8 +148,7 @@ try {
     business:{name:'Test business',agentName:'Test agent',hours:'',knowledge:''},
     caller:{firstName:null,title:null,gender:'unknown',lastSummary:null,lastCallAt:null,email:null},
   };
-  const prompt=buildManagedSystemPrompt({ctx:context,personContext:{role:'caller'},liveState:'',language:'ar',
-    learnings:['Legacy untrusted text'],reviewedGuidance:reviewed});
+  const prompt=buildCoreVoicePrompt(context,'','ar');
   assert.ok(!prompt.includes(approved.rule_ar));
   assert.doesNotMatch(prompt,/<reviewed_conversation_guidance>/);
   assert.doesNotMatch(prompt,/Legacy untrusted text|Untrusted text/);

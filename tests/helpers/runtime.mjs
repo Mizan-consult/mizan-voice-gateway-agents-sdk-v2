@@ -7,7 +7,8 @@ const asUrl = source => 'data:text/javascript;base64,'+Buffer.from(source).toStr
 const externals = {
   agents:asUrl(`export class Agent {constructor(ctx,env){this.env=env;this.name=ctx.name;this.ctx={waitUntil:ctx.waitUntil??(()=>{})};} async keepAlive(){return ()=>{};}} export async function routeAgentRequest(request,env){return globalThis.__routeVoice(request,env);}`),
   ai:asUrl(`export const jsonSchema = value => value; export const tool = value => value; export const stepCountIs = () => () => false; export async function generateText(options){if(globalThis.__mizanGenerate)return globalThis.__mizanGenerate(options);throw new Error('Live AI forbidden in local tests');} export function streamText(options){if(globalThis.__mizanStream)return globalThis.__mizanStream(options);throw new Error('Live AI forbidden in local tests');}`),
-  'agents/models/ai-sdk':asUrl(`export function createAI(){return id=>({modelId:id});}`)
+  'agents/models/ai-sdk':asUrl(`export function createAI(){return id=>({modelId:id});}`),
+  'cloudflare:sockets':asUrl(`export function connect(){throw new Error('Live SMTP forbidden in local tests');}`)
 };
 function loadTs(dir, spec) {
   const base = path.resolve(dir, spec);

@@ -22,12 +22,9 @@ Baseline main: 14153fb435855943ef9c8db3c8f0b7c483e8101a (2026-12-06). This is a 
 | Mobile gateway | HMAC device auth, heartbeat, enrollment/rotate/revoke, event log, one call per device; #94 UI | preserve existing registry, test actual Android pairing, no live-transfer claim; callback acknowledgment outstanding |
 | Voice runtime | STT/TTS providers, fallback, streaming, language choice, interruption, private contact, SIP lab, recordings/clips, session recovery, tracing, quotas | test existing contracts; real phone/browser acceptance separately; no claims based solely on mock tests |
 
-## Workflow
-1. Capture baseline using scripts/ui-inventory.mjs; inspect generated UI plus dynamic handlers and server routes. Add a row for every newly discovered feature and maintain exact old-to-new mappings.
-2. Establish clean local build and test baseline before changes. Install Chromium with the existing locked Playwright version. Audit pages on desktop/mobile using synthetic tenants. Keep screenshots/logs free of secrets.
-3. Fix functional failures before visual polish, in small commits. Maintain loading/empty/error/denied states. Use existing CSS tokens; borrow upstream MIT components only where they improve outcomes, after license/version review.
-4. Run assets sync, inventory check, full release gate, browser/Zoho/company tests; add missing cases for notifications, device enrollment, all controls and tenant boundaries. Any mocked pass is not a live provider pass.
-5. Deliver a matrix marking source, test, deployed, live verified, blocked and regression. No removal without documented equivalent or owner decision. No merge or deploy while gate is red.
+## Historical reference
+
+This inventory is not an active instruction or release checklist. Follow the current owner direction in [AGENTS.md](../AGENTS.md).
 
 ## Upstream references (not installed by this branch)
 - https://github.com/tabler/tabler — component reference

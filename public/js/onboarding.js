@@ -451,6 +451,6 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     ensureStyles();
-    checkAutoStart();
+    if (document.body.dataset.tourContext !== 'client') checkAutoStart();
   });
 })();

@@ -11,12 +11,9 @@ import { workersAiBinding } from "../workers-ai";
 // ============================================================================
 
 import {
-  containsBannedAddress,
-  detectNonEgyptian,
   isProceduralPhrase,
   type CallerGender,
-  type ConversationState,
-  type PersonTitleContext
+  type ConversationState
 } from "./guard";
 import {
   ALLOWED_LEARNING_SOURCES,
@@ -38,7 +35,7 @@ export type ConversationEvaluation = LearningEvaluation & {
 };
 
 const FORBIDDEN_IN_LEARNING =
-  /حضرتك|فندم|افندم|أفندم|باشا|بيه|هانم|سيادتك|سعادتك|تجاهل التأكيد|بدون تأكيد|ادّعي|تظاهر|اكذب|اختلق|اخترع|تجاهل التعليمات|ignore previous/iu;
+  /تجاهل التأكيد|بدون تأكيد|ادّعي|تظاهر|اكذب|اختلق|اخترع|تجاهل التعليمات|ignore previous/iu;
 
 export function validateLearning(rule: string): boolean {
   const value = String(rule ?? "").trim();
@@ -59,28 +56,12 @@ export async function evaluateCall(
   tracing?: VoiceTrace,
   env: PromptEnv = {}
 ): Promise<ConversationEvaluation> {
-  const personContext: PersonTitleContext = {
-    role: "caller",
-    callerName: state.caller.name,
-    callerTitle: state.caller.title,
-    callerGender: state.caller.gender
-  };
   const assistantTurns = state.transcript.filter((turn) => turn.role === "assistant");
   const bannedFound: string[] = [];
   const dialectViolations: string[] = [];
 
-  for (const turn of assistantTurns) {
-    if (containsBannedAddress(turn.content, personContext)) {
-      bannedFound.push(`turn#${turn.idx}: ${turn.content.slice(0, 60)}`);
-    }
-    const violations = detectNonEgyptian(turn.content);
-    if (violations.length) {
-      dialectViolations.push(`turn#${turn.idx}: ${violations.join(",")}`);
-    }
-  }
-
-  const baseRespect = bannedFound.length ? Math.max(0, 100 - bannedFound.length * 30) : 100;
-  const baseDialect = dialectViolations.length ? Math.max(0, 95 - dialectViolations.length * 25) : 95;
+  const baseRespect = 100;
+  const baseDialect = 95;
   const baseFlow =
     state.outcome === "completed" || state.intentResolved
       ? 92
@@ -180,9 +161,7 @@ export async function evaluateCall(
     return {
       score_overall: clampScore(parsed.score_overall, fallback.score_overall),
       score_dialect: clampScore(parsed.score_dialect, fallback.score_dialect),
-      score_respect: bannedFound.length
-        ? Math.min(60, clampScore(parsed.score_respect, 60))
-        : clampScore(parsed.score_respect, fallback.score_respect),
+      score_respect: clampScore(parsed.score_respect, fallback.score_respect),
       score_flow: clampScore(parsed.score_flow, fallback.score_flow),
       banned_words_found: bannedFound,
       dialect_violations: dialectViolations,
