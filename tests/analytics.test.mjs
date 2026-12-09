@@ -44,13 +44,14 @@ try {
       .bind(slug,slug,slug,amount,now-100,slug).run();
   }
   const r=await get(admin,cookies.hq);
-  assert.equal(r.metrics.revenue.value,1200);assert.equal(r.metrics.mrr.value,1200);
+  assert.equal(r.metrics.revenue.value,1200);assert.equal(r.metrics.gross_receipts.value,1200);assert.equal(r.metrics.refunds.value,0);assert.equal(r.metrics.payment_count.value,1);assert.equal(r.metrics.refund_count.value,0);assert.equal(r.metrics.mrr.value,1200);
   assert.equal(r.metrics.arr.value,14400);assert.equal(r.metrics.active_subscriptions.value,1);
   assert.equal(r.metrics.acquired_customers.value,1);assert.equal(r.metrics.retention.value,null);
   assert.equal(r.metrics.observed_model_cost.value,null);assert.equal(r.metrics.margin.value,null);
   assert.equal((await get(tenant,cookies.alpha)).metrics.voice_remaining.value,60);
   await db.prepare("UPDATE subscription_receipts SET reversed_at=unixepoch() WHERE transaction_id='alpha'").run();
-  assert.equal((await get(admin,cookies.hq)).metrics.revenue.value,0);
+  const refunded=await get(admin,cookies.hq);
+  assert.equal(refunded.metrics.revenue.value,0);assert.equal(refunded.metrics.gross_receipts.value,1200);assert.equal(refunded.metrics.refunds.value,1200);assert.equal(refunded.metrics.refund_count.value,1);
   // An incomplete finance close must never produce an apparent zero cost or margin.
   const dayEnd=now-now%86400;
   for(let d=1;d<=7;d++) {
