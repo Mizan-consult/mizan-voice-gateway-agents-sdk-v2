@@ -150,8 +150,8 @@ try {
   };
   const prompt=buildManagedSystemPrompt({ctx:context,personContext:{role:'caller'},liveState:'',language:'ar',
     learnings:['Legacy untrusted text'],reviewedGuidance:reviewed});
-  assert.ok(prompt.includes(approved.rule_ar));
-  assert.match(prompt,/<reviewed_conversation_guidance>/);
+  assert.ok(!prompt.includes(approved.rule_ar));
+  assert.doesNotMatch(prompt,/<reviewed_conversation_guidance>/);
   assert.doesNotMatch(prompt,/Legacy untrusted text|Untrusted text/);
 
   await decision(approved,2,'pending');
