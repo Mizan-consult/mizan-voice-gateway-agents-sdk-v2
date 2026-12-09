@@ -6,7 +6,7 @@ import { InputError } from '../request-validation';
 import { getTenantKnowledge } from '../tenant';
 import { privateVoiceKey, UUID } from '../voice-access';
 import type { BackgroundMessage } from '../../agent';
-import { deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type IncomingMessage } from './providers';
+import { CUSTOMER_PROVIDERS, customerMessagingEnabled, deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type IncomingMessage } from './providers';
 
 export interface CustomerEnv extends ChannelProviderEnv, LlmEnv {
   DB: D1Database;
@@ -76,7 +76,7 @@ function loadMessage(db: D1Database, tenant: string, id: string) {
 
 export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelRow, incoming: IncomingMessage) {
   const now = Math.floor(Date.now() / 1000);
-  if (channel.state !== 'connected' || incoming.assetId !== channel.external_id ||
+  if (!enabledChannel(env, channel.provider) || channel.state !== 'connected' || incoming.assetId !== channel.external_id ||
       !incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
       incoming.receivedAt > now + 60 || incoming.receivedAt <= now - MAX_AGE) return;
   const id = crypto.randomUUID();
@@ -116,6 +116,7 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
 }
 
 export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp', incoming: IncomingMessage) {
+  if (!enabledChannel(env, provider)) return false;
   const channel = await env.DB.prepare('SELECT * FROM customer_channels WHERE provider=? AND external_id=?')
     .bind(provider, incoming.assetId).first<ChannelRow>();
   if (!channel) return false;
@@ -169,16 +170,27 @@ async function submitReply(env: CustomerEnv, row: InboxRow, text: string, attemp
       WHERE tenant_slug=? AND id=? AND state='sending' AND work_id=?`)
       .bind(result.state, result.receipt, row.tenant_slug, row.id, attempt),
     env.DB.prepare(`UPDATE customer_threads SET manual=1,updated_at=unixepoch()
-      WHERE tenant_slug=? AND id=? AND ?<>'accepted'`).bind(row.tenant_slug, row.thread_id, result.state),
+      WHERE tenant_slug=? AND id=? AND channel_id=? AND ?<>'accepted'
+      AND EXISTS(SELECT 1 FROM customer_messages m WHERE m.id=? AND m.tenant_slug=customer_threads.tenant_slug
+        AND m.channel_id=customer_threads.channel_id AND m.thread_id=customer_threads.id AND m.work_id=? AND m.state=?)`)
+      .bind(row.tenant_slug, row.thread_id, row.channel_id, result.state, row.id, attempt, result.state),
   ]);
   return result.state;
 }
 
+// Scope recovery and claims using the same activation rules as webhook ingress and delivery.
+function enabledMessageScope(env: CustomerEnv, message: 'customer_messages' | 'm') {
+  const providers = CUSTOMER_PROVIDERS.filter(provider => enabledChannel(env, provider));
+  return providers.length ? `EXISTS (SELECT 1 FROM customer_channels c
+    WHERE c.id=${message}.channel_id AND c.tenant_slug=${message}.tenant_slug
+    AND c.provider IN (${providers.map(provider => "'"+provider+"'").join(',')}))` : '0';
+}
+
 export async function processCustomerMessage(env: CustomerEnv, job: CustomerMessageJob) {
-  if (env.MIZAN_CUSTOMER_MESSAGING !== 'enabled') return;
+  if (!customerMessagingEnabled(env)) return;
   const attempt = crypto.randomUUID();
   const claim = await env.DB.prepare(`UPDATE customer_messages SET state='drafting',work_id=?,updated_at=unixepoch()
-    WHERE id=? AND tenant_slug=? AND state='queued'`).bind(attempt, job.messageId, job.tenantSlug).run();
+    WHERE id=? AND tenant_slug=? AND state='queued' AND ${enabledMessageScope(env, 'customer_messages')}`).bind(attempt, job.messageId, job.tenantSlug).run();
   if (!claim.meta.changes) return;
   const item = await loadMessage(env.DB, job.tenantSlug, job.messageId);
   if (!item) return;
@@ -200,29 +212,33 @@ export async function processCustomerMessage(env: CustomerEnv, job: CustomerMess
       WHERE id=? AND tenant_slug=? AND state='drafting' AND work_id=?`)
       .bind(item.id, item.tenant_slug, attempt),
     env.DB.prepare(`UPDATE customer_threads SET manual=1,updated_at=unixepoch()
-      WHERE id=? AND tenant_slug=? AND EXISTS(SELECT 1 FROM customer_messages WHERE id=? AND work_id=? AND state='review')`)
-      .bind(item.thread_id, item.tenant_slug, item.id, attempt),
+      WHERE id=? AND tenant_slug=? AND channel_id=? AND EXISTS(SELECT 1 FROM customer_messages m
+        WHERE m.id=? AND m.tenant_slug=customer_threads.tenant_slug AND m.channel_id=customer_threads.channel_id
+        AND m.thread_id=customer_threads.id AND m.work_id=? AND m.state='review')`)
+      .bind(item.thread_id, item.tenant_slug, item.channel_id, item.id, attempt),
   ]);
 }
 
 export async function recoverCustomerMessages(env: CustomerEnv) {
-  if (env.MIZAN_CUSTOMER_MESSAGING !== 'enabled') return;
+  if (!customerMessagingEnabled(env)) return;
+  const scope = enabledMessageScope(env, 'customer_messages');
   const [,,,, pending] = await env.DB.batch<{ id: string; tenant_slug: string }>([
     // A timed-out external send is not safe to replay. Put its thread in manual mode
     // before changing state, in the same transaction, to stop later automatic replies.
     env.DB.prepare(`UPDATE customer_threads SET manual=1,updated_at=unixepoch()
       WHERE EXISTS(SELECT 1 FROM customer_messages m WHERE m.thread_id=customer_threads.id
-      AND m.tenant_slug=customer_threads.tenant_slug AND
+      AND m.tenant_slug=customer_threads.tenant_slug AND m.channel_id=customer_threads.channel_id
+      AND ${enabledMessageScope(env, 'm')} AND
       ((m.state='sending' AND m.updated_at<unixepoch()-120) OR
       (m.state IN ('queued','drafting') AND m.received_at<=unixepoch()-86400)))`),
     env.DB.prepare(`UPDATE customer_messages SET state='review',work_id=NULL,updated_at=unixepoch()
-      WHERE state IN ('queued','drafting') AND received_at<=unixepoch()-86400`),
+      WHERE state IN ('queued','drafting') AND received_at<=unixepoch()-86400 AND ${scope}`),
     env.DB.prepare(`UPDATE customer_messages SET state='queued',work_id=NULL,updated_at=unixepoch()
-      WHERE state='drafting' AND updated_at<unixepoch()-120`),
+      WHERE state='drafting' AND updated_at<unixepoch()-120 AND ${scope}`),
     env.DB.prepare(`UPDATE customer_messages SET state='uncertain',updated_at=unixepoch()
-      WHERE state='sending' AND updated_at<unixepoch()-120`),
+      WHERE state='sending' AND updated_at<unixepoch()-120 AND ${scope}`),
     env.DB.prepare(`SELECT id,tenant_slug FROM customer_messages
-      WHERE state='queued' ORDER BY updated_at LIMIT 25`),
+      WHERE state='queued' AND ${scope} ORDER BY updated_at LIMIT 25`),
   ]);
   if (pending.results.length) {
     await env.BACKGROUND_QUEUE.sendBatch(pending.results.map(row => ({
@@ -255,7 +271,7 @@ export async function customerInbox(env: CustomerEnv, tenant: string, url: URL) 
       name: content.name, text: content.text, reply: row.reply_enc ? await decryptPII(row.reply_enc, env) : null,
       state: row.state, receivedAt: row.received_at, manual: !!row.manual,
       cursor: row.received_at + '.' + row.cursor_id,
-      canReply: row.state === 'review' && row.received_at > Date.now() / 1000 - MAX_AGE,
+      canReply: enabledChannel(env, row.provider) && row.state === 'review' && row.received_at > Date.now() / 1000 - MAX_AGE,
     };
   }));
 }

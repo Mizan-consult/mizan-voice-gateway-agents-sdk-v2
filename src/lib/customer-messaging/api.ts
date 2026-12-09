@@ -5,7 +5,7 @@ import { accountJson } from '../subscriptions/accounts';
 import { privateVoiceKey, UUID } from '../voice-access';
 import { channelById, customerInbox, manageCustomerMessage, receiveCustomerMessage, type ChannelRow, type CustomerEnv } from './messages';
 import {
-  attachBot, attachMeta, botIdentity, CUSTOMER_PROVIDERS, enabledChannel,
+  attachBot, attachMeta, botIdentity, CUSTOMER_PROVIDERS, customerMessagingEnabled, enabledChannel,
   metaIdentity, providerIs, telegramMessage, telegramToken, type CustomerProvider,
 } from './providers';
 
@@ -102,7 +102,7 @@ export async function customerMessagingApi(request: Request, env: ChannelsEnv, u
   const pathname = url.pathname;
   if (pathname !== '/api/client/channels' && !pathname.startsWith('/api/client/channels/') &&
       pathname !== '/api/client/inbox' && !pathname.startsWith('/api/client/inbox/')) return null;
-  if (!env.MIZAN_ACCOUNT_ORIGIN || env.MIZAN_CUSTOMER_MESSAGING !== 'enabled') {
+  if (!env.MIZAN_ACCOUNT_ORIGIN || !customerMessagingEnabled(env)) {
     if (request.method === 'GET' && pathname === '/api/client/channels') {
       return accountJson({ channels: CUSTOMER_PROVIDERS.map(provider => ({ provider, enabled: false, state: 'disconnected' })) });
     }
