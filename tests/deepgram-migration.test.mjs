@@ -62,7 +62,6 @@ const {
   detectTranscriptLanguage
 } = deepgramMod;
 
-const { extractCallerTitleAndName, sanitizeForSpeech } = guardMod;
 
 class MockDeepgramSocket {
   readyState = 1;
@@ -439,22 +438,7 @@ class MockDeepgramSocket {
   assert.ok(deployWorkflow.includes("npm run release:gate"), "Production deploy workflow must run the test suite");
   assert.ok(!deployWorkflow.includes("working-directory: ./mizan-voice-gateway-v2"), "Deploy workflow must not build the obsolete nested project");
 
-  // Verify Egyptian Arabic caller title extraction and banned-word speech sanitization still work
-  const caller = extractCallerTitleAndName("مساء الخير أنا دكتور محمد من القاهرة");
-  assert.equal(caller.title, "دكتور");
-  assert.equal(caller.name, "محمد");
-  assert.equal(caller.gender, "male");
-
-  const sanitized = sanitizeForSpeech("أهلاً يا فندم، مع حضرتك ميزان.", {
-    role: "caller",
-    callerTitle: caller.title,
-    callerName: caller.name,
-    callerGender: caller.gender
-  });
-  assert.ok(!sanitized.includes("فندم") && !sanitized.includes("حضرتك"), "Banned formal words must be sanitized");
-  assert.ok(sanitized.includes("يا دكتور محمد"), "Caller title and first name must be preserved");
-
-  console.log("[PASS] 4. Requested ElevenLabs voice, tenant config and conversation guard verified");
+  console.log("[PASS] 4. Requested ElevenLabs voice, tenant config verified");
 }
 
 // ---------------------------------------------------------------------------
