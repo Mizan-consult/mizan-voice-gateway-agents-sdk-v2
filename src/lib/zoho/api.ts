@@ -116,9 +116,10 @@ export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:strin
   if(history&&request.method==='GET')return json(await env.DB.prepare('SELECT service,session_id,status,external_id,created_at,updated_at FROM zoho_exports WHERE tenant_slug=? ORDER BY created_at DESC LIMIT 100').bind(slug).all());
   if(setup) {
    const service=serviceName(setup[1]),action=setup[2];
+   if(role!=='super_admin' && (request.method!=='GET' || (action && action!=='availability')))return json({error:'Platform administrator required'},403);
    if(!action&&request.method==='GET') {
     const row=await env.DB.prepare('SELECT region,config_json,enabled,updated_at FROM zoho_integrations WHERE tenant_slug=? AND service=?').bind(slug,service).first<{region:string;config_json:string;enabled:number;updated_at:number}>();
-    return json({integration:row?{region:row.region,config:JSON.parse(row.config_json),enabled:row.enabled===1,updated_at:row.updated_at}:null});
+    return json({integration:row?{region:row.region,...(role==='super_admin'?{config:JSON.parse(row.config_json)}:{}),enabled:row.enabled===1,updated_at:row.updated_at}:null});
    }
    if(!action&&request.method==='PUT'){await saveConnection(env,slug,service,await readJsonBody(request,16384));return json({ok:true,status:'configured_not_verified'});}
    if(!action&&request.method==='DELETE'){await disconnect(env,slug,service);return json({ok:true,status:'disconnected_locally'});}

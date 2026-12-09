@@ -110,16 +110,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
  if(typeof body.id!=='string')return reply({error:'طلب غير صالح'},400);
  if(action==='approve'||action==='reject'){
   const decision=db.prepare("UPDATE company_tasks SET state=?,reviewed_by=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='review'").bind(action==='approve'?'approved':'rejected',actor,body.id,slug);
-  // Record the approval even if the next stage is blocked by a missing executor.
-  const next=db.prepare(`INSERT OR IGNORE INTO company_tasks(id,tenant_slug,workspace_id,parent_id,role,brief,state,failure_code)
-   SELECT ?,tenant_slug,workspace_id,id,CASE role WHEN 'orchestrator' THEN 'spec' WHEN 'spec' THEN 'build' WHEN 'build' THEN 'test' WHEN 'test' THEN 'release' END,
-   substr(brief,1,2000)||char(10)||substr(result,1,3500),
-   CASE WHEN (CASE WHEN role='orchestrator' THEN ? ELSE ? END) THEN 'queued' ELSE 'blocked' END,
-   CASE WHEN (CASE WHEN role='orchestrator' THEN ? ELSE ? END) THEN NULL ELSE 'executor_unconfigured' END
-   FROM company_tasks WHERE changes()=1 AND tenant_slug=? AND id=? AND state='approved' AND role IN ('orchestrator','spec','build','test')`)
-   .bind(crypto.randomUUID(),Number(Boolean(env.COMPANY_THINK)),Number(Boolean(env.COMPANY_CODE)),
-     Number(Boolean(env.COMPANY_THINK)),Number(Boolean(env.COMPANY_CODE)),slug,body.id);
-  const [changed]=await db.batch(action==='approve'?[decision,next]:[decision]);
+  const changed=await decision.run();
   return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
  }
  if(action==='resume'){
@@ -179,7 +170,7 @@ export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=
     failure='empty_result';
     throw Error('Empty result');
    }
-   await env.DB.prepare("UPDATE company_tasks SET result=?,state='review',touched=unixepoch() WHERE id=? AND state='running'").bind(redactPII(output.trim()).slice(0,8000),job.id).run();
+   await env.DB.prepare("UPDATE company_tasks SET result=?,state='review',touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(redactPII(output.trim()).slice(0,8000),job.id,job.tenant_slug).run();
   }catch{
    console.warn('Company task failed',{role:job.role,code:failure});
    await env.DB.prepare("UPDATE company_tasks SET state='failed',failure_code=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(failure,job.id,job.tenant_slug).run();
