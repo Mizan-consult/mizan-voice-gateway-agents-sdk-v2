@@ -1073,3 +1073,29 @@ export async function ingestCallerUtterance(
 
   return { outcomes, autoExecutedAction };
 }
+
+
+// Live voice core: normal conversation belongs to the model. Only unambiguous
+// caller consent and immediate emergency handling are observed here. Never
+// execute a business action or infer a complaint from generic wording.
+export async function observeCoreTurn(deps: ToolDeps, session: Session, utterance: string): Promise<ToolOutcome[]> {
+  if (session.state === "ENDED") return [];
+  session.totalTurns++;
+  session.turnsInState++;
+  const text = stripMarks(utterance).trim();
+  const discussion = isInformationalRequest(text) || /(?:لو|مثلا|مثلاً|افترض|سيناريو|hypothetical|suppose|what if)/iu.test(text);
+  const directEmergency = /(?:مش\s+قادر[ةه]?\s+[أا]تنفس|(?:عندي|حاسس|حاسه|حاسّة)\s+(?:ألم|وجع)\s+في\s+الصدر|(?:عندي|فيه|في)\s+نزيف\s+شديد|أغمى\s+عليه|\bi (?:can't|cannot) breathe\b)/iu;
+  if (!discussion && directEmergency.test(text)) {
+    session.emergencyDetected = true;
+    return [];
+  }
+  if (discussion || session.endRequest || session.handoff) return [];
+  if (explicitBookingRequest(text) && !session.bookingRequestResult) {
+    session.callerBookingRequested = true;
+    return [await executeTool(deps, session, "update_slots", { intent: "book_appointment" })];
+  }
+  if (/(?:عايز|عاوز|عايزة|عاوزه|محتاج|ممكن|لو سمحت)\s+(?:حد|موظف|الفريق).{0,50}(?:يكلمني|يتصل\s+(?:بيا|بيّ|عليا|عليّ))|^(?:كلموني|اتصلوا\s+(?:بيا|عليا))|\b(?:please call me back|i want a callback)\b/iu.test(text)) {
+    return [await executeTool(deps, session, "update_slots", { intent: "callback_request" })];
+  }
+  return [];
+}
