@@ -5,6 +5,7 @@ export type CapabilityStatus = "implemented" | "configured" | "authorized" | "op
 
 export interface CapabilityEnv {
   DB: D1Database;
+  CONTACT_ENC_KEY?: string;
   AI?: Ai;
   PRIMARY_LLM?: string;
   TELEGRAM_BOT_TOKEN?: string;
