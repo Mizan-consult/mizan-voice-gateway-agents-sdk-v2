@@ -1,4 +1,4 @@
-import { glassboxApi, expireGlassboxRecordings } from './lib/glassbox';
+import { glassboxApi } from './lib/glassbox';
 import { expireGlassboxEvents } from './lib/glassbox-events';
 import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
@@ -228,7 +228,6 @@ export default {
     ctx.waitUntil(Promise.all([
       cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
       expireGlassboxEvents(env.DB).catch(()=>console.warn("Glass Box event retention unavailable")),
-      expireGlassboxRecordings(env.DB,env.AUDIO_BUCKET).catch(()=>console.warn("Glass Box recording retention unavailable")),
       cleanupVoiceDevices(env.DB),
       expirePilots(env),
       recoverLearningObservations(env, messages => env.BACKGROUND_QUEUE.sendBatch(messages)).catch(() => {
