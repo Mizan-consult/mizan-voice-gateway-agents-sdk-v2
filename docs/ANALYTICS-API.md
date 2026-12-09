@@ -33,6 +33,12 @@ Invalid periods return 400, missing authentication 401, insufficient privileges 
 
 Both responses include series.calls and breakdowns.calls_by_hour_utc. Admin also includes series.revenue and breakdowns.active_by_plan, channel_states, zoho_pending and model_generations. Channel states describe recorded connection status, and pending exports require reconciliation. Sparse buckets omit days with no recorded movement. An empty live ledger before the first verified payment yields unavailable commercial figures. Source latest_at is the newest scoped observation contributing to that query. A reachable aggregate API can have unknown observation freshness.
 
+## Reconciliation and source diagnostics (additive contract)
+
+Admin-only `gross_receipts` and `refunds` use EGP piasters; `payment_count` and `refund_count` use count. All use the same live-only ledger and rolling window as revenue; revenue = gross_receipts − refunds. Refunds represent recorded full reversals only, not partial refunds, processor fees or settlement bank balances. All four are null before the first verified live receipt. Tenant responses never expose platform economics.
+
+Remote sources may return an optional `reason` when `available=false`: `not_configured`, `authentication_failed`, `rate_limited`, `upstream_error`, `invalid_response`, or `timeout_or_network`. No upstream body, URL containing credentials or secret is returned. Successful empty results remain distinct from failed queries. HTTP 403 alone does not prove an entitlement failure.
+
 ## Migration and configuration
 
 Apply schema.sql and existing migrations through 018 in deployment order, then migration-019.sql on the same D1 database. Migration 019 is additive and repeatable. It links historical receipts to the originating checkout via its activation receipt and creates an optional finance close table. Only finalized all-provider daily totals belong in analytics_cost_closures. Each row requires a UTC day, verified cost_piasters, nonempty evidence_ref and verified_at. This release adds no automatic expense importer. Provider estimates never populate that table.

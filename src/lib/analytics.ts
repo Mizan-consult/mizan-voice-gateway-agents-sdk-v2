@@ -104,9 +104,13 @@ export async function analyticsApi(req:Request, env:AnalyticsEnv, user:SessionUs
     metric('subscriptions','arr','EGP_piasters',typeof subs?.[0]?.mrr==='number'?12*subs[0].mrr:null,true);
     const cash=await query('live_receipts',`SELECT COALESCE(SUM(CASE WHEN paid_at BETWEEN ?1 AND ?2 THEN amount_piasters ELSE 0 END
       - CASE WHEN reversed_at BETWEEN ?1 AND ?2 THEN amount_piasters ELSE 0 END),0) revenue,
+      COALESCE(SUM(CASE WHEN paid_at BETWEEN ?1 AND ?2 THEN amount_piasters ELSE 0 END),0) gross_receipts,
+      COALESCE(SUM(CASE WHEN reversed_at BETWEEN ?1 AND ?2 THEN amount_piasters ELSE 0 END),0) refunds,
+      COUNT(CASE WHEN paid_at BETWEEN ?1 AND ?2 THEN 1 END) payment_count,
+      COUNT(CASE WHEN reversed_at BETWEEN ?1 AND ?2 THEN 1 END) refund_count,
       MAX(MAX(paid_at,COALESCE(reversed_at,0))) latest FROM analytics_live_receipts
       WHERE paid_at BETWEEN ?1 AND ?2 OR reversed_at BETWEEN ?1 AND ?2`,start,end);
-    values('live_receipts',cash?.[0],{revenue:'EGP_piasters'});
+    values('live_receipts',cash?.[0],{revenue:'EGP_piasters',gross_receipts:'EGP_piasters',refunds:'EGP_piasters',payment_count:'count',refund_count:'count'});
     const cohort=await query('paid_cohort',`WITH coverage AS (SELECT tenant_slug,MIN(paid_at) first_paid,MAX(paid_at) latest,
       MAX(paid_at<=?1 AND paid_at+2592000>?1 AND COALESCE(reversed_at,?2+1)>?1) at_start,
       MAX(paid_at<=?2 AND paid_at+2592000>?2 AND COALESCE(reversed_at,?2+1)>?2) at_end
@@ -127,7 +131,7 @@ export async function analyticsApi(req:Request, env:AnalyticsEnv, user:SessionUs
     const ledger=await query('paymob_history','SELECT MAX(paid_at) latest FROM analytics_live_receipts WHERE paid_at<=?',end);
     if(!ledger?.[0]?.latest) {
       // An empty, freshly migrated database does not establish live merchant coverage.
-      for(const key of ['active_subscriptions','mrr','arr','revenue','acquired_customers','retention','churn','customer_growth'])
+      for(const key of ['active_subscriptions','mrr','arr','revenue','gross_receipts','refunds','payment_count','refund_count','acquired_customers','retention','churn','customer_growth'])
         metric('paymob_history',key,metrics[key].unit,null);
       breakdowns.active_by_plan=null;
       series.revenue=null;
