@@ -1247,3 +1247,85 @@ button:focus-visible,a:focus-visible,[role=button]:focus-visible {
 table { font-variant-numeric:tabular-nums; }
 th { color:#334e68; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after {scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;} }
+
+/* Tenant navigation and daily workflows */
+.client-menu {
+  display: none;
+  min-height: 44px;
+  border: 1px solid #558198;
+  border-radius: 8px;
+  padding-inline: 16px;
+  color: #fff;
+  background: #123e59;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.client-sidebar .nvs .nv { min-height: 44px; }
+.account-menu { position: relative; }
+.account-menu summary { list-style: none; cursor: pointer; min-height: 44px; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-menu summary::after { content: '⌄'; margin-inline-start: 6px; color: var(--text-muted); }
+.account-menu > button {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 6px);
+  z-index: 10;
+  min-width: 140px;
+  box-shadow: 0 8px 24px #0b2d4b25;
+}
+.setup-card { margin-block: 0 18px; }
+.setup-card h2, .subscription-card h2, .channel-card h2 { font-size: 17px; margin: 0; }
+.setup-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.setup-grid::before { display: none; }
+.setup-grid > div {
+  min-width: 0;
+  border: 1px solid var(--border);
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--ai-canvas);
+}
+.setup-grid p { margin-block: 8px 12px; color: var(--text-muted); }
+.setup-grid .btn { min-height: 42px; }
+.inbox-filters, .product-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+.inbox-filters > label { display: grid; min-width: min(180px, 100%); gap: 6px; }
+.inbox-list { display: grid; gap: 14px; margin-block: 12px; }
+.inbox-message { padding: 16px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.inbox-title { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+.inbox-title h3 { margin: 0; font-size: 16px; }
+.inbox-title time { font-size: 13px; color: var(--text-muted); }
+.inbox-text, .inbox-reply, .channel-name { white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-text { line-height: 1.65; }
+.inbox-reply { margin: 12px 0; border-inline-start: 3px solid var(--ai-teal); padding: 8px 12px; background: var(--ai-ice); }
+.channel-card .btn { margin-inline-end: 6px; }
+.channel-state { color: var(--ai-teal); font-weight: 700; }
+.channel-configure summary { cursor: pointer; padding-block: 10px; font-weight: 700; }
+.product-form, #subscription-renew { display: grid; gap: 10px; margin-block: 12px; }
+.product-form label, #subscription-renew label { display: grid; gap: 5px; }
+label.product-check, .product-form label.product-check { display: flex; gap: 8px; align-items: start; }
+.product-check input { width: 18px; height: 18px; margin-block-start: 2px; flex: 0 0 18px; }
+.product-form .btn, #subscription-renew .btn { justify-self: start; }
+.subscription-card { margin-block-end: 16px; }
+.subscription-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
+.subscription-details div { background: var(--ai-canvas); border-radius: 8px; padding: 10px 12px; }
+.subscription-details dd { margin: 4px 0 0; font-weight: 700; }
+#subscription-cancel-dialog { max-width: min(420px, calc(100vw - 32px)); border: 1px solid var(--border); padding: 20px; border-radius: 12px; }
+#subscription-cancel-dialog::backdrop { background: #071f3566; }
+.receipt-list { list-style: none; padding: 0; }
+.receipt-list li { display: flex; flex-wrap: wrap; gap: 8px 20px; border-block-start: 1px solid var(--border); padding-block: 10px; }
+.receipt-list li bdi { overflow-wrap: anywhere; }
+@media (max-width: 820px) {
+  .client-sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .client-menu { display: block; }
+  .client-sidebar .nvs { grid-column: 1 / -1; overflow: visible; flex-direction: column; }
+  .client-sidebar .nvs:not(.open) { display: none; }
+  .client-sidebar .nv-divider { display: block; }
+  .client-sidebar .nvs .nv { white-space: normal; }
+  .account-menu > button { inset-inline-end: 0; }
+  .setup-grid { grid-template-columns: minmax(0, 1fr); }
+}

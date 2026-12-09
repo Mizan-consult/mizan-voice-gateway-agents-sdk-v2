@@ -6,7 +6,7 @@ import {registerHooks} from 'node:module';
 import {importTs} from './helpers/runtime.mjs';
 
 registerHooks({resolve(path,context,next){
-  return next(path === './crypto' && context.parentURL?.endsWith('/whatsapp.ts') ? './crypto.ts' : path,context);
+  return next(['./crypto','./request-validation'].includes(path) && context.parentURL?.endsWith('/whatsapp.ts') ? path + '.ts' : path,context);
 }});
 const {whatsappWebhook,whatsappInbox,sendWhatsAppReply}=await import('../src/lib/whatsapp.ts');
 const sqlite=new DatabaseSync(':memory:');

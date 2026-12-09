@@ -1,4 +1,6 @@
 import { decryptPII, encryptPII } from './crypto';
+import type { IncomingMessage } from './customer-messaging/providers';
+import { InputError, readRequestBytes } from './request-validation';
 
 export interface WhatsAppSettings {
   WHATSAPP_TENANT?: string;
@@ -27,8 +29,9 @@ interface InboxRow {
 const day = 86400000;
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers: {'Cache-Control':'no-store'}});
 
-export async function whatsappWebhook(req: Request, env: WhatsAppEnv) {
-  if (!env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID || !env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:503});
+export async function whatsappWebhook(req: Request, env: WhatsAppEnv,
+  dispatch?: (incoming: IncomingMessage) => Promise<boolean>, legacy = true) {
+  if ((!dispatch && (!env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID)) || !env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:503});
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
     if (q.get('hub.mode') !== 'subscribe' || q.get('hub.verify_token') !== env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:403});
@@ -38,20 +41,27 @@ export async function whatsappWebhook(req: Request, env: WhatsAppEnv) {
   if (!env.META_APP_SECRET) return new Response(null, {status:503});
   const signature = /^sha256=([a-f0-9]{64})$/.exec(req.headers.get('x-hub-signature-256') || '');
   if (!signature) return new Response(null, {status:403});
-  const raw = await req.arrayBuffer();
+  let raw;
+  try { raw = await readRequestBytes(req, 256 * 1024); }
+  catch (error) { return new Response(null, { status: error instanceof InputError ? error.status : 400 }); }
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.META_APP_SECRET), {name:'HMAC',hash:'SHA-256'}, false, ['verify']);
   const bytes = Uint8Array.from(signature[1].match(/../g)!, part => parseInt(part,16));
   if (!await crypto.subtle.verify('HMAC', key, bytes, raw)) return new Response(null, {status:403});
-  const payload = JSON.parse(new TextDecoder().decode(raw)) as {object?: string; entry?: {changes?: WhatsAppChange[]}[]};
-  if (payload.object !== 'whatsapp_business_account') return new Response(null,{status:400});
+  let payload: {object?: string; entry?: {changes?: WhatsAppChange[]}[]};
+  try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(raw)); }
+  catch { return new Response(null,{status:400}); }
+  if (payload?.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) return new Response(null,{status:400});
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       const value = change.value;
-      if (change.field !== 'messages' || value?.metadata?.phone_number_id !== env.WHATSAPP_PHONE_ID) continue;
+      const phoneId = value?.metadata?.phone_number_id;
+      if (change.field !== 'messages' || !value || typeof phoneId !== 'string') continue;
       for (const msg of value.messages || []) {
         const time = Number(msg.timestamp)*1000;
         if (msg.type !== 'text' || !msg.text?.body || !msg.id || !msg.from || !/^\d{5,20}$/.test(msg.from) ||
             !Number.isSafeInteger(time) || time > Date.now()+60000 || time <= Date.now()-day) continue;
+        if (await dispatch?.({assetId:phoneId,eventId:msg.id,sender:msg.from,text:msg.text.body,receivedAt:time/1000})) continue;
+        if (!legacy || phoneId !== env.WHATSAPP_PHONE_ID || !env.WHATSAPP_TENANT) continue;
         const encrypted = await encryptPII(JSON.stringify({sender:msg.from,text:msg.text.body.slice(0,4096)}),env);
         await env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_inbox(tenant_slug,phone_id,mid,received_ms,message_enc)
           VALUES(?,?,?,?,?)`).bind(env.WHATSAPP_TENANT,env.WHATSAPP_PHONE_ID,msg.id,time,encrypted).run();

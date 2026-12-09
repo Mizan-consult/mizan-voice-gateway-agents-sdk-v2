@@ -13,7 +13,7 @@ export interface SessionUser {
 
 const COOKIE_NAME = "__Host-mizan_session";
 export function sessionToken(request: Request): string | null {
-  return parseCookie(request, COOKIE_NAME);
+  return readCookie(request, COOKIE_NAME);
 }
 
 const SESSION_TTL = 7 * 24 * 60 * 60; // 7 days in seconds
@@ -24,14 +24,19 @@ const SESSION_TTL = 7 * 24 * 60 * 60; // 7 days in seconds
  */
 export async function getSessionUser(
   request: Request,
-  env: { SESSION_SECRET: string }
+  env: { SESSION_SECRET: string; DB?: D1Database; MIZAN_ACCOUNT_ORIGIN?: string }
 ): Promise<SessionUser | null> {
   const cookie = sessionToken(request);
   if (!cookie) return null;
 
   try {
-    const payload = await verifyToken(cookie, env.SESSION_SECRET);
-    return payload as SessionUser;
+    const { revision, ...user } = await verifyToken(cookie, env.SESSION_SECRET);
+    if (env.DB && env.MIZAN_ACCOUNT_ORIGIN) {
+      const current = await env.DB.prepare('SELECT revision FROM account_session_revisions WHERE user_id=?')
+        .bind(user.id).first<{ revision: string }>();
+      if ((current?.revision ?? null) !== (revision ?? null)) return null;
+    }
+    return user;
   } catch {
     return null;
   }
@@ -42,10 +47,11 @@ export async function getSessionUser(
  */
 export async function createSessionResponse(
   user: SessionUser,
-  env: { SESSION_SECRET: string }
+  env: { SESSION_SECRET: string },
+  revision?: string | null,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const token = await signToken({ ...user, jti: crypto.randomUUID(), iat: now, exp: now + SESSION_TTL }, env.SESSION_SECRET);
+  const token = await signToken({ ...user, jti: crypto.randomUUID(), iat: now, exp: now + SESSION_TTL, ...(revision ? { revision } : {}) }, env.SESSION_SECRET);
   return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL}`;
 }
 
@@ -73,7 +79,7 @@ export function canAccessTenant(
 // ---------------------------------------------------------------------------
 
 async function signToken(
-  payload: SessionUser & { iat: number; exp: number; jti: string },
+  payload: SessionUser & { iat: number; exp: number; jti: string; revision?: string },
   secret: string
 ): Promise<string> {
   const enc = new TextEncoder();
@@ -105,7 +111,7 @@ async function signToken(
 async function verifyToken(
   token: string,
   secret: string
-): Promise<SessionUser> {
+): Promise<SessionUser & { revision?: string }> {
   const parts = token.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error("Invalid token format");
   const [payloadB64, sigB64] = parts;
@@ -135,21 +141,21 @@ async function verifyToken(
 
   const payload: unknown = JSON.parse(payloadJson);
   if (!payload || typeof payload !== "object") throw new Error("Invalid claims");
-  const claims = payload as Partial<SessionUser> & { iat?: number; exp?: number };
+  const claims = payload as Partial<SessionUser> & { iat?: number; exp?: number; revision?: string };
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isInteger(claims.iat) || !Number.isInteger(claims.exp) ||
       claims.exp! <= now || claims.iat! > now + 60 ||
       claims.exp! <= claims.iat! || claims.exp! - claims.iat! > SESSION_TTL ||
       typeof claims.id !== "string" || !claims.id ||
       typeof claims.email !== "string" || !claims.email ||
-      typeof claims.tenantSlug !== "string" ||
+      typeof claims.tenantSlug !== "string" || (claims.revision !== undefined && typeof claims.revision !== 'string') ||
       (claims.role !== "super_admin" && claims.role !== "clinic_admin" && claims.role !== "employee")) {
     throw new Error("Expired or invalid session claims");
   }
-  return { id: claims.id, email: claims.email, role: claims.role, tenantSlug: claims.tenantSlug };
+  return { id: claims.id, email: claims.email, role: claims.role, tenantSlug: claims.tenantSlug, revision: claims.revision };
 }
 
-function parseCookie(request: Request, name: string): string | null {
+export function readCookie(request: Request, name: string): string | null {
   const cookies = request.headers.get("Cookie");
   if (!cookies) return null;
 

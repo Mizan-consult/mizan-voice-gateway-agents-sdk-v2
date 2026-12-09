@@ -1,5 +1,7 @@
 import { decryptPII, encryptPII } from './crypto';
 import { ensureChannelSchema, addChannelMessage, generateChannelReply } from './channel-chat';
+import type { IncomingMessage } from './customer-messaging/providers';
+import { InputError, readRequestBytes } from './request-validation';
 
 interface MessengerEnv {
   DB: D1Database;
@@ -26,7 +28,8 @@ interface InboxRow {
 const day = 86400000;
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers: {'Cache-Control':'no-store'}});
 
-export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: ExecutionContext) {
+export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: ExecutionContext,
+  dispatch?: (incoming: IncomingMessage) => Promise<boolean>, legacy = true) {
   if (!env.META_APP_SECRET || !env.META_VERIFY_TOKEN) return new Response(null, {status:503});
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
@@ -36,12 +39,16 @@ export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: Ex
   if (req.method !== 'POST') return new Response(null, {status:405});
   const signature = /^sha256=([a-f0-9]{64})$/.exec(req.headers.get('x-hub-signature-256') || '');
   if (!signature) return new Response(null, {status:403});
-  const raw = await req.arrayBuffer();
+  let raw;
+  try { raw = await readRequestBytes(req, 256 * 1024); }
+  catch (error) { return new Response(null, { status: error instanceof InputError ? error.status : 400 }); }
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.META_APP_SECRET), {name:'HMAC',hash:'SHA-256'}, false, ['verify']);
   const bytes = Uint8Array.from(signature[1].match(/../g)!, part => parseInt(part,16));
   if (!await crypto.subtle.verify('HMAC', key, bytes, raw)) return new Response(null, {status:403});
-  const payload = JSON.parse(new TextDecoder().decode(raw)) as {object?:string; entry?:{id:string;messaging?:MetaEvent[]}[]};
-  if (payload.object !== 'page') return new Response(null, {status:400});
+  let payload: {object?:string; entry?:{id:string;messaging?:MetaEvent[]}[]};
+  try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(raw)); }
+  catch { return new Response(null, {status:400}); }
+  if (payload?.object !== 'page' || !Array.isArray(payload.entry)) return new Response(null, {status:400});
   for (const entry of payload.entry || []) {
     for (const event of entry.messaging || []) {
       const msg = event.message;
@@ -49,6 +56,8 @@ export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: Ex
       const time = event.timestamp;
       if (!msg?.mid || msg.is_echo || !msg.text || !sender || event.recipient?.id !== entry.id ||
           !time || !Number.isSafeInteger(time) || time > Date.now() + 60000 || time <= Date.now() - day) continue;
+      if (await dispatch?.({assetId:entry.id,eventId:msg.mid,sender,text:msg.text,receivedAt:Math.floor(time/1000)})) continue;
+      if (!legacy) continue;
       const encrypted = await encryptPII(JSON.stringify({sender,text:msg.text.slice(0,4000)}),env);
       const inserted = await env.DB.prepare(`INSERT OR IGNORE INTO messenger_inbox(tenant_slug,page_id,mid,received_ms,message_enc)
         SELECT tenant_slug,page_id,?,?,? FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL`)

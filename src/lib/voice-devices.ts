@@ -293,11 +293,11 @@ export async function reserveDeviceCall(
   db: D1Database, device: VoiceDevice, origin: string, secret: string,
 ) {
   const now = Math.floor(Date.now() / 1000);
-  const tenant = await db.prepare(`SELECT max_concurrent_sessions FROM tenants WHERE slug = ? AND status <> 'suspended'`)
-    .bind(device.tenant_slug).first<{max_concurrent_sessions: number}>();
+  const tenant = await db.prepare(`SELECT max_concurrent_sessions,plan_tier FROM tenants WHERE slug = ? AND status <> 'suspended'`)
+    .bind(device.tenant_slug).first<{max_concurrent_sessions: number; plan_tier: string}>();
   if (!tenant) return null;
   const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, tenant.max_concurrent_sessions,
-    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at});
+    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at}, tenant.plan_tier === 'self_serve');
   if (!ticket) return null;
   await db.prepare(`UPDATE voice_devices SET active_session_id = ?, active_call_started_at = ?
     WHERE id = ? AND tenant_slug = ? AND status = 'active' AND COALESCE(rotated_at,created_at)=?

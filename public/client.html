@@ -9,16 +9,18 @@
 <body data-tour-context="client">
 <div id="toast" class="toast-banner">تم الحفظ بنجاح</div>
 <div class="app">
-  <aside class="sb">
+  <aside class="sb client-sidebar">
     <a href="/" class="lg">
       <div class="lm"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"></path></svg></div>
       <div class="lt"><b>Mizan Voice AI</b><span>MIZAN CONSULT</span></div>
     </a>
-    <nav class="nvs">
+    <button class="client-menu" id="client-menu" type="button" aria-controls="client-navigation" aria-expanded="false">القائمة</button>
+    <nav class="nvs" id="client-navigation" aria-label="قائمة المنشأة">
       <a class="nv on" data-page="overview" href="#page-overview" aria-current="page" onclick="showPage('overview', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
         نظرة عامة
       </a>
+      <a class="nv" data-page="inbox" href="#page-inbox" onclick="showPage('inbox',this); return false">الرسائل</a>
       <a class="nv" data-page="clients" href="#page-clients" onclick="showPage('clients', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .7 3.5 2.6 3.5 5.6"></path></svg>
         العملاء والطلبات
@@ -43,6 +45,8 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18M7 15h4"></path></svg>
         الفواتير
       </a>
+      <div class="nv-divider">التجهيز والتكاملات</div>
+      <a class="nv" data-page="channels" href="#page-channels" onclick="showPage('channels',this); return false">قنوات الرسائل</a>
       <a class="nv" data-page="voice-devices" href="#page-voice-devices" onclick="showPage('voice-devices', this); return false">أجهزة بوابة ميزان</a>
       <a class="nv" data-page="zoho" href="#page-zoho" onclick="showPage('zoho', this); return false">تكاملات Zoho</a>
       <a class="nv" data-page="settings" href="#page-settings" onclick="showPage('settings', this); return false">
@@ -77,10 +81,13 @@
       <div class="sp"></div>
       <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('client')">🎯 جولة تعريفية في البوابة</button>
       <button type="button" class="ib" id="notifications-button" aria-label="إشعارات المتابعة" title="إشعارات المتابعة" aria-haspopup="dialog" onclick="openNotifications()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"></path></svg></button>
-      <div class="us">
-        <div class="av" id="avatar">م</div>
-        <div><b id="tenant-name">بوابة المنشأة</b><span id="user-role-label">مدير الحساب</span></div>
-      </div>
+      <details class="account-menu">
+        <summary class="us">
+          <span class="av" id="avatar">م</span>
+          <span><b id="tenant-name">بوابة المنشأة</b><span id="user-role-label">مدير الحساب</span></span>
+        </summary>
+        <button type="button" class="btn o" onclick="logoutUser()">تسجيل الخروج</button>
+      </details>
     </header>
     <dialog id="notifications-dialog" aria-labelledby="notifications-title" style="max-width:min(90vw,32rem);width:100%;padding:1.25rem;border:1px solid var(--border);border-radius:12px">
       <h3 id="notifications-title">إشعارات المتابعة</h3>
@@ -108,13 +115,12 @@
           <div class="card kpi"><div class="kh"><span class="kl">رضا العملاء (غير مقاس)</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"></path></svg></span></div><div class="kv">—</div><div class="kd"><span class="km">يتطلب جمع تقييمات فعلية</span></div></div>
         </section>
 
-        <section class="card">
-          <div class="ch"><div><h3>رحلة الحصول على المساعد الصوتي</h3><p>من الطلب إلى التسليم خلال ثلاثة أيام عمل لأي قطاع أو نشاط تجاري</p></div></div>
-          <div class="jr">
-            <div class="st"><div class="sn">1</div><div class="si"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></div><h4>إرسال الطلب</h4><p>أرسل بريداً إلكترونياً أو رسالة واتساب لبدء الخدمة</p></div>
-            <div class="st"><div class="sn">2</div><div class="si"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"></circle><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M17 6h4v6h-4l-2 2v-2"></path></svg></div><h4>مقابلة المتطلبات</h4><p>جلسة قصيرة لفهم عمليات منشأتك ومتطلباتك</p></div>
-            <div class="st"><div class="sn">3</div><div class="si"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg></div><h4>إعداد المساعد</h4><p>بناء قاعدة المعرفة وتخصيص المساعد وفق احتياجاتك</p></div>
-            <div class="st"><div class="sn">4</div><div class="si"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"></circle><path d="m8 12.5 3 3 5-6"></path></svg></div><h4>التسليم خلال 3 أيام</h4><p>استلام مساعدك الصوتي الجاهز خلال ثلاثة أيام عمل</p></div>
+        <section class="card setup-card" aria-labelledby="setup-heading">
+          <div class="ch"><h2 id="setup-heading">جهّز مساعد منشأتك</h2><a class="btn o" href="#page-inbox" onclick="showPage('inbox'); return false">افتح الرسائل</a></div>
+          <div class="jr setup-grid">
+            <div><strong>معرفة المنشأة</strong><p id="setup-knowledge" role="status">جاري التحقق…</p><button type="button" class="btn o" onclick="showPage('knowledge')">افتح قاعدة المعرفة</button></div>
+            <div><strong>مكالمة الويب</strong><p id="setup-voice" role="status">جاري التحقق…</p><a class="btn o" id="setup-try-call" href="/c/mizan-hq" target="_blank" rel="noopener" hidden>جرّب رابط المنشأة</a></div>
+            <div><strong>تليجرام</strong><p id="setup-telegram" role="status">جاري التحقق…</p><button type="button" class="btn o" onclick="showPage('channels')">إدارة القنوات</button></div>
           </div>
         </section>
 
@@ -148,6 +154,27 @@
           </div>
         </section>
       </div>
+
+      <section id="page-inbox" class="page" hidden>
+        <div class="hd"><div><h1 tabindex="-1">رسائل العملاء</h1><p>تابع المحادثات والردود من قنوات منشأتك.</p></div>
+          <button class="btn o" type="button" id="inbox-refresh">تحديث الرسائل</button></div>
+        <div class="card">
+          <div class="inbox-filters">
+            <label>القناة <select id="inbox-channel"><option value="">كل القنوات</option><option value="telegram">تليجرام</option><option value="messenger">ماسنجر</option><option value="whatsapp">واتساب</option></select></label>
+            <label>حالة المتابعة <select id="inbox-filter"><option value="">كل الرسائل</option><option value="review">تحتاج متابعة</option></select></label>
+            <button class="btn o" type="button" id="inbox-clear-thread" hidden>كل المحادثات</button>
+          </div>
+          <p id="inbox-status" role="status" aria-live="polite">جاري التحميل…</p>
+          <div id="inbox-list" class="inbox-list"></div>
+          <button class="btn o" id="inbox-more" type="button" hidden>رسائل أقدم</button>
+        </div>
+      </section>
+      <section id="page-channels" class="page" hidden>
+        <div class="hd"><div><h1 tabindex="-1">قنوات الرسائل</h1><p>اربط حسابات منشأتك، وبعدين ابعت رسالة للتأكد إن الرد شغّال.</p></div>
+          <button class="btn o" type="button" id="channels-refresh">تحديث الحالة</button></div>
+        <p id="channels-status" role="status" aria-live="polite">جاري التحميل…</p>
+        <div class="g3" id="channel-cards"></div>
+      </section>
 
       <!-- 2. CLIENTS & REQUESTS -->
       <div id="page-clients" class="page" hidden>
@@ -292,35 +319,40 @@
 
       <!-- 7. BILLING -->
       <div id="page-billing" class="page" hidden>
-        <div class="hd"><div><h1>الفواتير وخطة الاشتراك</h1><p>إدارة باقة منشأتك ومتابعة حالة الاشتراك والترقية (خطط تعريفية وليست فواتير مفعّلة)</p></div><span class="bd wip">الاشتراكات والفوترة قيد التطوير</span></div>
-        <div class="card" style="margin-bottom:16px">
+        <div class="hd"><div><h1 tabindex="-1">الاشتراك والمدفوعات</h1><p>راجع الاستهلاك وتاريخ التجديد والمدفوعات المؤكدة.</p></div></div>
+        <div class="card subscription-card">
+          <div class="ch"><h2>اشتراك المنشأة</h2><button type="button" class="btn o" id="subscription-refresh">تحديث الحالة</button></div>
+          <p id="subscription-status" role="status" aria-live="polite" tabindex="-1">جاري تحميل الاشتراك…</p>
+          <dl id="subscription-details" class="subscription-details" hidden></dl>
+          <button type="button" class="btn o" id="subscription-cancel" hidden>إيقاف التجديد التلقائي</button>
+          <dialog id="subscription-cancel-dialog" aria-labelledby="subscription-cancel-title">
+            <h2 id="subscription-cancel-title">إيقاف التجديد التلقائي</h2>
+            <p>تقدر تستخدم الخدمة لحد نهاية الفترة المدفوعة.</p>
+            <div class="product-actions">
+              <button type="button" class="btn" id="subscription-confirm-cancel">أوقف التجديد</button>
+              <form method="dialog"><button class="btn o" type="submit">رجوع</button></form>
+            </div>
+          </dialog>
+          <form id="subscription-renew" hidden>
+            <h3>استئناف الاشتراك</h3>
+            <p id="subscription-renew-price"></p>
+            <label>اسم صاحب الحساب<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>
+            <label>الموبايل بصيغة دولية<input name="phone" type="tel" dir="ltr" placeholder="+20" autocomplete="tel" required maxlength="24"></label>
+            <label class="product-check"><input type="checkbox" name="consent" required>
+              <span>أوافق على <a href="/terms" target="_blank" rel="noopener">الشروط</a> والتجديد كل 30 يومًا.</span>
+            </label>
+            <button type="submit" class="btn">تابع للدفع على Paymob</button>
+          </form>
+          <div id="subscription-receipts" hidden>
+            <h3>المدفوعات المؤكدة</h3>
+            <ul id="subscription-receipt-list" class="receipt-list"></ul>
+          </div>
+        </div>
+        <div class="card">
           <h3>استهلاك المكالمات المسجل</h3>
           <label for="billing-month">الشهر (UTC)</label>
           <input type="month" id="billing-month" onchange="loadBillingUsage()" style="margin:8px;max-width:200px">
-          <p class="sub" id="billing-usage-status">هذه بيانات استهلاك تقديرية وليست فاتورة. لا توجد مدفوعات مفعلة.</p>
-        </div>
-        <div class="g3">
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b>الباقة التجريبية (Pilot 14-Day)</b><span class="bd bl">14 يوماً</span></div>
-            <div class="kv" style="margin:14px 0 6px">باقة التحقق</div>
-            <p class="sub" style="margin-bottom:16px">رابط مكالمة ويب مباشر وقاعدة معرفة مخصصة لمنشأتك</p>
-            <div class="mt"><span>رابط اتصال مباشر (/c/slug)</span><b>✓</b></div>
-            <div class="mt" style="border:0"><span>لوحة تحكم وتقارير أولية</span><b>✓</b></div>
-          </div>
-          <div class="card" style="border-color:#1BA6B8;box-shadow:0 0 0 2px #1BA6B8, 0 12px 28px rgba(27,166,184,0.12)">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b>باقة النمو والأعمال (Growth)</b><span class="bd wip">خطة مقترحة</span></div>
-            <div class="kv" style="margin:14px 0 6px;color:#1BA6B8">السعر غير معتمد</div>
-            <p class="sub" style="margin-bottom:16px">مناسبة للشركات والمكاتب الاستشارية والمراكز الخدمية</p>
-            <div class="mt"><span>حد الدقائق سيُحدد عند اعتماد الباقة</span><b>✓</b></div>
-            <div class="mt" style="border:0"><span>تحديث فوري لقاعدة المعرفة</span><b>✓</b></div>
-          </div>
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b>الباقة المؤسسية والربط الكامل (PBX)</b><span class="bd bl">مؤسسي</span></div>
-            <div class="kv" style="margin:14px 0 6px">السعر غير معتمد</div>
-            <p class="sub" style="margin-bottom:16px">ربط السنترال SIP/PBX قيد الاختبار التجريبي، غير متاح تجارياً بعد</p>
-            <div class="mt"><span>جلسات متزامنة متعددة</span><b>✓</b></div>
-            <div class="mt" style="border:0"><span>مفاتيح API وربط CRM مباشر</span><b>✓</b></div>
-          </div>
+          <p class="sub" id="billing-usage-status" role="status">جاري تحميل الاستهلاك…</p>
         </div>
       </div>
 
@@ -465,6 +497,7 @@
 </div>
 
 <script src="/js/onboarding.js"></script>
+<script src="/js/product-portal.js"></script>
 <script src="/js/search-ui.js"></script>
 <script src="/js/zoho-integrations.js"></script>
 <script>
@@ -479,7 +512,7 @@ function showToast(msg) {
   setTimeout(() => { t.style.display = 'none'; }, 2500);
 }
 
-function showPage(name, navEl) {
+function showPage(name, navEl, updateLocation = true) {
   const page = document.getElementById('page-' + name);
   if (!page) return;
   const changed = page.hidden;
@@ -493,12 +526,24 @@ function showPage(name, navEl) {
     if (link === activeNav) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
+  if (changed) {
+    const hash = '#page-' + name;
+    if (updateLocation && window.location.hash !== hash) history.pushState(null, '', hash);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  if (navEl) {
+    setClientMenu(false);
+    const heading = page.querySelector('h1');
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus({preventScroll:true});
+  }
 
   if (name === 'overview' || name === 'calls' || name === 'clients') loadOverview();
   if (name === 'clients') { loadContacts(); loadFollowups(); }
   if (name === 'performance') loadOverview();
-  if (name === 'billing') loadBillingUsage();
+  if (name === 'billing') { loadBillingUsage(); window.MizanProduct?.loadSubscription(); }
+  if (name === 'inbox') window.MizanProduct?.loadInbox();
+  if (name === 'channels') window.MizanProduct?.loadChannels();
   if (name === 'knowledge') loadKnowledge();
   if (name === 'settings') { loadSettings(); loadCallFeedback(); }
   if (name === 'zoho') window.MizanZoho?.load();
@@ -609,6 +654,10 @@ async function loadOverview() {
       fetch('/api/client/sessions', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({ sessions: [] })),
       fetch('/api/client/assistant-status', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({})),
     ]);
+    if (!me.user && me.error === 'Not authenticated') {
+      window.location.replace('/login');
+      return;
+    }
     if (me.user) {
       document.getElementById('tenant-name').textContent = me.user.tenantSlug || 'بوابة المنشأة';
       document.getElementById('avatar').textContent = (me.user.email?.[0] || 'م').toUpperCase();
@@ -619,6 +668,7 @@ async function loadOverview() {
     renderClientCalls(allSessions);
     renderFullCallsTable();
     renderClientStatus(status);
+    window.MizanProduct?.loadSetup(me.user, status);
   } catch (err) { console.error(err); }
 }
 
@@ -1114,12 +1164,33 @@ async function runInternalSearch() {
 }
 
 async function logoutUser() {
-  await fetch('/api/client/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
-  window.location.href = '/login';
+  try {
+    const response = await fetch('/api/client/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    if (!response.ok) throw new Error('Logout failed');
+    window.location.href = '/login';
+  } catch { showToast('تعذّر تسجيل الخروج. جرّب مرة تانية.'); }
 }
 
-loadOverview();
-if (location.hash === "#zoho") showPage("zoho");
+const clientMenu = document.getElementById('client-menu');
+const clientNav = document.getElementById('client-navigation');
+function setClientMenu(open) {
+  clientMenu.setAttribute('aria-expanded', String(open));
+  clientNav.classList.toggle('open', open);
+}
+clientMenu.addEventListener('click', () => setClientMenu(clientMenu.getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && clientMenu.getAttribute('aria-expanded') === 'true') {
+    setClientMenu(false);
+    clientMenu.focus();
+  }
+});
+function openPortalLocation() {
+  const name = location.hash === '#zoho' ? 'zoho' : /^#page-([a-z-]+)$/.exec(location.hash)?.[1];
+  showPage(name && document.getElementById('page-' + name) ? name : 'overview', undefined, false);
+}
+window.addEventListener('popstate', openPortalLocation);
+if (location.hash) openPortalLocation();
+else loadOverview();
 </script>
 </body>
 </html>
