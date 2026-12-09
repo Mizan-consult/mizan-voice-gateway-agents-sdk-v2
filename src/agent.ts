@@ -1197,7 +1197,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     const canSendAudio = () => !speechAbort.signal.aborted && !this.sessionClosed && !this.aiPaused &&
       operationsEpoch === this.operationsEpoch;
     if (!canSendAudio()) return "interrupted";
-    const ttsCapture=this.env.AUDIO_BUCKET?new TtsOutputCapture(this.env,this.tenantSlug,this.sessionId):null;
+    const ttsCapture=this.env.AUDIO_BUCKET&&this.tenantSlug&&this.sessionId?new TtsOutputCapture(this.env,this.tenantSlug,this.sessionId):null;
     const ttsStart = Date.now();
     let googleAttemptMs: number | null = null;
     const forwardAudio = (frame: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
