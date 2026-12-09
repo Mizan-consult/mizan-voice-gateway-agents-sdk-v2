@@ -368,8 +368,6 @@ await test('informational replies begin speaking before generation completes, wi
     delete globalThis.__mizanTestGenerate;
   }
 });
-console.log(`Conversation quality: ${passed} passed, ${failures} failed; mocked services, no live model or TTS call.`);
-process.exitCode=failures?1:0;
 
 
 await test('core dialogue does not route generic issues or hypothetical examples into transactions',async()=>{
@@ -392,3 +390,6 @@ await test('core dialogue does not route generic issues or hypothetical examples
   assert.match(core,/general-purpose business voice assistant/);
   assert.doesNotMatch(core,/CURRENT_STATE: GREETING|preferred doctor|tenant_business_context|configured_industry_restrictions|reviewed_conversation_guidance/);
 });
+
+console.log(`Conversation quality: ${passed} passed, ${failures} failed; mocked services, no live model or TTS call.`);
+process.exitCode=failures?1:0;
