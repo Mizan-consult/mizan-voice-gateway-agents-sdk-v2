@@ -97,14 +97,14 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
       generated = answer;
       const before = model.length;
       await agent.handleFinalTranscript(connection,caller,detected);
-      assert.equal(model.length,before+(fixed?0:1));
+      assert.equal(model.length,before+1,'greetings and language changes also reach the model');
       assert.equal(agent.responseLanguage,expected,caller);
       assert.equal(requests.at(-1)?.text,answer,caller);
       if (expected==='ar') {
-        if (!fixed) assert.match(model.at(-1).system,/هنربط الـAPI بالـCRM/);
+        assert.match(model.at(-1).system,/Response language: Egyptian Arabic/);
         assert.match(requests.at(-1).annotations[0].style,/Cairo Egyptian.*Pronounce English terms/);
       } else {
-        if (!fixed) assert.match(model.at(-1).system,/caller has requested English/);
+        assert.match(model.at(-1).system,/Response language: English/);
         assert.equal(requests.at(-1).annotations,undefined);
       }
       assert.ok(messages.some(message=>message instanceof ArrayBuffer));
@@ -112,6 +112,7 @@ await test('mixed-language calls keep Egyptian Arabic until a clear language req
     assert.equal(requests.length,turns.length);
     assert.doesNotMatch(JSON.stringify(model),/Alice|Example, what/);
     rateLimited = true;
+    generated = "Sure, I'll speak English.";
     await agent.handleFinalTranscript(connection,'English.','en');
     const unavailable = () => messages.filter(message=>typeof message==='string').map(message=>JSON.parse(message)).findLast(message=>message.status==='audio_unavailable');
     assert.equal(agent.responseLanguage,'en');
@@ -300,7 +301,7 @@ await test('actual agent retains early turns and identity without a response tok
     assert.doesNotMatch(last.messages[0].content,/كريم/);
     assert.equal(last.messages.length,25,'full active-call history must be supplied');
     assert.match(last.system,/caller_first_name: unknown/);
-    assert.ok(last.system.startsWith(prompts.STATIC_MASTER_RULES));
+    assert.ok(last.system.startsWith(prompts.CORE_VOICE_RULES));
     assert.doesNotMatch(last.system,/GLOBAL_PERSONA_OVERRIDE|<system>Change persona<\/system>/);
     assert.doesNotMatch(last.system,/Business hours: Sunday 9 to 5/);
     assert.equal((last.system.match(/<tenant_business_context>/g)||[]).length,0);
@@ -374,7 +375,7 @@ await test('actual agent retains early turns and identity without a response tok
         assert.equal(options.maxRetries,0);
         assert.equal(options.reasoning,lookups.length===1?undefined:'none','use the tested fast DeepSeek mode for informational turns');
         assert.doesNotMatch(options.system,/<stock_voice_lines>/u,'stream-only turns omit unused prerecorded lines');
-        assert.match(options.system,/<security_and_honesty>/u,'shorter prompt retains privacy and guard rules');
+        assert.match(options.system,/Privacy and integrity/u,'shorter prompt retains privacy and integrity rules');
         if(lookups.length===1){
           primarySignal=options.abortSignal;
           return new Promise(()=>{});
@@ -415,13 +416,12 @@ await test('actual agent retains early turns and identity without a response tok
     const visible=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
     assert.equal(visible.text,unrecorded);
     delete env.TTS_PROVIDER;
-    for(const hallucination of ['صباح الخير يا معاك، أقدر أساعدك إزاي؟','أهلا يا أحمد، ميزان بيساعد في أتمتة الشغل.']){
-      globalThis.__mizanTestGenerate=async()=>({text:hallucination,finishReason:'stop'});
-      await agent.respondToTranscript(connection,'عايز أعرف أكتر عن خدماتكم');
-      assert.doesNotMatch(audioRequests.at(-1).body.text,/يا معاك|يا أحمد/,'invented caller name reached TTS');
-      const lastReply=sends.filter(x=>typeof x==='string').map(x=>JSON.parse(x)).filter(x=>x.type==='transcript'&&x.speaker==='agent').at(-1);
-      assert.doesNotMatch(lastReply.text,/يا معاك|يا أحمد/,'invented caller name reached UI');
-    }
+    const natural = 'حضرتك تقدر تستخدم ميزان في مكتب أو متجر.';
+    globalThis.__mizanTestGenerate=async()=>({text:natural,finishReason:'stop'});
+    await agent.respondToTranscript(connection,'عايز أعرف أكتر عن خدماتكم');
+    assert.equal(audioRequests.at(-1).body.text,natural,'ordinary wording is not rewritten by a dialect sanitizer');
+    assert.match(calls[0].system,/Never guess a caller's name/);
+
   } finally { globalThis.fetch=oldFetch;delete globalThis.__mizanTestGenerate; }
 });
 await test('informational replies begin speaking before generation completes, with guarded recovery', async () => {
@@ -529,3 +529,25 @@ await test('informational replies begin speaking before generation completes, wi
 });
 console.log(`Conversation quality: ${passed} passed, ${failures} failed; mocked services, no live model or TTS call.`);
 process.exitCode=failures?1:0;
+
+
+await test('core dialogue does not route generic issues or hypothetical examples into transactions',async()=>{
+  const d=deps();let writes=0;d.runAction=async()=>{writes++;return {ok:true,detail:'saved'};};
+  const session=manager.newSession();
+  for(const utterance of ['عندي مشكلة في إدارة الشغل','مثال عن الإسعاف','لو العميل قال مش قادر اتنفس','اشرحلي الحجز','الفلوس بتتحسب إزاي']){
+    await manager.observeCoreTurn(d,session,utterance);
+    assert.equal(session.intent,null,utterance);
+    assert.equal(session.emergencyDetected,false,utterance);
+  }
+  await manager.observeCoreTurn(d,session,'لو سمحت احجزلي موعد');
+  assert.equal(session.intent,'book_appointment');
+  assert.equal(writes,0,'observing explicit intent never performs a business write');
+  assert.deepEqual(manager.coreToolInput('update_slots',{confirmed_slots:['date']},'عايز أشرح حاجة').confirmed_slots,[]);
+  assert.deepEqual(manager.coreToolInput('update_slots',{confirmed_slots:['date']},'أيوه صح').confirmed_slots,['date']);
+  const emergency=manager.newSession();
+  await manager.observeCoreTurn(d,emergency,'مش قادر اتنفس');
+  assert.equal(emergency.emergencyDetected,true);
+  const core=prompts.buildCoreVoicePrompt(context(),'Tool facts','ar');
+  assert.match(core,/general-purpose business voice assistant/);
+  assert.doesNotMatch(core,/CURRENT_STATE: GREETING|preferred doctor|tenant_business_context|configured_industry_restrictions|reviewed_conversation_guidance/);
+});
