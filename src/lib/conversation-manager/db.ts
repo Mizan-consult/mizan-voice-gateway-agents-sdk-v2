@@ -18,7 +18,7 @@
 
 import { readSecureContact, writeSecureContact, type ContactUpdate } from "../secure-crm";
 import { encryptPII, redactPII } from "../crypto";
-import { containsBannedAddress, type CallerGender } from "./guard";
+import type { CallerGender } from "./guard";
 import type { ActionRunResult, CallerType } from "./manager";
 import { cleanPromptLine } from "./prompt";
 
