@@ -88,6 +88,28 @@ export async function analyticsApi(req:Request, env:AnalyticsEnv, user:SessionUs
     FROM zoho_exports z LEFT JOIN zoho_integrations i ON i.tenant_slug=z.tenant_slug AND i.service=z.service AND i.revision=z.connection_revision
     WHERE z.status='confirmed' AND z.external_id<>'' AND z.updated_at BETWEEN ? AND ?${admin?'':' AND z.tenant_slug=?'}`,...args);
   values('zoho',exports?.[0],{crm_exports:'count',leads:'count',tickets:'count'});
+  // Action requests are workflow records, not additional provider deliveries.
+  // Use receipt identity and EXISTS so repeated proposals cannot multiply receipts.
+  const ownerActions=await query('owner_actions',`SELECT COUNT(*) owner_action_requests,
+    COUNT(CASE WHEN a.state='awaiting_confirmation' AND a.expires_at>?2 THEN 1 END) owner_actions_awaiting_confirmation,
+    COUNT(CASE WHEN a.state IN ('executing','unconfirmed') THEN 1 END) owner_actions_unconfirmed,
+    COUNT(CASE WHEN a.state='failed' THEN 1 END) owner_actions_failed,
+    COUNT(CASE WHEN a.state='confirmed' AND NOT EXISTS (
+      SELECT 1 FROM zoho_exports z WHERE z.tenant_slug=a.tenant_slug AND z.service=a.service
+      AND z.session_id=a.session_id AND z.connection_revision=a.connection_revision
+      AND z.status='confirmed' AND z.external_id<>'' AND z.external_id=a.external_id
+    ) THEN 1 END) owner_actions_missing_receipt, MAX(a.updated_at) latest
+    FROM owner_business_actions a WHERE a.created_at BETWEEN ?1 AND ?2${admin?'':' AND a.tenant_slug=?3'}`,...args);
+  values('owner_actions',ownerActions?.[0],{owner_action_requests:'count',owner_actions_awaiting_confirmation:'count',
+    owner_actions_unconfirmed:'count',owner_actions_failed:'count',owner_actions_missing_receipt:'count'});
+  const ownerReceipts=await query('owner_action_receipts',`SELECT COUNT(*) owner_linked_receipts,MAX(z.updated_at) latest
+    FROM zoho_exports z WHERE z.status='confirmed' AND z.external_id<>'' AND z.updated_at BETWEEN ?1 AND ?2
+    ${admin?'':' AND z.tenant_slug=?3'} AND EXISTS (
+      SELECT 1 FROM owner_business_actions a WHERE a.tenant_slug=z.tenant_slug AND a.service=z.service
+      AND a.session_id=z.session_id AND a.connection_revision=z.connection_revision
+      AND a.state='confirmed' AND a.external_id=z.external_id
+    )`,...args);
+  values('owner_action_receipts',ownerReceipts?.[0],{owner_linked_receipts:'count'});
   const bookings=await query('bookings',`SELECT COUNT(*) bookings,MAX(created_at) latest FROM booking_operations
     WHERE status='confirmed' AND external_id<>'' AND created_at BETWEEN ? AND ?${scope}`,...args);
   values('bookings',bookings?.[0],{bookings:'count'});
