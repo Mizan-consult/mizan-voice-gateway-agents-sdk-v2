@@ -1,3 +1,5 @@
+import { glassboxApi } from './lib/glassbox';
+import { expireGlassboxEvents } from './lib/glassbox-events';
 import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
 // ============================================================================
@@ -180,7 +182,9 @@ export default {
       : url.pathname;
     const embeddedAsset = EMBEDDED_UI_ASSETS[normalizedPath];
     if (embeddedAsset && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : embeddedAsset.body, {
+      const glassboxPortal = ["/client","/client.html"].includes(normalizedPath) ? "client" : ["/dashboard","/dashboard.html"].includes(normalizedPath) ? "admin" : null;
+      const body = glassboxPortal ? embeddedAsset.body.replace('</nav>', '<a class="nv" href="/api/' + glassboxPortal + '/glassbox/workspace">سجل عمل ميزان · Glass Box</a></nav>') : embeddedAsset.body;
+      return new Response(request.method === "HEAD" ? null : body, {
         status: 200,
         headers: {
           "Content-Type": embeddedAsset.contentType,
@@ -223,6 +227,7 @@ export default {
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(Promise.all([
       cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
+      expireGlassboxEvents(env.DB).catch(()=>console.warn("Glass Box event retention unavailable")),
       cleanupVoiceDevices(env.DB),
       expirePilots(env),
       recoverLearningObservations(env, messages => env.BACKGROUND_QUEUE.sendBatch(messages)).catch(() => {
@@ -451,6 +456,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const slug = user.tenantSlug;
   const path = url.pathname;
   if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
+  if (path === "/api/client/glassbox" || path.startsWith("/api/client/glassbox/")) return glassboxApi(request,env,user,false);
   if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
   if (path === '/api/client/subscription' || path.startsWith('/api/client/subscription/')) {
     return subscriptionApi(request, env, url, user);
@@ -809,6 +815,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if (user.role !== "super_admin") return json({ error: "Forbidden" }, 403);
 
   const path = url.pathname;
+  if (path === "/api/admin/glassbox" || path.startsWith("/api/admin/glassbox/")) return glassboxApi(request,env,user,true);
   if (path === "/api/admin/analytics") return analyticsApi(request, env, user, "admin");
   if (path === "/api/admin/preview/zoho-mail/test") {
     if (!["preview", "staging"].includes(env.ENVIRONMENT ?? "") || env.ZOHO_MAIL_TRANSPORT !== "api") {
