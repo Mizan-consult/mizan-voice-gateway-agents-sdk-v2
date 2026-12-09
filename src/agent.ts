@@ -856,7 +856,6 @@ export class MizanVoiceAgent extends Agent<Env> {
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(outcomes.some(outcome => !outcome.isError) && toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
-    let shortReply = "";
     let llmMs: number | null = null;
     let formInstructionId: string | undefined;
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
@@ -874,10 +873,6 @@ export class MizanVoiceAgent extends Agent<Env> {
       reply = this.responseLanguage === "en"
         ? "These symptoms need immediate medical attention. Please call an ambulance on 123 now or go to the nearest emergency department."
         : `سلامتك، الأعراض دي محتاجة تدخل طبي فوري. من فضلك اتصل بالإسعاف حالاً على رقم 123 أو توجه لأقرب مستشفى طوارئ${escalationHint}.`;
-    } else if (languageRequest?.standalone) {
-      reply = shortReply = this.responseLanguage === "en" ? "Sure, I'll speak English." : "تمام، هنكمل بالمصري.";
-    } else if (/^good morning[.!?,]*$/iu.test(transcript.trim())) {
-      reply = shortReply = this.responseLanguage === "en" ? "Good morning. How can I help?" : "صباح النور، معاك ميزان. أقدر أساعدك إزاي؟";
     } else if(needsContact) {
       this.requestContact(connection);
       formInstructionId=this.contactPending?.id;
@@ -1098,7 +1093,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         // silence — which sounds exactly like a dropped call — hand the page the
         // words so the phone's own voice can say them. Only the text already
         // shown on screen is passed; nothing about the caller is added.
-        const cueText = shortReply || this.deviceVoiceCue(reply);
+        const cueText = this.deviceVoiceCue(reply);
         const localCue = cueText ? { text: cueText, language: this.responseLanguage } : undefined;
         connection.send(JSON.stringify({type: "status", status: "audio_unavailable", localCue}));
       }
