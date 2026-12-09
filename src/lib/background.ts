@@ -1,5 +1,6 @@
 import { recordCallEvidence } from './glassbox-events';
 import type { BackgroundMessage } from '../agent';
+import { callEventId } from './background-outbox';
 import { redactPII } from './crypto';
 import {updateCallSessionOutcome} from "./conversation-manager/db";
 import {settleCallContact} from "./private-contact";
@@ -9,7 +10,7 @@ import {processLearningObservation} from './learning-observation';
 
 export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {type: 'customer_message'}>, env: {DB:D1Database; CONTACT_ENC_KEY?:string; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
   if (msg.type === 'observe_learning') return processLearningObservation(env,msg);
-  const eventId = msg.eventId ?? `${msg.type}:${msg.tenantSlug}:${msg.sessionId}:${msg.type === 'record_turn' ? `${msg.turnIndex ?? 0}:${msg.speaker ?? 'caller'}` : ''}`;
+  const eventId = callEventId(msg);
   const now = Math.floor(Date.now()/1000);
   const occurredAt = Number.isSafeInteger(msg.occurredAt) && msg.occurredAt! > 0 ? Math.min(now,msg.occurredAt!) : now;
   let mutation: D1PreparedStatement;
@@ -50,16 +51,22 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
   if (msg.type === 'end_session') {
     await releaseVoiceCall(env.DB, msg.tenantSlug, msg.sessionId, occurredAt);
     if (msg.outcome) await updateCallSessionOutcome(env.DB, msg.sessionId, msg.tenantSlug, msg.outcome, true);
-    if (env.CONTACT_ENC_KEY) {
-      await settleCallContact(env.DB, msg.tenantSlug, msg.sessionId, env.CONTACT_ENC_KEY, occurredAt);
-      const sync = await syncSessionContact({DB: env.DB, CONTACT_ENC_KEY: env.CONTACT_ENC_KEY}, msg.tenantSlug, msg.sessionId);
-      if (sync?.status === 'pending' && !sync.replayed) {
-        console.warn('zoho_auto_sync_pending', msg.tenantSlug, msg.sessionId, sync.error ?? 'reconciliation_required');
-      }
-    }
-    // Finalize and release first. If evidence persistence fails, keep the outbox
-    // row for replay rather than silently acknowledging a lost Glass Box event.
-    const marker=await env.DB.prepare('SELECT processed_at FROM background_events WHERE event_id=?').bind(eventId).first<{processed_at:number}>();
-    if(marker)await recordCallEvidence(env.DB,msg.tenantSlug,msg.sessionId,eventId,marker.processed_at);
+    const contactKey=env.CONTACT_ENC_KEY;
+    // Capacity is already released. Run evidence and contact/provider settlement
+    // independently: a provider preflight outage must not suppress local evidence.
+    const results=await Promise.allSettled([
+      (async()=>{
+        const marker=await env.DB.prepare('SELECT processed_at FROM background_events WHERE event_id=?').bind(eventId).first<{processed_at:number}>();
+        if(!marker)throw Error('missing close marker');
+        await recordCallEvidence(env.DB,msg.tenantSlug,msg.sessionId,eventId,marker.processed_at);
+      })(),
+      (async()=>{
+        if(!contactKey)return;
+        await settleCallContact(env.DB,msg.tenantSlug,msg.sessionId,contactKey,occurredAt);
+        const sync=await syncSessionContact({DB:env.DB,CONTACT_ENC_KEY:contactKey},msg.tenantSlug,msg.sessionId);
+        if(sync?.status==='pending'&&!sync.replayed)console.warn('zoho_auto_sync_pending',msg.tenantSlug,msg.sessionId,sync.error??'reconciliation_required');
+      })()
+    ]);
+    if(results.some(result=>result.status==='rejected'))throw Error('call_close_followup_incomplete');
   }
 }
