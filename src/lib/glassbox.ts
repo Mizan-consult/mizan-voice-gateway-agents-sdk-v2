@@ -152,7 +152,7 @@ export async function glassboxApi(req:Request,env:Env,user:SessionUser,admin:boo
    // Recheck the authoritative consent/expiry after obtaining the object.
    const current=await authorizedRecording(env,slug,id);
    if(!current||current.object_key!==row.object_key||current.media_type!==row.media_type)return json({availability:'unavailable'},404);
-   return new Response(object.body,{headers:{...headers,'Content-Type':row.media_type,'Content-Disposition':'attachment; filename="recording.'+({'audio/wav':'wav','audio/mpeg':'mp3','audio/ogg':'ogg','audio/webm':'webm'}[row.media_type]??'audio')+'"','Content-Security-Policy':"default-src 'none'; sandbox"}});
+   return new Response(object.body,{headers:{...headers,'Content-Type':row.media_type,'Content-Disposition':'attachment; filename="recording.'+(({ 'audio/wav':'wav','audio/mpeg':'mp3','audio/ogg':'ogg','audio/webm':'webm' } as Record<string,string>)[row.media_type]??'audio')+'"','Content-Security-Policy':"default-src 'none'; sandbox"}});
   }
   if(suffix==='/delivery'){
    if(kind!=='task'||!id)return json({error:'Not found'},404);
