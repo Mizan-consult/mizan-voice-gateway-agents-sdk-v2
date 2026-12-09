@@ -46,14 +46,6 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
     // Keep transcript and dedupe writes atomic while the measurement migration rolls out.
     await env.DB.batch([mutation, markEvent]);
   }
-  // Optional evidence must never interrupt the authoritative call workflow.
-  // Use the persisted dedupe timestamp, not a new retry timestamp.
-  if (msg.type === 'end_session') {
-    try {
-      const marker=await env.DB.prepare('SELECT processed_at FROM background_events WHERE event_id=?').bind(eventId).first<{processed_at:number}>();
-      if(marker)await recordCallEvidence(env.DB,msg.tenantSlug,msg.sessionId,eventId,marker.processed_at);
-    } catch { console.warn('Glass Box event projection unavailable'); }
-  }
   // Redelivery also repairs capacity when the dedupe marker already exists.
   if (msg.type === 'end_session') {
     await releaseVoiceCall(env.DB, msg.tenantSlug, msg.sessionId, occurredAt);
@@ -65,5 +57,9 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
         console.warn('zoho_auto_sync_pending', msg.tenantSlug, msg.sessionId, sync.error ?? 'reconciliation_required');
       }
     }
+    // Finalize and release first. If evidence persistence fails, keep the outbox
+    // row for replay rather than silently acknowledging a lost Glass Box event.
+    const marker=await env.DB.prepare('SELECT processed_at FROM background_events WHERE event_id=?').bind(eventId).first<{processed_at:number}>();
+    if(marker)await recordCallEvidence(env.DB,msg.tenantSlug,msg.sessionId,eventId,marker.processed_at);
   }
 }
