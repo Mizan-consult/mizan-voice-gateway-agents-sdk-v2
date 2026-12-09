@@ -76,10 +76,6 @@ const {
   stripMarks,
   isProceduralPhrase,
   extractCallerTitleAndName,
-  containsBannedAddress,
-  detectNonEgyptian,
-  sanitizeForSpeech,
-  sanitizeForSpeechWithViolations,
   guardUnconfirmedActionClaim,
   guardUnconfirmedBookingClaim,
   SpeechChunker
