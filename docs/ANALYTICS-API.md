@@ -44,3 +44,17 @@ Remote sources may return an optional `reason` when `available=false`: `not_conf
 Apply schema.sql and existing migrations through 018 in deployment order, then migration-019.sql on the same D1 database. Migration 019 is additive and repeatable. It links historical receipts to the originating checkout via its activation receipt and creates an optional finance close table. Only finalized all-provider daily totals belong in analytics_cost_closures. Each row requires a UTC day, verified cost_piasters, nonempty evidence_ref and verified_at. This release adds no automatic expense importer. Provider estimates never populate that table.
 
 The admin route uses existing LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and ENVIRONMENT. Analytics Engine reads require ANALYTICS_ACCOUNT_ID and a restricted ANALYTICS_READ_TOKEN for the existing mizan_voice_latency dataset. Each upstream read times out after four seconds and fails independently. The tenant endpoint makes no upstream requests.
+
+## Owner action reconciliation (both audiences)
+
+- `owner_action_requests`: action rows created in the selected window, including cancelled and expired proposals. This is workflow volume, not delivery volume.
+- `owner_actions_awaiting_confirmation`: those rows still awaiting confirmation and not expired at snapshot time.
+- `owner_actions_unconfirmed`: those rows currently executing or unconfirmed; `owner_actions_failed`: those currently failed.
+- `owner_actions_missing_receipt`: those rows marked confirmed without a matching confirmed nonempty provider receipt (same tenant, service, session, connection revision and external ID).
+- `owner_linked_receipts`: existing confirmed provider receipt rows updated in the selected window with at least one matching confirmed owner action. Multiple matching proposals do not multiply receipts. This is a subset of CRM/Desk exports, **not an additional total**. Action creation and receipt update windows can differ.
+
+All six metrics use count; both source groups (`owner_actions`, `owner_action_receipts`) return unavailable/null if the required schema is absent. Tenant scoping comes only from the authenticated session. No provider identifiers or contact data are returned. The existing provider ledger remains authoritative; this projection does not execute any action.
+
+## Coordinated migration readiness
+
+The current package scripts apply schema.sql or explicitly named individual files; they do not automatically apply 020 or 021. Wrangler's [[migrations]] section is for Durable Objects, not D1. Use the read-only `scripts/backend-readiness.sql` inventory against the intended D1 database to check schema object presence. Presence is necessary but not sufficient for full schema compatibility or runtime acceptance. Apply 020 then Intelligence 021 and the distinct recording migration only after explicit release authorization, using full filenames, not a numeric-prefix deduplication rule. Coordinate the recording filename with PR #111 before release. A recording index is not proof of capture, consent or storage access. No production mutation or deployment during the owner pause.
