@@ -1,7 +1,5 @@
 import {describeEnvironment, limitedEnvironment, loadVoiceEnvironment, voiceTools} from "./agent-env";
 import { settleCallContact } from "./lib/private-contact";
-import { resolvePrompt } from "./lib/managed-prompts";
-import { promptCatalog } from "./lib/prompt-catalog";
 // ============================================================================
 // Mizan Voice Agent — explicit WebSocket, Deepgram STT, Conversation Manager,
 //                     Workers AI LLM, and ElevenLabs TTS
@@ -29,9 +27,6 @@ import {
   guardUnconfirmedActionClaim,
   guardUnconfirmedBookingClaim,
   requestedVoiceLanguage,
-  resolvePersonAddressPolicy,
-  sanitizeForSpeech,
-  sanitizeForSpeechWithViolations,
   type ConversationState,
   type PersonTitleContext
 } from "./lib/conversation-manager/guard";
@@ -40,9 +35,8 @@ import {
   executeTool,
   getAwaitingConfirmSlots,
   getMissingRequiredSlots,
-  ingestCallerUtterance,
+  observeCoreTurn,
   newSession,
-  renderLiveState,
   snapshotSession,
   autoAdvance,
   type CallContext,
@@ -53,7 +47,7 @@ import {
 } from "./lib/conversation-manager/manager";
 import {
   buildClock,
-  managedSystemPromptVariables
+  buildCoreVoicePrompt
 } from "./lib/conversation-manager/prompt";
 import { evaluateCall, type ConversationEvaluation } from "./lib/conversation-manager/evaluator";
 import { observesTenant, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
@@ -254,7 +248,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   // Guarded Conversation Manager state
   private cmSession: Session = newSession();
   private callContext: CallContext | null = null;
-  private intents: IntentSpec[] = DEFAULT_INTENTS;
+  private intents: IntentSpec[] = DEFAULT_INTENTS.map(intent => ({...intent,slots:intent.slots.filter(slot => slot.name !== 'doctor')}));
   private metrics: CallMetrics = {
     honorificHits: 0,
     msaHits: 0,
@@ -285,7 +279,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     this.tenantName = this.tenantSlug === "mizan-hq" ? MIZAN_PROFILE.status : tenant.name || this.tenantSlug;
     this.tenantIndustry = this.tenantSlug === "mizan-hq" ? "general" : (tenant.industry || "general");
-    this.intents=structuredClone(DEFAULT_INTENTS);
+    this.intents=structuredClone(DEFAULT_INTENTS).map(intent => ({...intent,slots:intent.slots.filter(slot => slot.name !== 'doctor')}));
     this.voiceEnvironment = await loadVoiceEnvironment(this.env.DB,this.tenantSlug);
     if(this.voiceEnvironment.calendar==='calcom')for(const intent of this.intents)if(intent.action==='book_appointment'){
       const email=intent.slots.find(slot=>slot.name==='email');if(email){email.required=true;email.label='attendee email (private form)';}
@@ -841,12 +835,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     const toolDeps = this.createToolDeps();
     toolDeps.ctx.clock = buildClock("Africa/Cairo");
     // 1. Run Conversation Manager turn ingestion (state transitions, slot validation, confirmation guards, actions)
-    const { outcomes } = await voiceTrace.step("manage-conversation", "tool", () => ingestCallerUtterance(
-      toolDeps,
-      this.cmSession,
-      transcript,
-      null
-    ));
+    const outcomes = await voiceTrace.step("observe-explicit-consent", "tool", () => observeCoreTurn(toolDeps, this.cmSession, transcript));
     for (const outcome of outcomes) {
       if (outcome.rejected) {
         this.metrics.slotRejections += outcome.rejected;
@@ -864,7 +853,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     }).catch(() => console.error("Could not queue caller turn")));
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
-    const needsContact=Boolean(toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
+    const needsContact=Boolean(outcomes.some(outcome => !outcome.isError) && toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
     let reply = "";
     let shortReply = "";
     let llmMs: number | null = null;
@@ -872,7 +861,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
     const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
       (!!this.env.KEMETONE_API_KEY?.trim() || (!!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt)) && this.tenantIndustry === "general" &&
-      this.cmSession.intent === "inquiry" && !actionSpec?.action && !this.contactPending &&
+      (!this.cmSession.intent || this.cmSession.intent === "inquiry") && !actionSpec?.action && !this.contactPending &&
       !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
     const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
     let early: { text: string; playback: Promise<VoicePlaybackResult> } | undefined;
@@ -895,10 +884,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         ? "The private form is open and your microphone is paused. You can fill it in now or close it and keep talking."
         : "الاستمارة ظهرت والمايك متوقف. ممكن تملاها دلوقتي، أو تقفلها وتكمل كلامك.";
     } else {
-      const buildPrompt = (stream: boolean) => {
-        const name = stream ? "mizan-voice-turn-stream" : "mizan-voice-turn";
-        return resolvePrompt(this.env, name, promptCatalog[name], this.buildSystemPromptVariables(this.responseLanguage));
-      };
+      const buildPrompt = (_stream: boolean) => ({text:this.buildSystemPrompt(this.responseLanguage), attributes:{"langfuse.observation.metadata.voice_runtime":"core"}});
 
       // Preserve early identity, rejected examples and follow-up context for the
       // active call instead of silently dropping everything before five exchanges.
@@ -1020,7 +1006,7 @@ export class MizanVoiceAgent extends Agent<Env> {
               parsedTool.input ?? {}
             ));
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
-            if (toolDeps.allowedTools?.has("perform_action") && !this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
+            if (!outcome.isError && parsedTool.name === "update_slots" && toolDeps.allowedTools?.has("perform_action") && !this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
               this.requestContact(connection);
               formInstructionId=this.contactPending?.id;
               reply=this.responseLanguage === "en"
@@ -1156,24 +1142,9 @@ export class MizanVoiceAgent extends Agent<Env> {
         ? "Mizan Consult is being established in Alexandria, Egypt. We define data protection controls for each project. You can review our About, Privacy, and Terms pages for details."
         : "Mizan Consult مؤسسة ميزان (تحت التأسيس) في الإسكندرية، مصر. بنحدد ضوابط حماية البيانات حسب كل مشروع، ومش بندّعي تسجيل شركة أو امتثال قانوني كامل. تقدر تراجع صفحات التعريف والخصوصية والشروط على الموقع.";
     }
-    // Keep an Egyptian Arabic reply with English technical terms. Replace an
-    // effectively English sentence only when the caller has not switched modes.
-    if(this.responseLanguage === "ar") {
-      const withoutIdentifiers=reply.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]+/giu,"");
-      const switchesToEnglish = withoutIdentifiers.split(/[.!?؟]+(?:\s+|$)/u).some(sentence => {
-        const englishWords = sentence.match(/\b[A-Za-z]{2,}\b/gu)?.length ?? 0;
-        const arabicWords = sentence.match(/[\u0621-\u064a]{2,}/gu)?.length ?? 0;
-        return englishWords >= 5 && arabicWords < 2;
-      });
-      if (switchesToEnglish) reply="معلش، الكلام ما وصلنيش واضح. ممكن تقولّي طلبك تاني؟";
-    }
-    reply=this.protect(reply);
-    // 4. Deterministic output guard: strip banned honorifics, track violations, and block false action claims
-    const sanitized = sanitizeForSpeechWithViolations(reply, this.personTitleContext);
-    if (recordMetrics) {
-      this.metrics.honorificHits += sanitized.violations.length;
-      this.metrics.msaHits += detectNonEgyptian(sanitized.text).length;
-    }
+    // Language and natural phrasing belong to the model; do not rewrite ordinary speech.
+    reply=this.protect(reply).replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/giu,"").trim();
+    if (recordMetrics) this.metrics.msaHits += detectNonEgyptian(reply).length;
 
     const currentIntentSpec = this.intents.find((i) => i.id === this.cmSession.intent) ?? null;
     const missingLabels = currentIntentSpec
@@ -1183,19 +1154,19 @@ export class MizanVoiceAgent extends Agent<Env> {
       ? getAwaitingConfirmSlots(this.cmSession, currentIntentSpec).map((s) => s.label)
       : [];
 
-    const actionGuarded = guardUnconfirmedActionClaim(sanitized.text, {
+    const actionGuarded = guardUnconfirmedActionClaim(reply, {
       actionConfirmed: Boolean(this.cmSession.actionResult?.ok),
       hasValidPhone: Boolean(this.cmSession.slots.phone?.value),
       awaitingConfirmationLabels: awaitingLabels,
       missingSlotLabels: missingLabels,
-      informational: this.cmSession.intent === "inquiry",
+      informational: !currentIntentSpec?.action,
       language: this.responseLanguage
     });
 
     const bookingSafeText = this.cmSession.intent === "book_appointment"
       ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true, this.responseLanguage)
       : actionGuarded.text;
-    reply = sanitizeForSpeech(bookingSafeText, this.personTitleContext);
+    reply = this.protect(bookingSafeText).trim();
     if (!reply) reply = this.responseLanguage === "en" ? "Could you please clarify what you need?" : "ممكن توضح لي طلبك أكتر؟";
     return reply;
   }
@@ -1435,27 +1406,24 @@ export class MizanVoiceAgent extends Agent<Env> {
     return result;
   }
 
-  private buildSystemPromptVariables(language: "ar" | "en") {
+  private buildSystemPrompt(language: "ar" | "en") {
     const toolDeps = this.createToolDeps();
     const safeContext={...toolDeps.ctx,business:{...toolDeps.ctx.business,knowledge:this.tenantSlug === "mizan-hq" ? MIZAN_HQ_FACTS : this.protect(toolDeps.ctx.business.knowledge ?? ""),hours:this.protect(toolDeps.ctx.business.hours ?? "")},callerPhone:null,caller:{firstName:null,title:null,gender:"unknown" as const,lastSummary:null,lastCallAt:null,email:null}};
-    const safeSession=JSON.parse(this.protect(JSON.stringify(this.cmSession))) as Session;
-    for (const slot of Object.values(safeSession.slots)) slot.value='[provided]';
-    safeSession.pendingPhoneDigits='';
-    if(safeSession.actionResult) safeSession.actionResult.detail=safeSession.actionResult.ok ? 'Recorded' : 'Unconfirmed';
-    const liveState = renderLiveState(safeSession, safeContext, this.intents) + "\n" + describeEnvironment(this.voiceEnvironment, this.sessionTools());
-    return managedSystemPromptVariables({
-      escalationPhone: null,
-      ctx: safeContext,
-      personContext: {role:"caller"},
-      // The streaming route does not select any prerecorded audio.
-      includeStockVoiceLines: this.env.TTS_STREAM_ONLY !== "true",
-      liveState: this.cellularGateway
-        ? liveState + "\nThis is a telephone call. Do not request or repeat personal contact details. No form is available. Do not claim to have scheduled an action or connected a human."
-        : this.contactDeclined
-        ? liveState + "\nContact collection was deferred by the caller. Answer their questions now. Do not ask for contact details or claim an action was completed. They can reopen the form themselves later."
-        : liveState,
-      language
-    });
+    const active = this.intents.find(intent => intent.id === this.cmSession.intent);
+    const known = Object.fromEntries(Object.entries(this.cmSession.slots).map(([key,slot]) => [key,{value:["name","phone","email"].includes(key) ? "[provided privately]" : this.protect(slot.value),confirmed:slot.confirmed}]));
+    const actionContext = JSON.stringify({intent:this.cmSession.intent,known,
+      missing:active?.action ? getMissingRequiredSlots(this.cmSession,active).map(slot=>({name:slot.name,label:slot.label})) : [],
+      awaitingConfirmation:active?.action ? getAwaitingConfirmSlots(this.cmSession,active).map(slot=>slot.name) : [],
+      actionStatus:this.cmSession.actionResult ? {recorded:this.cmSession.actionResult.ok,bookingConfirmed:this.cmSession.actionResult.bookingConfirmed===true} : null});
+    const tools = this.sessionTools();
+    const available = describeEnvironment(this.voiceEnvironment,tools);
+    const schemas = JSON.stringify(tools.map(tool=>({name:tool.name,input:tool.input_schema})));
+    const restrictions = this.cellularGateway
+      ? "This is a telephone call. No private form is available; do not request personal contact details or claim an operation was performed."
+      : this.contactDeclined
+      ? "Contact collection was deferred by the caller. Answer their questions; they can reopen the form themselves later."
+      : "";
+    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Available tool schemas: "+schemas,restrictions].join("\n"),language);
   }
 
   async onClose(_connection: Connection, _code: number, _reason: string, _wasClean: boolean) {
