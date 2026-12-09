@@ -1,4 +1,5 @@
 import { listTtsClips, getTtsClip } from './glassbox-tts';
+import { mobileCallEvidence } from './glassbox-mobile';
 import type { SessionUser } from './auth';
 import { redactPII } from './crypto';
 
@@ -70,6 +71,7 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
  if(!row)return null;
  const root=project(kind,row),operations:Operation[]=[root],availability:Record<string,string>={};
  let conversation:Row[]|null=null,events:Row[]|null=null;
+ let mobile:Awaited<ReturnType<typeof mobileCallEvidence>>|null=null;
  let ttsClips:Awaited<ReturnType<typeof listTtsClips>>=[];
  const ownerAttempts:{id:string;category:string;state:Row[string];at:Row[string];expired:boolean;receipt_verified:boolean}[]=[];
  const read=async(name:string,sql:string,...args:(string|number)[])=>{
@@ -78,8 +80,12 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
  };
  if(kind==='call'){
    // Call termination, intent flags, and generation are not proof of an external action.
-   if(!admin)conversation=await read('conversation','SELECT speaker,transcript_redacted,created_at,turn_index FROM call_turns WHERE tenant_slug=? AND session_id=? ORDER BY turn_index,created_at,id LIMIT 201',slug,id);
-   availability.call_record='transcript_only';
+   try{mobile=await mobileCallEvidence(db,slug,id);availability.mobile_gateway=mobile.channel==='cellular'?mobile.events_status:mobile.source;}
+   catch{availability.mobile_gateway='unavailable';}
+   // Cellular capture stays excluded: no established notice/policy/lawful basis.
+   // Unknown historical browser records retain existing redacted access; never label them cellular.
+   if(!admin&&mobile?.channel!=='cellular'&&mobile?.channel!=='conflict')conversation=await read('conversation','SELECT speaker,transcript_redacted,created_at,turn_index FROM call_turns WHERE tenant_slug=? AND session_id=? ORDER BY turn_index,created_at,id LIMIT 201',slug,id);
+   availability.call_record=mobile?.channel==='cellular'?'metadata_only_transcript_disabled':mobile?.channel==='conflict'?'channel_conflict_transcript_withheld':mobile?.channel==='browser'?'transcript_only':'channel_unconfirmed_existing_redacted_records';
    if(!admin){try{ttsClips=await listTtsClips(env,slug,id);availability.tts_output=!env.AUDIO_BUCKET?'not_configured':ttsClips.length?'available_may_be_partial':'no_supported_clips_or_disabled';}catch{availability.tts_output='unavailable';}}
    const bookings=await read('bookings','SELECT idempotency_key,status,external_id,created_at FROM booking_operations WHERE tenant_slug=? AND session_id=? ORDER BY created_at,idempotency_key LIMIT 201',slug,id);
    for(const x of bookings??[]){const receipt=x.status==='confirmed'&&good(x.external_id)?x.external_id:null;operations.push(op('booking',String(x.idempotency_key),id,'تنفيذ حجز',receipt?'verified':'requires_follow_up',x.created_at,receipt?'provider_confirmed':'reconciliation_required',receipt,receipt?null:'reconcile'));}
@@ -108,7 +114,11 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
    if(env.CONTACT_ENC_KEY){
      const keys=await Promise.all(['request_callback','create_ticket'].map(a=>requestId(env.CONTACT_ENC_KEY!,slug,id,a)));
      const requests=await read('requests','SELECT id,status,unixepoch(created_at) AS at FROM client_queries WHERE tenant_id=? AND id IN (?,?) LIMIT 201',slug,...keys);
-     for(const x of requests??[])operations.push(requestOp(x,id));
+     for(const x of requests??[]){
+       const request=requestOp(x,id);
+       if(x.id===keys[0]){request.category='callback_request';request.objective='طلب معاودة الاتصال';}
+       operations.push(request);
+     }
      if(availability.requests==='available')availability.requests='current_key_only';
    }else availability.requests='unavailable';
    // Only the administrator receives the correlation key already used by VoiceTrace;
@@ -126,7 +136,7 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
    }catch{availability.deliverable='unavailable';}
  }
  const milestones=kind==='call'?[{code:'call_started',at:timestamp(row.started_at)},{code:'call_ended',at:timestamp(row.ended_at)}].filter(x=>x.at!==null):[];
- return {tenant_scope:slug,tts_output_clips:ttsClips,deliverable,owner_action_attempts:ownerAttempts,operation:root,operations,availability,conversation,events,milestones,duration_seconds:kind==='call'&&typeof row.ended_at==='number'&&typeof row.started_at==='number'&&row.ended_at>=row.started_at?row.ended_at-row.started_at:null,interaction_status:kind==='call'?row.call_status:row.state??row.status,trace_correlation:admin&&kind==='call'?{session_id:id,export_verified:false}:null};
+ return {tenant_scope:slug,mobile_gateway:mobile,duration_basis:kind==='call'?(row.call_status==='abandoned'?'estimated_server_session':'server_session_not_cellular_billable_duration'):null,tts_output_clips:ttsClips,deliverable,owner_action_attempts:ownerAttempts,operation:root,operations,availability,conversation,events,milestones,duration_seconds:kind==='call'&&typeof row.ended_at==='number'&&typeof row.started_at==='number'&&row.ended_at>=row.started_at?row.ended_at-row.started_at:null,interaction_status:kind==='call'?row.call_status:row.state??row.status,trace_correlation:admin&&kind==='call'?{session_id:id,export_verified:false}:null};
 }
 function page(admin:boolean,slug:string,kind:Kind,q:string,items:Operation[],truncated:boolean,selected:Awaited<ReturnType<typeof detail>>,warning:string|null){
  const path='/api/'+(admin?'admin':'client')+'/glassbox/workspace';
@@ -140,7 +150,14 @@ function page(admin:boolean,slug:string,kind:Kind,q:string,items:Operation[],tru
  const attempts=selected?.owner_action_attempts.length?'<h3>محاولات التنفيذ المعتمدة من المالك</h3><ul>'+selected.owner_action_attempts.map(a=>'<li>'+esc(title(a.category))+' · '+esc(a.expired?'انتهت مهلة الموافقة':a.state==='confirmed'&&!a.receipt_verified?'تأكيد غير مطابق للإيصال الحالي':a.state)+'<small>'+esc(a.id)+' · '+esc(date(a.at))+'</small></li>').join('')+'</ul>':'';
  const output=selected?.deliverable?'<h3>الناتج المحلي المعتمد</h3><p>الموافقة لا تعني التسليم الخارجي.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(selected.deliverable.content)+'</pre>':'';
  const tts=selected?.tts_output_clips.length&&!admin?'<h3>صوت ميزان المرسل من TTS فقط</h3><p>قد تكون المقاطع جزئية أو غير متاحة لبعض الصيغ؛ لا تثبت تشغيل الصوت لدى المستمع.</p><ul>'+selected.tts_output_clips.map(c=>'<li>'+link('/api/client/glassbox/tts-output?'+new URLSearchParams({kind:'call',id:selected.operation.interaction_id??'',clip:c.id}),'تحميل المقطع الصوتي')+'<small>'+esc(date(c.created_at))+'</small></li>').join('')+'</ul>':'';
- const data=selected?'<h2>ماذا حدث؟</h2><p>الحالة المسجلة: '+esc(selected.interaction_status)+' · المدة: '+esc(selected.duration_seconds==null?'غير متاحة':selected.duration_seconds+' ثانية')+'</p><h3>العمل ونتائجه المثبتة</h3><ul>'+rows+'</ul>'+attempts+'<h3>التسلسل المسجل (آخر 30 يومًا)</h3><ul>'+(milestoneRows+ (timeline??'')||'<li>لا توجد أحداث متاحة لهذا التفاعل</li>')+'</ul><h3>المحادثة</h3><ul>'+(turns||(kind==='message'?'<li>'+link('/client','صندوق الرسائل في بوابة المنشأة')+'</li>':'<li>لا توجد محادثة متاحة هنا</li>'))+'</ul><p>سجل المتصل نصي فقط؛ المقاطع الاختيارية تخص صوت ميزان المرسل من TTS.</p>'+tts+''+output+'<h3>تغطية الأدلة</h3><ul>'+Object.entries(selected.availability).map(([k,v])=>'<li>'+esc(k)+': '+esc(v)+'</li>').join('')+'</ul>':'<p>اختر تفاعلًا أو مهمة لعرض العمل المرتبط بها.</p>';
+ const mobile=selected?.mobile_gateway;
+ const eventLabels:Record<string,string>={call_missed:'مكالمة فائتة',call_answered:'الجهاز أبلغ بالرد',call_ended:'الجهاز أبلغ بانتهاء المكالمة',provider_error:'خطأ مزود',handoff_requested:'طلب معاودة الاتصال',audio_ready:'الصوت جاهز حسب الجهاز',audio_unavailable:'الصوت غير متاح',gateway_state:'تغير حالة الجهاز',call_outcome:'نتيجة أبلغ بها الجهاز',gateway_fallback:'العودة للهاتف'};
+ const mobilePanel=kind!=='call'?'':mobile?.channel==='cellular'?'<h3>بوابة ميزان الخلوية</h3><p>مدة السجل تخص جلسة الخادم، وقد تكون تقديرية عند انقطاعها؛ ليست مدة اتصال شركة الهاتف. حالة الجهاز الحالية ليست إثباتًا لسماع الصوت أو تنفيذ إجراء. التحويل البشري المباشر غير منفذ.</p>'+
+  (mobile.device?'<p>الجهاز: '+esc(mobile.device.id)+' · '+esc(mobile.device.status)+' · '+(mobile.device.online?'متصل حديثًا':'غير متصل حديثًا')+' · آخر نشاط '+esc(date(mobile.device.last_seen_at))+' · جاهزية الصوت '+esc(mobile.device.audio_ready===null?'غير معروفة':mobile.device.audio_ready?'جاهز':'غير جاهز')+'</p>':'<p>حالة الجهاز غير متاحة</p>')+
+  (mobile.server_outcome?'<p>نتيجة جلسة الخادم: '+esc(mobile.server_outcome.end_reason??'غير متاحة')+' · طلب تدخل بشري: '+(mobile.server_outcome.human_requested?'نعم':'غير مثبت')+' · أخطاء النموذج: '+esc(mobile.server_outcome.llm_errors)+'</p>':'')+
+  '<p>أحداث مبلّغ عنها من الجهاز (وقت الاستلام على الخادم): '+esc(mobile.events_status)+'</p><ul>'+(mobile.events?.map(e=>'<li>'+esc(eventLabels[e.type]??'حدث تشغيلي')+(e.type==='handoff_requested'?(e.callback_reviewed_at?' · تمت مراجعة الطلب، لا إثبات اتصال':' · بانتظار مراجعة الطلب'):'')+'<small>'+esc(date(e.created_at))+'</small></li>').join('')||(mobile.events===null?'<li>مصدر أحداث الجهاز غير متاح</li>':'<li>لا توجد أحداث مرتبطة في المصدر المتاح</li>'))+'</ul>':
+  mobile?.channel==='conflict'?'<p>تعارض في مصدر القناة؛ لا يمكن إثبات قناة الاتصال.</p>':mobile?.channel==='unknown'||!mobile?'<p>قناة الاتصال غير مؤكدة؛ قد تكون بيانات الربط انتهت مدة الاحتفاظ بها.</p>':'';
+ const data=selected?'<h2>ماذا حدث؟</h2><p>الحالة المسجلة: '+esc(selected.interaction_status)+' · المدة: '+esc(selected.duration_seconds==null?'غير متاحة':selected.duration_seconds+' ثانية')+'</p>'+mobilePanel+'<h3>العمل ونتائجه المثبتة</h3><ul>'+rows+'</ul>'+attempts+'<h3>التسلسل المسجل (آخر 30 يومًا)</h3><ul>'+(milestoneRows+ (timeline??'')||'<li>لا توجد أحداث متاحة لهذا التفاعل</li>')+'</ul><h3>المحادثة</h3><ul>'+(turns||(kind==='message'?'<li>'+link('/client','صندوق الرسائل في بوابة المنشأة')+'</li>':'<li>لا توجد محادثة متاحة هنا</li>'))+'</ul>'+(mobile?.channel==='cellular'?'<p>نص المكالمة الخلوية غير محفوظ؛ المقاطع الاختيارية تخص صوت ميزان المرسل من TTS فقط.</p>':'<p>سجل المتصل نصي فقط؛ المقاطع الاختيارية تخص صوت ميزان المرسل من TTS.</p>')+tts+''+output+'<h3>تغطية الأدلة</h3><ul>'+Object.entries(selected.availability).map(([k,v])=>'<li>'+esc(k)+': '+esc(v)+'</li>').join('')+'</ul>':'<p>اختر تفاعلًا أو مهمة لعرض العمل المرتبط بها.</p>';
  const html='<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ميزان | سجل العمل</title><style>body{font:16px system-ui;margin:0;background:#f5f7fa;color:#152538}main{max-width:1100px;margin:auto;padding:24px}a{color:#087d8d}nav,form{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0}input,button{font:inherit;padding:9px;border:1px solid #a1b3bd;border-radius:6px}button{background:#0b2d4b;color:white}section{background:white;padding:20px;border:1px solid #d7dfe5;border-radius:14px;min-width:0}article{display:grid;grid-template-columns:1fr 1.5fr;gap:16px}ul{list-style:none;padding:0}li{padding:12px 0;border-bottom:1px solid #d7dfe5;overflow-wrap:anywhere}small{display:block;color:#526273;margin-top:5px}@media(max-width:720px){article{grid-template-columns:1fr}main{padding:12px}}</style><main>'+link(admin?'/dashboard':'/client','العودة إلى البوابة')+'<h1>ميزان — سجل العمل</h1><p>من التفاعل إلى النتيجة: يعرض هذا السجل الأدلة المحفوظة فقط، وليس تفكير النموذج.</p><nav>'+(['call','message','task','request'] as Kind[]).map(k=>link(url(k),title(k))).join('')+'</nav><form method="get" action="'+path+'"><input type="hidden" name="kind" value="'+kind+'">'+(admin?'<label>المنشأة <input name="tenant" required value="'+esc(slug)+'"></label>':'')+'<label>بحث بمعرف السجل <input name="q" maxlength="180" value="'+esc(q)+'"></label><button>بحث / تحديث</button></form><p>'+link(admin?'/dashboard':'/client','الاستخدام والنتائج التجارية: التحليلات في البوابة')+'</p>'+(warning?'<p role="alert">'+esc(warning)+'</p>':'')+'<article><section><h2>أحدث السجلات</h2><ul>'+(cards||'<li>لا توجد سجلات مطابقة في المصدر المتاح</li>')+'</ul>'+(truncated?'<p>يعرض أول 100 سجل؛ استخدم البحث بالمعرف.</p>':'')+'</section><section>'+data+'</section></article></main></html>';
  return new Response(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
 }
