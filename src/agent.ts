@@ -36,6 +36,7 @@ import {
   getAwaitingConfirmSlots,
   getMissingRequiredSlots,
   observeCoreTurn,
+  coreToolInput,
   newSession,
   snapshotSession,
   autoAdvance,
@@ -1003,7 +1004,7 @@ export class MizanVoiceAgent extends Agent<Env> {
               toolDeps,
               this.cmSession,
               parsedTool.name!,
-              parsedTool.input ?? {}
+              coreToolInput(parsedTool.name!, parsedTool.input ?? {}, transcript)
             ));
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
             if (!outcome.isError && parsedTool.name === "update_slots" && toolDeps.allowedTools?.has("perform_action") && !this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
