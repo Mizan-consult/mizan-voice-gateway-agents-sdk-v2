@@ -20,3 +20,10 @@
 .voice-call-button:hover { background: #004f58; }
 .voice-call-button:focus-visible { outline: 3px solid #db8a32; outline-offset: 3px; }
 .voice-call-button svg { flex: none; }
+
+/* Match the current Mizan Workspace palette while retaining accessible click targets. */
+body[data-tour-context="landing"] .voice-call-button{border-radius:12px;min-block-size:52px;background:#245edb;border:1px solid #245edb;padding-inline:19px;box-shadow:0 7px 16px #245edb28;gap:10px}
+body[data-tour-context="landing"] .voice-call-button:hover{background:#1748b6;border-color:#1748b6}
+body[data-tour-context="landing"] .voice-call-button svg{padding:0;stroke-width:1.9}
+.voice-call-button:focus-visible{outline:3px solid #8eafff;outline-offset:4px}
+.voice-call-button:disabled{opacity:.65;cursor:not-allowed}

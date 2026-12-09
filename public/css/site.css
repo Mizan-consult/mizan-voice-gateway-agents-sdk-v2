@@ -156,3 +156,33 @@ body[data-tour-context="landing"] footer{background:#18212f}
 .arch-note{font-size:12px;color:var(--muted);margin-top:16px}
 .arch-note span{display:block;margin-top:5px;letter-spacing:.03em}
 @media(max-width:650px){.arch-intro,.arch-evidence,.arch-gate{align-items:flex-start;flex-direction:column;gap:12px}.arch-tools{grid-template-columns:1fr}.arch-core{padding:18px 12px}.arch-tools article,.arch-evidence,.arch-gate{padding:16px}.arch-brand{align-self:flex-start}.arch-inputs span,.arch-capabilities span{flex:1 1 120px}.arch-intro{margin-bottom:20px}.arch-map{border-radius:14px}}
+
+/* Public demo uses actual customer KPI structure; values are static sample data only. */
+body[data-tour-context="landing"] .hero .workspace-demo{background:#f5f6f8;color:#18212f;border-color:#e1e5eb;text-align:start}
+.workspace-demo .product-visual-head{background:#fff;border-color:#e1e5eb;color:#18212f}
+.workspace-demo .demo-mark{object-fit:contain;border-radius:6px;background:#18212f;padding:3px}
+.workspace-demo .product-visual-head small{color:#64748b;background:#f5f6f8;border:1px solid #e1e5eb;border-radius:6px;padding:3px 7px}
+.workspace-demo .product-visual-nav{background:#fff;border-color:#e1e5eb;color:#64748b;padding:14px 8px;gap:5px}
+.workspace-demo .product-visual-nav b{color:#18212f;padding:6px;font-size:10px}
+.workspace-demo .product-visual-nav span{padding:6px;border-radius:6px}
+.workspace-demo .demo-nav-active{background:#eaf1ff;color:#245edb;font-weight:650}
+.workspace-demo .product-visual-main{padding:14px;min-width:0}
+.demo-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:12px}
+.workspace-demo .demo-heading h2{color:#18212f;font-size:17px!important;margin:0}
+.demo-heading small{color:#64748b;font-size:10px;white-space:nowrap}
+.demo-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.workspace-demo .demo-kpis .card.kpi{padding:10px;background:#fff;border:1px solid #e1e5eb;border-radius:9px;box-shadow:none;min-width:0}
+.demo-kpis .kh{display:flex;align-items:flex-start;justify-content:space-between;gap:4px}
+.demo-kpis .kl{font-size:10px;color:#64748b;line-height:1.5}
+.demo-kpis .ki{display:grid;place-items:center;color:#2563eb;background:#eaf1ff;width:24px;height:24px;border-radius:6px;flex:none}
+.demo-kpis .ki svg{width:13px;height:13px}
+.demo-kpis .kv{font-size:22px;font-weight:750;line-height:1.3;color:#18212f;direction:ltr;text-align:right;margin:5px 0}
+.demo-kpis .km{font-size:9px;color:#64748b;line-height:1.4}
+.demo-recent{border:1px solid #e1e5eb;background:#fff;border-radius:9px;margin-top:10px;padding:10px}
+.demo-recent h3{font-size:12px;margin:0 0 5px}
+.demo-recent div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-top:1px solid #edf0f4;font-size:10px}
+.demo-recent small{font-size:10px;color:#64748b;direction:ltr}
+.demo-recent b{font-size:10px;color:#16774b}
+.workspace-demo .product-visual-main p{color:#64748b!important;margin-top:9px;font-size:10px}
+.workspace-demo .product-visual-main a{color:#245edb}
+@media(max-width:500px){.workspace-demo .product-visual-content{grid-template-columns:1fr}.workspace-demo .product-visual-nav{display:none}.workspace-demo .product-visual-main{padding:12px}.workspace-demo .demo-kpis .card.kpi{padding:9px}}
