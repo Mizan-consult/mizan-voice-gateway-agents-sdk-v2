@@ -20,7 +20,6 @@ import {
   getGlobalVoiceConfig,
   getTenantVoiceConfig,
   getTenantKnowledge,
-  getIndustryGuard,
   getHQElevenLabsConfig,
   type HQElevenLabsConfig
 } from "./lib/tenant";
@@ -57,7 +56,7 @@ import {
   managedSystemPromptVariables
 } from "./lib/conversation-manager/prompt";
 import { evaluateCall, type ConversationEvaluation } from "./lib/conversation-manager/evaluator";
-import { observesTenant, readReviewedGuidance, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { observesTenant, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
 import { SMART_TURN_MODEL, SmartTurnDetector, smartTurnMode } from "./lib/smart-turn";
 import {
   executeTenantBusinessAction,
@@ -215,8 +214,6 @@ export class MizanVoiceAgent extends Agent<Env> {
   private voiceEnvironment = limitedEnvironment();
   private businessHours: string | null = null;
   private escalationPhone: string | null = null;
-  private industryGuard = "";
-  private tenantCustomization = "";
   private callDeadline = 0;
   private callTimer: ReturnType<typeof setTimeout> | null = null;
   private privateContact: PrivateContact | null = null;
@@ -241,7 +238,6 @@ export class MizanVoiceAgent extends Agent<Env> {
   private activeConnection: Connection | null = null;
   private deepgramSession: DeepgramStreamingSession | null = null;
   private smartTurn: SmartTurnDetector | null = null;
-  private reviewedGuidance: string[] = [];
   private clientAudioFormat: "linear16" | "float32" = "linear16";
   private conversation: ChatMessage[] = [];
   private readonly playedVoiceClips = new Set<string>();
@@ -288,7 +284,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     this.tenantName = this.tenantSlug === "mizan-hq" ? MIZAN_PROFILE.status : tenant.name || this.tenantSlug;
-    this.tenantIndustry = tenant.industry || "general";
+    this.tenantIndustry = this.tenantSlug === "mizan-hq" ? "general" : (tenant.industry || "general");
     this.intents=structuredClone(DEFAULT_INTENTS);
     this.voiceEnvironment = await loadVoiceEnvironment(this.env.DB,this.tenantSlug);
     if(this.voiceEnvironment.calendar==='calcom')for(const intent of this.intents)if(intent.action==='book_appointment'){
@@ -296,7 +292,6 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     const globalConfig = await getGlobalVoiceConfig(this.env);
-    this.industryGuard = await getIndustryGuard(this.tenantIndustry,this.env);
     this.elevenLabsConfig = this.tenantSlug === "mizan-hq"
       ? await getHQElevenLabsConfig(this.env)
       : {
@@ -313,7 +308,6 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     const voiceConfig = await getTenantVoiceConfig(this.tenantSlug, this.env);
     this.escalationPhone = voiceConfig?.escalation_phone ?? null;
-    this.tenantCustomization = this.tenantSlug === "mizan-hq" ? "" : voiceConfig?.tenant_customization ?? "";
     if (this.tenantSlug !== "mizan-hq" && this.elevenLabsConfig && voiceConfig?.voice_id && /^[A-Za-z0-9_-]{8,128}$/u.test(voiceConfig.voice_id)) {
       this.elevenLabsConfig.voice_id = voiceConfig.voice_id;
     }
@@ -407,13 +401,6 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     this.sessionClosed = false;
     this.activeConnection = connection;
-    // Do not delay readiness or first audio for optional guidance. Once loaded,
-    // the same snapshot applies to every subsequent turn in this call.
-    if (this.tenantSlug && this.env.LEARNING_APPLICATION_TENANT?.trim() === this.tenantSlug) {
-      this.ctx.waitUntil(readReviewedGuidance(this.env, this.tenantSlug)
-        .then(guidance => { if (this.activeConnection === connection) this.reviewedGuidance = guidance; })
-        .catch(() => console.warn("Reviewed learning unavailable")));
-    }
     this.releaseCallKeepAlive?.();
     this.releaseCallKeepAlive = await this.keepAlive();
 
@@ -1457,12 +1444,9 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(safeSession.actionResult) safeSession.actionResult.detail=safeSession.actionResult.ok ? 'Recorded' : 'Unconfirmed';
     const liveState = renderLiveState(safeSession, safeContext, this.intents) + "\n" + describeEnvironment(this.voiceEnvironment, this.sessionTools());
     return managedSystemPromptVariables({
-      industryGuard:this.protect(this.industryGuard),
-      tenantCustomization:this.tenantSlug === "mizan-hq" ? "" : this.protect(this.tenantCustomization),
       escalationPhone: null,
       ctx: safeContext,
       personContext: {role:"caller"},
-      reviewedGuidance: this.reviewedGuidance,
       // The streaming route does not select any prerecorded audio.
       includeStockVoiceLines: this.env.TTS_STREAM_ONLY !== "true",
       liveState: this.cellularGateway
