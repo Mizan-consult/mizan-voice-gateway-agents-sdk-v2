@@ -1,7 +1,7 @@
 import { jsonSchema, tool } from "ai";
-import { aggregateStats } from "./operations";
+import { aggregateStats, redactOps } from "./operations";
 import { canUseCapability, type CapabilityEnv } from "./capabilities";
-import { businessSkillAvailable, businessSkillLabels, runBusinessSkill } from "./business-skills";
+import { businessSkillAvailable, businessSkillLabels, reportLabels, runBusinessSkill } from "./business-skills";
 import type { RuntimeContext } from "./runtime-context";
 import { VoiceTrace } from "./tracing";
 
@@ -13,7 +13,13 @@ const definitions = {
   followups: ["crm", "Open follow-up references and status"],
   bookings: ["crm", "Booking operation counts by status"],
   integrations: ["integration", "Integration configuration status and setup guidance"],
-  business_skill: ["workflow", "Run an existing business report or prepare a draft for review"],
+  business_skill: ["workflow", "Read a deterministic business report without another language model"],
+  knowledge_search: ["knowledge", "Retrieve matching factual knowledge with source IDs"],
+  execution_receipts: ["workflow", "Read recorded provider receipts; pending is unconfirmed"],
+  improvement_evidence: ["workflow", "Read knowledge gaps and evaluation categories for improvement proposals, never live instructions"],
+  usage_summary: ["workflow", "Read current month recorded voice usage, not payment confirmation"],
+  create_task: ["workflow", "Create a local queued report or draft only on an explicit owner request; no external action"],
+  task_status: ["workflow", "Read local task status, result, failure and delivery reference"],
 } as const;
 
 function cairoToday(now: Date) {
@@ -29,10 +35,17 @@ function cairoToday(now: Date) {
 }
 
 type ToolName = keyof typeof definitions;
-type ToolInput = { skill?: string; brief?: string };
+type ToolInput = { skill?: string; brief?: string; query?: string; id?: string };
+const bounded = (v:unknown,max:number):v is string => typeof v==="string" && v.trim().length>0 && v.trim().length<=max;
+async function taskKey(slug:string,conversation:string,skill:string,brief:string) {
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([slug,conversation,skill,brief])));
+  return "owner-"+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+}
 
 export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: VoiceTrace) {
   const { slug } = context;
+  const queuedSkills=Object.keys(businessSkillLabels).filter(id=>businessSkillAvailable(env,id));
+  const queueEnabled=env.COMPANY_OPERATIONS==="enabled";
   const actions = {
     calls_today: () => aggregateStats(env, slug, cairoToday(new Date(context.nowIso)), Math.floor(Date.parse(context.nowIso) / 1000) + 1),
     latest_call: () => env.DB.prepare(`SELECT call_status, started_at, intent_id, intent_resolved, booking_confirmed, handed_off
@@ -50,11 +63,48 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     integrations: async () => context.capabilities.filter(cap => ["integration", "crm"].includes(cap.permission)),
     business_skill: async (input: ToolInput) => {
       const skill = input.skill ?? "";
-      if (!businessSkillAvailable(env, skill)) throw new Error("Skill unavailable");
-      return runBusinessSkill(env, slug, skill, (input.brief ?? "").slice(0, 2000), new Date(context.nowIso));
+      if (!Object.hasOwn(reportLabels,skill)) throw new Error("Report unavailable");
+      return redactOps(await runBusinessSkill(env, slug, skill, "", new Date(context.nowIso)));
+    },
+    knowledge_search: async (input:ToolInput) => {
+      if(!bounded(input.query,500))throw Error("invalid_query");
+      const words=[...new Set(input.query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[])].slice(0,12);
+      if(!words.length)return [];
+      const score=words.map(()=>"CASE WHEN instr(lower(category||' '||faq_text),?)>0 THEN 1 ELSE 0 END").join("+");
+      const rows=await env.DB.prepare("SELECT id,category,substr(faq_text,1,1200) AS fact,("+score+") AS relevance FROM tenant_knowledge WHERE tenant_slug=? ORDER BY relevance DESC,updated_at DESC,id LIMIT 10").bind(...words,slug).all<{id:string;category:string;fact:string;relevance:number}>();
+      return rows.results.filter(r=>r.relevance>0).map(r=>({...r,fact:redactOps(r.fact)}));
+    },
+    execution_receipts: async () => {
+      const [exports,bookings]=await env.DB.batch([
+        env.DB.prepare("SELECT service,session_id,status,external_id,updated_at FROM zoho_exports WHERE tenant_slug=? ORDER BY updated_at DESC LIMIT 15").bind(slug),
+        env.DB.prepare("SELECT session_id,status,external_id,created_at FROM booking_operations WHERE tenant_slug=? ORDER BY created_at DESC LIMIT 15").bind(slug),
+      ]);
+      return {exports:exports.results,bookings:bookings.results};
+    },
+    improvement_evidence: async () => {
+      const [gaps,signals]=await Promise.allSettled([
+        env.DB.prepare("SELECT question,COUNT(*) AS occurrences FROM knowledge_gaps WHERE tenant_slug=? AND status='open' GROUP BY question ORDER BY occurrences DESC,question LIMIT 12").bind(slug).all<{question:string;occurrences:number}>(),
+        env.DB.prepare("SELECT category,SUM(evidence_count) AS observations,MAX(max_confidence) AS max_confidence FROM learning_observation_candidates WHERE tenant_slug=? GROUP BY category ORDER BY observations DESC LIMIT 12").bind(slug).all(),
+      ]);
+      return {knowledge_gaps:gaps.status==="fulfilled"?gaps.value.results.map(r=>({...r,question:redactOps(r.question)})):{status:"unavailable"},evaluation_signals:signals.status==="fulfilled"?signals.value.results:{status:"unavailable"}};
+    },
+    usage_summary: () => env.DB.prepare("SELECT COUNT(*) AS reservations,COALESCE(SUM(used_seconds),0) AS settled_seconds,COALESCE(SUM(CASE WHEN settled_at IS NULL THEN reserved_seconds ELSE 0 END),0) AS reserved_seconds FROM usage_reservations WHERE tenant_slug=? AND period=?").bind(slug,context.nowIso.slice(0,7)).first(),
+    create_task: async (input:ToolInput) => {
+      if(!queueEnabled||!input.skill||!queuedSkills.includes(input.skill)||!bounded(input.brief,2000))throw Error("invalid_task");
+      const brief=redactOps(input.brief.trim());
+      const id=await taskKey(slug,context.conversationId,input.skill,brief);
+      await env.DB.prepare("INSERT OR IGNORE INTO company_tasks(id,tenant_slug,role,brief) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM tenants WHERE slug=? AND status<>'suspended') AND (SELECT COUNT(*) FROM company_tasks WHERE tenant_slug=? AND state IN ('queued','running'))<24").bind(id,slug,input.skill,brief,slug,slug).run();
+      const row=await env.DB.prepare("SELECT id,role,state,delivery_id,failure_code FROM company_tasks WHERE id=? AND tenant_slug=?").bind(id,slug).first();
+      if(!row)throw Error("task_not_queued");
+      return {receipt:row,verified:"local_task_record",external_execution:false};
+    },
+    task_status: async (input:ToolInput) => {
+      if(!bounded(input.id,128))throw Error("invalid_task_id");
+      const row=await env.DB.prepare("SELECT id,role,state,result,delivery_id,failure_code,touched FROM company_tasks WHERE id=? AND tenant_slug=?").bind(input.id,slug).first<{id:string;role:string;state:string;result:string|null;delivery_id:string|null;failure_code:string|null;touched:number}>();
+      return row?{...row,result:row.result?redactOps(row.result):null}:{status:"not_found"};
     },
   };
-  const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]));
+  const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0));
   async function execute(name: ToolName, input: ToolInput) {
     if (!entries.includes(name)) return { ok: false, error: "forbidden" };
     try {
@@ -65,11 +115,11 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     }
   }
   const tools = Object.fromEntries(entries.map(name => [name, tool({
-    description: definitions[name][1],
+    description: definitions[name][1] + "; effect: " + (name==="create_task"?"reversible_local":"read"),
     inputSchema: jsonSchema<ToolInput>({
       type: "object",
-      properties: name === "business_skill" ? { skill: { type: "string", enum: Object.keys(businessSkillLabels) }, brief: { type: "string" } } : {},
-      required: name === "business_skill" ? ["skill"] : [],
+      properties: name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="task_status"?{id:{type:"string",maxLength:128}}:{},
+      required: name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="task_status"?["id"]:[],
       additionalProperties: false,
     }),
     execute: input => execute(name, input),
