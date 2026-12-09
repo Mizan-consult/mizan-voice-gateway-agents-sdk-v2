@@ -107,7 +107,7 @@ export async function crmOAuth(request: Request, env: ZohoOAuthEnv, user: Sessio
       const provider = new URL("/oauth/v2/auth",us.accounts);
       provider.search = new URLSearchParams({
         client_id:cfg.clientId, redirect_uri:redirectUri, response_type:"code", access_type:"offline", prompt:"consent", state,
-        scope:"ZohoCRM.modules.leads.CREATE,ZohoCRM.modules.leads.UPDATE,ZohoCRM.modules.leads.READ",
+        scope:"ZohoCRM.modules.leads.CREATE,ZohoCRM.modules.leads.UPDATE,ZohoCRM.modules.leads.READ,ZohoCRM.org.READ",
       }).toString();
       return json({authorization_url:provider.href});
     }
