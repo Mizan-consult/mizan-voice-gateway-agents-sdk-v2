@@ -5,20 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>لوحة المدير العام — Mizan Voice AI</title>
 <link rel="stylesheet" href="/css/dashboard.css">
+<link rel="stylesheet" href="/css/workspace.css">
 </head>
 <body data-tour-context="admin">
 <div id="toast" class="toast-banner">تم الحفظ بنجاح</div>
 <div class="app">
-  <aside class="sb" id="sidebar">
+  <aside class="sb client-sidebar" id="sidebar">
     <a href="/" class="lg">
       <div class="lm"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"></path></svg></div>
-      <div class="lt"><b>Mizan Voice AI</b><span>SUPER ADMIN</span></div>
+      <div class="lt"><b>Mizan Control Center</b><span>PLATFORM ADMIN</span></div>
     </a>
-    <nav class="nvs">
+    <nav class="nvs" id="admin-navigation" aria-label="قائمة مدير المنصة">
       <a class="nv on" data-page="overview" href="#page-overview" aria-current="page" onclick="showPage('overview', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
         نظرة عامة
       </a>
+      <a class="nv" data-page="analytics" href="#page-analytics" onclick="showPage('analytics',this);return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18M7 15l4-5 4 3 6-7"/></svg>تحليلات المنصة</a>
+      <div class="nv-divider">إدارة العملاء والعمليات</div>
       <a class="nv" data-page="tenants" href="#page-tenants" onclick="showPage('tenants', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4"></path></svg>
         المنشآت والعملاء
@@ -29,7 +32,7 @@
       </a>
       <a class="nv" data-page="guards" href="#page-guards" onclick="showPage('guards', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-        الهوية والضوابط القطاعية
+        هوية ميزان
       </a>
       <a class="nv" data-page="search" href="#page-search" onclick="showPage('search', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
@@ -51,8 +54,11 @@
     </div>
   </aside>
 
+  <button type="button" class="workspace-overlay" id="workspace-overlay" aria-label="إغلاق القائمة" hidden></button>
   <div class="mn">
     <header class="tb">
+      <button type="button" class="ib workspace-mobile-menu" id="workspace-menu" aria-label="فتح قائمة التنقل" aria-controls="admin-navigation" aria-expanded="false">☰</button>
+      <button type="button" class="ib" id="workspace-theme" aria-label="تبديل المظهر الداكن والفاتح" aria-pressed="false">☾</button>
       <form class="sr" onsubmit="event.preventDefault();showPage('search');document.getElementById('adm-search-q').value=this.querySelector('input').value;runAdminSearch()">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
         <input type="search" aria-label="بحث الإدارة" placeholder="ابحث عن منشأة">
@@ -65,12 +71,26 @@
 
     <main class="ct">
       <div id="page-quotes" class="page" hidden><div class="hd"><div><h1>طلبات عروض الأسعار المجانية</h1><p>بيانات التواصل متاحة للمدير العام فقط.</p></div><button id="refresh-quotes" class="btn" type="button">تحديث</button></div><label for="quote-status-filter">الحالة</label><select id="quote-status-filter"><option value="">كل الحالات</option><option value="new">جديد</option><option value="contacting">جارٍ التواصل</option><option value="closed">مغلق</option></select><p id="quotes-status" role="status"></p><div style="overflow-x:auto"><table><thead><tr><th>التاريخ</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>المنشأة</th><th>الخدمة</th><th>الطلب</th><th>الحالة</th></tr></thead><tbody id="quote-requests-body"></tbody></table></div></div>
+      <section id="page-analytics" class="page" hidden>
+        <div class="hd"><div><h1 tabindex="-1">تحليلات ميزان</h1><p>الإيرادات والنمو وتكلفة التشغيل ومصادر البيانات.</p></div><div class="workspace-controls"><div class="workspace-period" role="group" aria-label="فترة التحليلات"><button type="button" data-analytics-period="7d" aria-pressed="true">٧ أيام</button><button type="button" data-analytics-period="30d" aria-pressed="false">٣٠ يومًا</button><button type="button" data-analytics-period="90d" aria-pressed="false">٩٠ يومًا</button></div><button id="workspace-refresh" type="button">تحديث</button></div></div>
+        <div id="workspace-analytics" class="workspace-analytics">
+          <p id="workspace-analytics-status" class="workspace-source" role="status" aria-live="polite">اختر فترة التحليل.</p>
+          <div id="workspace-metrics" class="workspace-analytics"></div>
+          <div class="workspace-charts"><section class="card workspace-chart"><h3>صافي التحصيل اليومي (ج.م.)</h3><p class="workspace-note">يتضمن المبالغ المستردة. ليس تاريخ MRR.</p><div id="workspace-revenue"></div></section><section class="card workspace-chart"><h3>الاشتراكات النشطة حسب الباقة</h3><div id="workspace-plans" class="workspace-breakdown"></div></section></div>
+          <div class="workspace-charts"><section class="card workspace-chart"><h3>اتجاه المكالمات</h3><div id="workspace-trend"></div></section><section class="card workspace-chart"><h3>ساعات نشاط المكالمات (UTC)</h3><div id="workspace-breakdown" class="workspace-breakdown"></div></section></div>
+          <div class="workspace-charts equal"><section class="card workspace-chart"><h3>استخدام النماذج (Langfuse)</h3><div id="workspace-models" class="workspace-breakdown"></div></section><section class="card workspace-chart"><h3>حالة قنوات الرسائل</h3><p class="workspace-note">الحالة المحفوظة في ميزان، وليست اختبار اتصال مباشر.</p><div id="workspace-channels" class="workspace-breakdown"></div></section></div>
+          <section class="card workspace-chart"><h3>عمليات Zoho المعلقة</h3><div id="workspace-zoho" class="workspace-breakdown"></div></section>
+          <section class="card"><h3>حالة مصادر البيانات</h3><p class="workspace-note">المصدر المتاح لا يعني أن كل بياناته مكتملة.</p><div id="workspace-sources" class="workspace-sources-grid"></div></section>
+          <div class="card"><h3>إدارة ومتابعة</h3><div class="workspace-controls"><button type="button" onclick="showPage('tenants')">المنشآت</button><button type="button" onclick="showPage('quotes')">عروض الأسعار</button><button type="button" onclick="showPage('overview')">نظرة تشغيلية</button></div></div>
+        </div>
+      </section>
       <!-- 1. OVERVIEW -->
       <div id="page-overview" class="page active">
         <div class="hd">
           <div><h1>لوحة المدير العام</h1><p>إدارة المنشآت والشركات في مختلف المجالات والإحصائيات الشاملة للمنصة</p></div>
           <span class="bd" role="status" id="overview-state">جاري تحميل البيانات…</span>
         </div>
+        <div class="workspace-controls" style="margin-bottom:14px"><button type="button" class="btn o" onclick="showPage('analytics')">فتح تحليلات الإيرادات والنمو ←</button></div>
         <div class="g4" id="kpi-grid">
           <div class="card">
             <div class="kh"><span class="kl">المنشآت النشطة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 21h18M5 21V7l7-4 7 4v14"></path></svg></span></div>
@@ -144,14 +164,14 @@
               <option value="healthcare">رعاية صحية ومراكز متخصصة</option>
             </select>
           </div>
-          <div class="fld"><label class="l">الـ System Prompt التأسيسي للمنشأة</label><textarea id="nt-prompt" rows="4" placeholder="أنت المساعد الصوتي الرسمي لمنشأة..."></textarea></div>
+          <div class="fld"><input type="hidden" id="nt-prompt" value=""><p class="sub">أضف معلومات المنشأة من قاعدة المعرفة بعد الإنشاء.</p></div>
           <button class="btn" style="width:100%;justify-content:center" onclick="createTenant()">إنشاء المنشأة وتفعيل الرابط</button>
         </div>
       </div>
 
       <!-- 4. GLOBAL IDENTITY & INDUSTRY GUARDS -->
       <div id="page-guards" class="page" hidden>
-        <div class="hd"><div><h1>شخصية ميزان وضوابط الأمان القطاعية</h1><p>الشخصية ثابتة في الكود؛ معلومات ومهام كل منشأة في إعداداتها الخاصة</p></div></div>
+        <div class="hd"><div><h1>شخصية ميزان</h1><p>الشخصية ثابتة في الكود؛ معلومات ومهام كل منشأة في إعداداتها الخاصة</p></div></div>
         <div class="g2">
           <div class="card">
             <h3>الشخصية العامة ثابتة في الكود</h3>
@@ -163,8 +183,8 @@
 
           </div>
           <div class="card">
-            <h3>ضوابط الحماية حسب القطاع (Industry Guards)</h3>
-            <p class="sub" style="margin-bottom:16px">قواعد أمان إلزامية تمنع الوعود الخاطئة في كل مجال</p>
+            <h3>إعدادات قطاعية قديمة (للمراجعة فقط)</h3>
+            <p class="sub" style="margin-bottom:16px">سجلات تاريخية للتوافق؛ لا تدخل في تعليمات المحادثة الحالية.</p>
             <div id="guards-list"></div>
           </div>
         </div>
@@ -196,6 +216,7 @@
 
 <script src="/js/onboarding.js"></script>
 <script src="/js/search-ui.js"></script>
+<script src="/js/workspace.js"></script>
 <script>
 const INDUSTRY_LABELS = {
   general: 'عام / شركات وأعمال',
@@ -233,6 +254,9 @@ function showPage(name, navEl) {
   });
   if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
 
+  window.MizanWorkspace?.closeMenu();
+  if (navEl) { const heading=page.querySelector('h1');heading?.setAttribute('tabindex','-1');heading?.focus({preventScroll:true}); }
+  if (name === 'analytics') window.MizanWorkspace?.loadAnalytics();
   if (name === 'overview') loadOverview();
   if (name === 'tenants') loadTenants();
   if (name === 'guards') loadGuards();
