@@ -24,5 +24,11 @@ try {
   globalThis.fetch=async()=>new Response(null,{status:429});
   const failed=await remoteAnalytics(env,100,200);
   assert.equal(failed.sources.langfuse.available,false);assert.equal(failed.sources.analytics_engine.available,false);
+  assert.equal(failed.sources.langfuse.reason,'rate_limited');
+  globalThis.fetch=async()=>new Response(null,{status:403});
+  assert.equal((await remoteAnalytics(env,100,200)).sources.analytics_engine.reason,'authentication_failed');
+  assert.equal((await remoteAnalytics({},100,200)).sources.langfuse.reason,'not_configured');
+  globalThis.fetch=async()=>Response.json({data:[null]});
+  assert.equal((await remoteAnalytics(env,100,200)).sources.langfuse.reason,'invalid_response');
   console.log('PASS provider aggregates, numeric parsing, empty telemetry and unavailable upstreams');
 }finally{globalThis.fetch=original;}
