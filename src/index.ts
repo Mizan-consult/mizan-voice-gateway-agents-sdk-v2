@@ -33,6 +33,7 @@ import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
+import { isCallJob, stageCallJob, finishCallJob, recoverCallJobs } from "./lib/background-outbox";
 import { recoverLearningObservations } from "./lib/learning-observation";
 import { learningReviewApi, learningReviewKeyPath } from "./lib/learning-review";
 import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
@@ -208,14 +209,15 @@ export default {
       try {
         if (message.body.type === 'customer_message') await processCustomerMessage(env, message.body);
         else await processBackgroundMessage(message.body, env);
+        if (isCallJob(message.body)) await finishCallJob(env,message.body);
         message.ack();
-      } catch (err) {
-        console.error("Background task failed:", {
-          messageId: message.id,
-          error: message.body?.type === 'customer_message' ? 'Customer inbox transaction failed'
-            : message.body?.type === "observe_learning" ? "Observation transaction failed"
-            : err instanceof Error ? err.message : String(err),
-        });
+      } catch {
+        // Also stage failed legacy deliveries; the existing inbox/learning ledgers own their own recovery.
+        if (message.body && isCallJob(message.body)) {
+          try { await stageCallJob(env,message.body); }
+          catch { console.error("voice_outbox_retry_stage_failed",{type:message.body.type}); }
+        }
+        console.error("Background task failed",{messageId:message.id,type:message.body?.type});
         message.retry({ delaySeconds: 30 });
       }
     }
@@ -238,6 +240,7 @@ export default {
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
       ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), reconcileCommerce(env)] : []),
       recoverCustomerMessages(env),
+      recoverCallJobs(env).catch(()=>console.error("voice_outbox_scan_failed")),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
     ]));
   },
