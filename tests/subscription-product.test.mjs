@@ -127,6 +127,12 @@ try {
   assert.ok(billed.subscription.paidUntil>active.subscription.paidUntil);
   assert.equal(billed.subscription.renewalFailed,false);
   assert.equal(billed.receipts.length,2);
+  const late = fixture.payment({id:4104,integration_id:6002,is_3d_secure:false,created_at:failed.created_at});
+  await ok(await fixture.transactionHook(late));
+  await ok(await fixture.transactionHook(late));
+  const afterLate = await ok(await request('/api/client/subscription',{cookie}));
+  assert.equal(afterLate.receipts.length,3);
+  assert.equal(afterLate.subscription.paidUntil,billed.subscription.paidUntil);
   await ok(await fixture.transactionHook(first));
   assert.equal((await ok(await request('/api/client/subscription',{cookie}))).subscription.paidUntil,billed.subscription.paidUntil);
   env.MIZAN_SIGNUP_MODE='closed';

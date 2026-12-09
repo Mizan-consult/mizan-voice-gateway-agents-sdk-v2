@@ -14,3 +14,27 @@ GET /api/admin/analytics (platform administrator) and GET /api/client/analytics 
 Each measurement has value (number or null), unit, status (confirmed, estimated or unavailable) and source. Missing groups and series are null. Empty arrays mean a successful query with no rows. Missing telemetry is null. Counts refer to recorded events. A source timestamp is the latest underlying observation where known. Clients must tolerate additional keys. Monetary metrics use EGP piasters. Operational metrics never include message text or customer identifiers. Platform economics are restricted to the admin route.
 
 Invalid periods return 400, missing authentication 401, insufficient privileges 403 and unsupported methods 405.
+
+## Metric dictionary
+
+| Audience | Fields | Definition |
+|---|---|---|
+| Both | calls, avg_duration, completion_rate, llm_errors | Sessions started in the window. Duration averages valid ended sessions. Completion rate is completed / ended. Errors sum recorded model errors. |
+| Both | first_audio_latency | Mean of valid instrumented turn-to-first-audio samples in milliseconds. |
+| Both | crm_exports, leads, tickets, bookings, invoices | Confirmed CRM/Desk exports, lead-module upserts, confirmed calendar operations and provider-accepted invoice emails. Outcomes require a stored external ID. Leads are null if a historical CRM module cannot be resolved. A lead upsert can update an existing lead. |
+| Client | conversations, messages, accepted_replies | Distinct inbox threads with incoming messages, incoming message count and replies with a provider receipt, grouped by received time. |
+| Client | customers, requests, follow_ups | Secure contacts whose latest call falls in the window, local requests created in the window, and those requests currently in progress. Customer counts cover identifiable voice contacts. |
+| Client | voice_committed, voice_remaining, messages_used, messages_remaining | Current paid cycle independent of the selected reporting window. Committed seconds include active reservations. Expired entitlements have zero remaining. No matching subscription yields null. |
+| Admin | revenue, active_subscriptions, mrr, arr | Live Paymob net cash receipts with full reversals deducted on their recorded reversal date. Active includes prepaid cancelled accounts until paid expiry. MRR sums auto-renewing active 30-day plan prices. ARR is estimated as 12 × MRR. |
+| Admin | acquired_customers, customer_growth, retention, churn | First live payment in the window. Growth compares ending to starting paid tenant counts. Retention and churn use the same starting cohort, with 30-day coverage from payments truncated at reversal. Zero starting cohort gives null ratios. |
+| Admin | observed_tokens, observed_model_cost | Recorded token volume and available estimated model cost in USD for generation observations in the Worker environment and configured Langfuse project. Missing pricing and uninstrumented usage can make totals partial. A zero aggregate with unknown measurement coverage yields null. |
+| Admin | voice_metric_events | Sample-weighted event count in the existing voice Analytics Engine dataset. |
+| Admin | cost_per_tenant, cost_per_call, cost_per_minute, margin | Platform operating cost in EGP piasters divided by distinct calling tenants, calls, or completed duration in minutes. Margin is (net cash revenue − cost) / positive net cash revenue. These four metrics use the last 7, 30, or 90 **complete UTC days** ending at the midnight immediately before or at generated_at. Every day must have a reconciled all-provider cost closure, including shared infrastructure. Missing closures, missing duration or zero denominators yield null for the affected metrics. |
+
+Both responses include series.calls and breakdowns.calls_by_hour_utc. Admin also includes series.revenue and breakdowns.active_by_plan, channel_states, zoho_pending and model_generations. Channel states describe recorded connection status, and pending exports require reconciliation. Sparse buckets omit days with no recorded movement. An empty live ledger before the first verified payment yields unavailable commercial figures. Source latest_at is the newest scoped observation contributing to that query. A reachable aggregate API can have unknown observation freshness.
+
+## Migration and configuration
+
+Apply schema.sql and existing migrations through 018 in deployment order, then migration-019.sql on the same D1 database. Migration 019 is additive and repeatable. It links historical receipts to the originating checkout via its activation receipt and creates an optional finance close table. Only finalized all-provider daily totals belong in analytics_cost_closures. Each row requires a UTC day, verified cost_piasters, nonempty evidence_ref and verified_at. This release adds no automatic expense importer. Provider estimates never populate that table.
+
+The admin route uses existing LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and ENVIRONMENT. Analytics Engine reads require ANALYTICS_ACCOUNT_ID and a restricted ANALYTICS_READ_TOKEN for the existing mizan_voice_latency dataset. Each upstream read times out after four seconds and fails independently. The tenant endpoint makes no upstream requests.

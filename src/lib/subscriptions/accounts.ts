@@ -27,9 +27,10 @@ export function accountOrigin(env: AccountEnv) {
 }
 
 export function accountMailerConfigured(env: AccountEnv) {
-  if (['preview', 'staging'].includes(env.ENVIRONMENT ?? '') && env.ZOHO_MAIL_TRANSPORT === 'api') {
+  const productionAccount = env.ENVIRONMENT === 'production' && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === 'zoho_api';
+  if (productionAccount || (['preview', 'staging'].includes(env.ENVIRONMENT ?? '') && env.ZOHO_MAIL_TRANSPORT === 'api')) {
     return !!(env.ZOHO_MAIL_API_CLIENT_ID && env.ZOHO_MAIL_API_CLIENT_SECRET && env.ZOHO_MAIL_API_REFRESH_TOKEN &&
-      validAddress(env.ZOHO_MAIL_API_TEST_RECIPIENT) && validAddress(env.ZOHO_MAIL_FROM));
+      (productionAccount || validAddress(env.ZOHO_MAIL_API_TEST_RECIPIENT)) && validAddress(env.ZOHO_MAIL_FROM));
   }
   return !!zohoMailConfig(env);
 }

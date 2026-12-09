@@ -1,3 +1,4 @@
+import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
 // ============================================================================
 // Mizan Voice Gateway — Worker Entry Point (Agents SDK v2)
@@ -53,7 +54,7 @@ import {companyApi,runCompany,type FleetBindings} from './lib/company';
 
 import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
 
-interface Env extends FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
+interface Env extends AnalyticsEnv, FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -353,7 +354,8 @@ async function handleApi(
     if (path === "/api/public/quote-requests" && request.method === "POST") {
       return json(await submitQuote(await request.json<Record<string,unknown>>(),request.headers.get("CF-Connecting-IP") || "unknown",env),202);
     }
-    const accountResponse = await publicAccountApi(request, env, url, () => zohoMailer(env));
+    const accountResponse = await publicAccountApi(request, env, url, () => env.ENVIRONMENT === 'production' && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === 'zoho_api'
+      ? createZohoMailApiMailer(env,fetch,true) : zohoMailer(env));
     if (accountResponse) return accountResponse;
     // Portal auth
     if (path === "/api/client/auth/login" && request.method === "POST")
@@ -449,6 +451,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const slug = user.tenantSlug;
   const path = url.pathname;
   if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
+  if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
   if (path === '/api/client/subscription' || path.startsWith('/api/client/subscription/')) {
     return subscriptionApi(request, env, url, user);
   }
@@ -475,7 +478,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   if (learning) return learningReviewApi(request,env.DB,slug,user,
     learning[1] ? {version:learning[1],fingerprint:learning[2]} : null);
   if (path === crmOAuthPath + "/start" || path === crmOAuthPath + "/complete" || path === crmOAuthPath + "/status") return crmOAuth(request,env,user);
-  const zoho=await zohoApi(request,env,slug,user.role);
+  const zoho=await zohoApi(request,env,slug,user.role,fetch,user.id);
   if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
@@ -806,6 +809,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if (user.role !== "super_admin") return json({ error: "Forbidden" }, 403);
 
   const path = url.pathname;
+  if (path === "/api/admin/analytics") return analyticsApi(request, env, user, "admin");
   if (path === "/api/admin/preview/zoho-mail/test") {
     if (!["preview", "staging"].includes(env.ENVIRONMENT ?? "") || env.ZOHO_MAIL_TRANSPORT !== "api") {
       return json({ error: "Not found" }, 404);
@@ -871,7 +875,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if(zohoMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(zohoMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+zohoMatch[2];
-    return await zohoApi(new Request(mapped,request),env,zohoMatch[1],user.role) ?? json({error:'Not found'},404);
+    return await zohoApi(new Request(mapped,request),env,zohoMatch[1],user.role,fetch,user.id) ?? json({error:'Not found'},404);
   }
   if(opsMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(opsMatch[1]).first())return json({error:'Tenant not found'},404);

@@ -29,7 +29,7 @@ const fakeFetch=async(url,init={})=>{
  }
  throw new Error('Unexpected mock request: '+u.pathname);
 };
-const api=(path,method='GET',body,slug='tenant-a',role='clinic_admin',origin)=>zohoApi(req(path,method,body,origin),env,slug,role,fakeFetch);
+const api=(path,method='GET',body,slug='tenant-a',role='clinic_admin',origin)=>zohoApi(req(path,method,body,origin),env,slug,role,fakeFetch,"fixture-reviewer");
 const configure=async(service,slug='tenant-a',region='us')=>{
  const r=await api('integrations/zoho/'+service,'PUT',{region,config:configs[service],credentials:creds,share_contact:true},slug);assert.equal(r.status,200,await r.text());
 };
@@ -244,23 +244,30 @@ await test('Billing config validation: org_id required, rejects unknown fields',
 await test('Billing draft creation, review, approve, reject flow with tenant isolation',async()=>{
   await configure('billing');
   await session('billing-draft');
-  let draft;
+  const terms={customer_id:'123456',item_code:'voice-service',quantity:1};
+  let creates=0,sends=0;
   behavior=async(url,init)=>{
-   if(url.endsWith('/books/v3/invoices')) {
-    draft=JSON.parse(init.body);
-    return Response.json({invoice:{invoice_id:'777777'}});
-   }
+    if(url.endsWith('/billing/v1/customers/123456')) return Response.json({code:0,customer:{customer_id:'123456',email:'synthetic@example.test'}});
+    if(url.endsWith('/billing/v1/invoices')) {
+      creates++;assert.equal(init.headers.get('X-com-zoho-subscriptions-organizationid'),configs.billing.org_id);
+      assert.match(JSON.parse(init.body).reference_number,/^mizan_[a-f0-9]{64}$/);
+      return Response.json({code:0,invoice:{invoice_id:'777777'}});
+    }
+    if(url.endsWith('/billing/v1/invoices/777777/email')) {sends++;return Response.json({code:0});}
   };
-  const created=await api('sessions/billing-draft/zoho/billing','POST',{});assert.equal(created.status,200);
-  const createdJson=await created.json();assert.equal(createdJson.status,'draft');assert.ok(createdJson.invoice);assert.equal(createdJson.external_id,'777777');
-  assert.equal(draft.customer_name,'Synthetic Customer');assert.equal(draft.status,'draft');
-  assert.match(createdJson.invoice.custom_fields[0].value,/^mizan_[a-f0-9]{64}$/);
-  const replay=await api('sessions/billing-draft/zoho/billing','POST',{});assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
-  assert.equal((await api('sessions/billing-draft/zoho/billing/review','POST',{reviewer_id:'reviewer-1'})).status,200);
-  const approved=await api('sessions/billing-draft/zoho/billing/approve','POST',{reviewer_id:'reviewer-1'});const approvedJson=await approved.json();assert.equal(approved.status,200);assert.equal(approvedJson.status,'sent');assert.equal(approvedJson.external_id,'777777');
+  const created=await api('sessions/billing-draft/zoho/billing','POST',terms);
+  assert.equal(created.status,200);assert.equal((await created.json()).external_id,null);
+  const replay=await api('sessions/billing-draft/zoho/billing','POST',terms);
+  assert.equal((await replay.json()).replayed,true);
+  assert.equal((await api('sessions/billing-draft/zoho/billing/review','POST',{})).status,200);
+  const approve=()=>api('sessions/billing-draft/zoho/billing/approve','POST',{reviewer_id:'spoof'});
+  const results=await Promise.all([approve(),approve()]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  assert.equal(creates,1);assert.equal(sends,1);
+  assert.equal(db.prepare("SELECT reviewed_by FROM zoho_billing_exports WHERE session_id='billing-draft'").get().reviewed_by,'fixture-reviewer');
   const status=await api('sessions/billing-draft/zoho/billing','GET');assert.equal((await status.json()).billing.status,'sent');
   await session('billing-reject','tenant-a');
-  await api('sessions/billing-reject/zoho/billing','POST',{});assert.equal((await api('sessions/billing-reject/zoho/billing/review','POST',{reviewer_id:'reviewer-2'})).status,200);
+  await api('sessions/billing-reject/zoho/billing','POST',terms);assert.equal((await api('sessions/billing-reject/zoho/billing/review','POST',{reviewer_id:'reviewer-2'})).status,200);
   assert.equal((await api('sessions/billing-reject/zoho/billing/reject','POST',{reviewer_id:'reviewer-2'})).status,200);
   assert.equal((await (await api('sessions/billing-reject/zoho/billing','GET')).json()).billing.status,'cancelled');
   assert.equal((await (await api('sessions/billing-draft/zoho/billing','GET',undefined,'tenant-b')).json()).billing,null,'tenant isolation');

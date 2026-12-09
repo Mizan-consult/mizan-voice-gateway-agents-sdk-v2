@@ -11,9 +11,10 @@ export interface ZohoMailApiEnv {
   ZOHO_MAIL_API_REFRESH_TOKEN?: string;
   ZOHO_MAIL_API_TEST_RECIPIENT?: string;
   ZOHO_MAIL_FROM?: string;
+  MIZAN_ACCOUNT_MAIL_TRANSPORT?: string;
 }
 
-export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fetch = fetch): Mailer {
+export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fetch = fetch, accountLinks = false): Mailer {
   return {
     async send(input) {
       const region = env.ZOHO_MAIL_API_REGION ?? "us";
@@ -23,14 +24,15 @@ export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fet
       const clientId = env.ZOHO_MAIL_API_CLIENT_ID?.trim();
       const secret = env.ZOHO_MAIL_API_CLIENT_SECRET?.trim();
       const refresh = env.ZOHO_MAIL_API_REFRESH_TOKEN?.trim();
-      if (!["preview", "staging"].includes(env.ENVIRONMENT ?? "") || !domain || !validAddress(from) ||
-          !validAddress(recipient) || !clientId || !secret || !refresh) {
+      const productionAccount = accountLinks && env.ENVIRONMENT === "production" && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === "zoho_api";
+      const preview = ["preview", "staging"].includes(env.ENVIRONMENT ?? "") && validAddress(recipient);
+      if ((!productionAccount && !preview) || !domain || !validAddress(from) || !clientId || !secret || !refresh) {
         return { ok: false, code: "not_configured", retryable: false };
       }
       let sending = false;
       try {
         const message = normalizeMessage(input);
-        if (message.to.toLowerCase() !== recipient.toLowerCase()) throw new MailError("recipient_rejected");
+        if (!productionAccount && message.to.toLowerCase() !== recipient?.toLowerCase()) throw new MailError("recipient_rejected");
         if (message.replyTo) throw new MailError("invalid_message");
         const request = (url: string, options: RequestInit) => fetcher(url, {
           ...options, redirect: "error", signal: AbortSignal.timeout(5000),

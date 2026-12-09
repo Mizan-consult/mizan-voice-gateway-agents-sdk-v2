@@ -135,7 +135,7 @@ async function applyPayment(env: LedgerEnv, local: Subscription, checkout: Check
     ]);
     return;
   }
-  if (initial || paidAt <= local.paid_start) return;
+  if (initial) return; // Late successful payments still belong in the receipt ledger.
   if (!paidTransaction(tx)) {
     if (tx.pending === false && tx.success === false) {
       await env.DB.prepare(`UPDATE tenant_subscriptions SET renewal_failed=1
