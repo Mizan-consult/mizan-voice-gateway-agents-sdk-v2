@@ -1,7 +1,8 @@
+import { listTtsClips, getTtsClip } from './glassbox-tts';
 import type { SessionUser } from './auth';
 import { redactPII } from './crypto';
 
-type Env={DB:D1Database;CONTACT_ENC_KEY?:string};
+type Env={DB:D1Database;CONTACT_ENC_KEY?:string;AUDIO_BUCKET?:R2Bucket};
 type Row=Record<string,string|number|null>;
 type State='received'|'recorded'|'planned'|'executing'|'verified'|'delivered'|'pending_approval'|'waiting'|'failed'|'cancelled'|'requires_follow_up';
 type Operation={operation_id:string;interaction_id:string|null;category:string;objective:string;state:State;timestamp:number|null;outcome_code:string;receipt_ref:string|null;next_action:string|null};
@@ -69,6 +70,7 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
  if(!row)return null;
  const root=project(kind,row),operations:Operation[]=[root],availability:Record<string,string>={};
  let conversation:Row[]|null=null,events:Row[]|null=null;
+ let ttsClips:Awaited<ReturnType<typeof listTtsClips>>=[];
  const ownerAttempts:{id:string;category:string;state:Row[string];at:Row[string];expired:boolean;receipt_verified:boolean}[]=[];
  const read=async(name:string,sql:string,...args:(string|number)[])=>{
    try{const rows=(await db.prepare(sql).bind(...args).all<Row>()).results;availability[name]=rows.length>200?'truncated':'available';return rows.slice(0,200);}
@@ -78,6 +80,7 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
    // Call termination, intent flags, and generation are not proof of an external action.
    if(!admin)conversation=await read('conversation','SELECT speaker,transcript_redacted,created_at,turn_index FROM call_turns WHERE tenant_slug=? AND session_id=? ORDER BY turn_index,created_at,id LIMIT 201',slug,id);
    availability.call_record='transcript_only';
+   if(!admin){try{ttsClips=await listTtsClips(env,slug,id);}catch{/* optional archive */}}
    const bookings=await read('bookings','SELECT idempotency_key,status,external_id,created_at FROM booking_operations WHERE tenant_slug=? AND session_id=? ORDER BY created_at,idempotency_key LIMIT 201',slug,id);
    for(const x of bookings??[]){const receipt=x.status==='confirmed'&&good(x.external_id)?x.external_id:null;operations.push(op('booking',String(x.idempotency_key),id,'تنفيذ حجز',receipt?'verified':'requires_follow_up',x.created_at,receipt?'provider_confirmed':'reconciliation_required',receipt,receipt?null:'reconcile'));}
    const exports=await read('integration_receipts','SELECT service,status,external_id,updated_at FROM zoho_exports WHERE tenant_slug=? AND session_id=? ORDER BY service LIMIT 201',slug,id);
@@ -123,7 +126,7 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
    }catch{availability.deliverable='unavailable';}
  }
  const milestones=kind==='call'?[{code:'call_started',at:timestamp(row.started_at)},{code:'call_ended',at:timestamp(row.ended_at)}].filter(x=>x.at!==null):[];
- return {tenant_scope:slug,deliverable,owner_action_attempts:ownerAttempts,operation:root,operations,availability,conversation,events,milestones,duration_seconds:kind==='call'&&typeof row.ended_at==='number'&&typeof row.started_at==='number'&&row.ended_at>=row.started_at?row.ended_at-row.started_at:null,interaction_status:kind==='call'?row.call_status:row.state??row.status,trace_correlation:admin&&kind==='call'?{session_id:id,export_verified:false}:null};
+ return {tenant_scope:slug,tts_output_clips:ttsClips,deliverable,owner_action_attempts:ownerAttempts,operation:root,operations,availability,conversation,events,milestones,duration_seconds:kind==='call'&&typeof row.ended_at==='number'&&typeof row.started_at==='number'&&row.ended_at>=row.started_at?row.ended_at-row.started_at:null,interaction_status:kind==='call'?row.call_status:row.state??row.status,trace_correlation:admin&&kind==='call'?{session_id:id,export_verified:false}:null};
 }
 function page(admin:boolean,slug:string,kind:Kind,q:string,items:Operation[],truncated:boolean,selected:Awaited<ReturnType<typeof detail>>,warning:string|null){
  const path='/api/'+(admin?'admin':'client')+'/glassbox/workspace';
@@ -136,7 +139,8 @@ function page(admin:boolean,slug:string,kind:Kind,q:string,items:Operation[],tru
  const timeline=selected?.events?.map(e=>'<li>'+esc(title(String(e.state)))+' · '+esc(title(String(e.outcome_code)))+'<small>'+esc(date(e.occurred_at))+'</small></li>').join('');
  const attempts=selected?.owner_action_attempts.length?'<h3>محاولات التنفيذ المعتمدة من المالك</h3><ul>'+selected.owner_action_attempts.map(a=>'<li>'+esc(title(a.category))+' · '+esc(a.expired?'انتهت مهلة الموافقة':a.state==='confirmed'&&!a.receipt_verified?'تأكيد غير مطابق للإيصال الحالي':a.state)+'<small>'+esc(a.id)+' · '+esc(date(a.at))+'</small></li>').join('')+'</ul>':'';
  const output=selected?.deliverable?'<h3>الناتج المحلي المعتمد</h3><p>الموافقة لا تعني التسليم الخارجي.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(selected.deliverable.content)+'</pre>':'';
- const data=selected?'<h2>ماذا حدث؟</h2><p>الحالة المسجلة: '+esc(selected.interaction_status)+' · المدة: '+esc(selected.duration_seconds==null?'غير متاحة':selected.duration_seconds+' ثانية')+'</p><h3>العمل ونتائجه المثبتة</h3><ul>'+rows+'</ul>'+attempts+'<h3>التسلسل المسجل (آخر 30 يومًا)</h3><ul>'+(milestoneRows+ (timeline??'')||'<li>لا توجد أحداث متاحة لهذا التفاعل</li>')+'</ul><h3>المحادثة</h3><ul>'+(turns||(kind==='message'?'<li>'+link('/client','صندوق الرسائل في بوابة المنشأة')+'</li>':'<li>لا توجد محادثة متاحة هنا</li>'))+'</ul><p>سجل المكالمة نصي؛ لا يتم حفظ ملف صوتي هنا.</p>'+output+'<h3>تغطية الأدلة</h3><ul>'+Object.entries(selected.availability).map(([k,v])=>'<li>'+esc(k)+': '+esc(v)+'</li>').join('')+'</ul>':'<p>اختر تفاعلًا أو مهمة لعرض العمل المرتبط بها.</p>';
+ const tts=selected?.tts_output_clips.length&&!admin?'<h3>صوت ميزان المرسل من TTS فقط</h3><ul>'+selected.tts_output_clips.map(c=>'<li>'+link('/api/client/glassbox/tts-output?'+new URLSearchParams({kind:'call',id:selected.operation.interaction_id??'',clip:c.id}),'تحميل المقطع الصوتي')+'<small>'+esc(date(c.created_at))+'</small></li>').join('')+'</ul>':'';
+ const data=selected?'<h2>ماذا حدث؟</h2><p>الحالة المسجلة: '+esc(selected.interaction_status)+' · المدة: '+esc(selected.duration_seconds==null?'غير متاحة':selected.duration_seconds+' ثانية')+'</p><h3>العمل ونتائجه المثبتة</h3><ul>'+rows+'</ul>'+attempts+'<h3>التسلسل المسجل (آخر 30 يومًا)</h3><ul>'+(milestoneRows+ (timeline??'')||'<li>لا توجد أحداث متاحة لهذا التفاعل</li>')+'</ul><h3>المحادثة</h3><ul>'+(turns||(kind==='message'?'<li>'+link('/client','صندوق الرسائل في بوابة المنشأة')+'</li>':'<li>لا توجد محادثة متاحة هنا</li>'))+'</ul><p>سجل المتصل نصي فقط؛ المقاطع الاختيارية تخص صوت ميزان المرسل من TTS.</p>'+tts+''+output+'<h3>تغطية الأدلة</h3><ul>'+Object.entries(selected.availability).map(([k,v])=>'<li>'+esc(k)+': '+esc(v)+'</li>').join('')+'</ul>':'<p>اختر تفاعلًا أو مهمة لعرض العمل المرتبط بها.</p>';
  const html='<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ميزان | سجل العمل</title><style>body{font:16px system-ui;margin:0;background:#f5f7fa;color:#152538}main{max-width:1100px;margin:auto;padding:24px}a{color:#087d8d}nav,form{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0}input,button{font:inherit;padding:9px;border:1px solid #a1b3bd;border-radius:6px}button{background:#0b2d4b;color:white}section{background:white;padding:20px;border:1px solid #d7dfe5;border-radius:14px;min-width:0}article{display:grid;grid-template-columns:1fr 1.5fr;gap:16px}ul{list-style:none;padding:0}li{padding:12px 0;border-bottom:1px solid #d7dfe5;overflow-wrap:anywhere}small{display:block;color:#526273;margin-top:5px}@media(max-width:720px){article{grid-template-columns:1fr}main{padding:12px}}</style><main>'+link(admin?'/dashboard':'/client','العودة إلى البوابة')+'<h1>ميزان — سجل العمل</h1><p>من التفاعل إلى النتيجة: يعرض هذا السجل الأدلة المحفوظة فقط، وليس تفكير النموذج.</p><nav>'+(['call','message','task','request'] as Kind[]).map(k=>link(url(k),title(k))).join('')+'</nav><form method="get" action="'+path+'"><input type="hidden" name="kind" value="'+kind+'">'+(admin?'<label>المنشأة <input name="tenant" required value="'+esc(slug)+'"></label>':'')+'<label>بحث بمعرف السجل <input name="q" maxlength="180" value="'+esc(q)+'"></label><button>بحث / تحديث</button></form><p>'+link(admin?'/dashboard':'/client','الاستخدام والنتائج التجارية: التحليلات في البوابة')+'</p>'+(warning?'<p role="alert">'+esc(warning)+'</p>':'')+'<article><section><h2>أحدث السجلات</h2><ul>'+(cards||'<li>لا توجد سجلات مطابقة في المصدر المتاح</li>')+'</ul>'+(truncated?'<p>يعرض أول 100 سجل؛ استخدم البحث بالمعرف.</p>':'')+'</section><section>'+data+'</section></article></main></html>';
  return new Response(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
 }
@@ -144,15 +148,20 @@ export async function glassboxApi(req:Request,env:Env,user:SessionUser,admin:boo
  if(req.method!=='GET')return json({error:'Method not allowed'},405);
  if(!await member(env.DB,user,admin))return json({error:'Forbidden'},403);
  const url=new URL(req.url),params=url.searchParams;
- if([...params.keys()].some(k=>!['tenant','kind','id','q','before'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
+ if([...params.keys()].some(k=>!['tenant','kind','id','q','before','clip'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
  const slug=admin?(params.get('tenant')??user.tenantSlug):user.tenantSlug;
  if(!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug))return json({error:'Invalid tenant'},400);
  if(admin&&!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(slug).first())return json({error:'Tenant not found'},404);
  const kind=(params.get('kind')??'call') as Kind,id=params.get('id'),q=params.get('q')??'',before=Number(params.get('before')??Math.floor(Date.now()/1000));
  if(!Object.prototype.hasOwnProperty.call(sources,kind)||id!==null&&!validId(id)||q.length>180||!Number.isSafeInteger(before)||before<0)return json({error:'Invalid filter'},400);
  const suffix=url.pathname.split('/glassbox')[1];
- if(!['','/workspace','/delivery'].includes(suffix))return json({error:'Not found'},404);
+ if(!['','/workspace','/delivery','/tts-output'].includes(suffix))return json({error:'Not found'},404);
  try{
+  if(suffix==='/tts-output'){
+   const clip=params.get('clip');if(admin||kind!=='call'||!id||!clip)return json({error:'Not found'},404);
+   const audio=await getTtsClip(env,slug,id,clip);if(!audio)return json({error:'Not found'},404);
+   return new Response(audio.body,{headers:{...headers,'Content-Type':audio.mime,'Content-Disposition':'attachment; filename="mizan-tts.'+(audio.mime==='audio/wav'?'wav':'mp3')+'"'}});
+  }
   if(suffix==='/delivery'){
    if(kind!=='task'||!id)return json({error:'Not found'},404);
    const row=await approvedOutput(env.DB,slug,id);
