@@ -66,9 +66,9 @@ export function zohoOAuthCallbackPage(url: URL) {
 }
 
 async function allowed(env: ZohoOAuthEnv, user: SessionUser) {
-  if (user.tenantSlug !== tenant || !["clinic_admin","super_admin"].includes(user.role)) return false;
+  if (user.tenantSlug !== tenant || user.role !== "super_admin") return false;
   return Boolean(await env.DB.prepare(`SELECT 1 AS ok FROM portal_users u JOIN tenants t ON t.slug=u.tenant_slug
-    WHERE u.id=? AND u.tenant_slug=? AND u.role IN ('clinic_admin','super_admin') AND t.status<>'suspended'`)
+    WHERE u.id=? AND u.tenant_slug=? AND u.role='super_admin' AND t.status<>'suspended'`)
     .bind(user.id,tenant).first());
 }
 
