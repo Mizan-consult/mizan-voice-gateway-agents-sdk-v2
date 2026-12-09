@@ -13,6 +13,8 @@ async function proveOrganization(env:ZohoEnv, row:Connection, expected:string, f
     if(cfg.org_id!==expected)throw new ZohoError("zoho_organization_unverified",409);
     const response=await zohoRequest(env,access,"/api/v1/organizations/"+expected,{method:"GET"},fetcher);
     if(response?.id!==expected)throw new ZohoError("zoho_organization_unverified",409);
+    const dept=await zohoRequest(env,access,"/api/v1/departments/"+cfg.department_id,{method:"GET",headers:{orgId:expected}},fetcher);
+    if(dept?.id!==cfg.department_id||dept?.isEnabled===false)throw new ZohoError("zoho_department_unverified",409);
   }
 }
 export async function verifyOwnerScope(env:ZohoEnv,slug:string,service:OwnerExportService,organizationId:unknown,actorId:string,fetcher:typeof fetch=fetch) {
@@ -37,9 +39,13 @@ export async function verifyOwnerScope(env:ZohoEnv,slug:string,service:OwnerExpo
   return {status:"organization_verified",service,organization_id:organizationId,commercial_license_verified:false};
 }
 export async function currentOwnerScope(env:ZohoEnv,slug:string,service:OwnerExportService,live=false,fetcher:typeof fetch=fetch) {
+  const active=await env.DB.prepare("SELECT 1 FROM tenants WHERE slug=? AND status<>'suspended'").bind(slug).first();
+  if(!active)throw new ZohoError("zoho_tenant_inactive",403);
   const row=await connection(env,slug,service);
   const scope=await env.DB.prepare("SELECT organization_id,region,connection_revision FROM zoho_owner_scopes WHERE tenant_slug=? AND service=?").bind(slug,service).first<Scope>();
   if(!scope||scope.connection_revision!==row.revision||scope.region!==row.region)throw new ZohoError("zoho_owner_scope_not_verified",409);
   if(live)await proveOrganization(env,row,scope.organization_id,fetcher);
-  return row;
+  const current=await connection(env,slug,service);
+  if(current.revision!==row.revision)throw new ZohoError("zoho_connection_changed",409);
+  return current;
 }
