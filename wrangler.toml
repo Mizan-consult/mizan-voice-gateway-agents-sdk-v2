@@ -28,6 +28,8 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 # the routes is parsed as routes[1].workers_dev and wrangler rejects the whole
 # configuration before it builds anything.
 workers_dev = false
+# Preserve dashboard-managed runtime variables and credential bindings.
+keep_vars = true
 
 # Production triggers — mirror of the dashboard's Domains & Routes card.
 # `wrangler deploy` makes this list the worker's COMPLETE set of triggers, so
@@ -60,6 +62,12 @@ custom_domain = true
 ZOHO_CRM_OAUTH_REDIRECT_URI = "https://www.mizanconsult.com/api/client/integrations/zoho/crm/oauth/callback"
 ENVIRONMENT = "production"
 COMPANY_OPERATIONS = "enabled"
+# Customer-channel configuration. Legacy company Telegram and WhatsApp retain their own settings.
+MIZAN_CUSTOMER_MESSAGING = "enabled"
+MIZAN_CUSTOMER_MESSENGER = "enabled"
+MIZAN_META_CHANNELS = "messenger"
+MIZAN_META_APP_ID = "2582418612262877"
+MIZAN_ACCOUNT_ORIGIN = "https://www.mizanconsult.com"
 META_GRAPH_VERSION = "v27.0"
 WHATSAPP_TENANT = "mizan-hq"
 WHATSAPP_PHONE_ID = "1500769083116474"

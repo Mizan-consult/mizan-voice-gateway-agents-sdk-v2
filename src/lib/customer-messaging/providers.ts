@@ -5,6 +5,7 @@ export type CustomerProvider = typeof CUSTOMER_PROVIDERS[number];
 
 export interface ChannelProviderEnv {
   MIZAN_CUSTOMER_MESSAGING?: string;
+  MIZAN_CUSTOMER_MESSENGER?: string;
   MIZAN_META_CHANNELS?: string;
   MIZAN_META_APP_ID?: string;
   META_APP_SECRET?: string;
@@ -35,12 +36,19 @@ export const telegramToken = (value: unknown) => {
 };
 
 export function enabledChannel(env: ChannelProviderEnv, provider: CustomerProvider) {
-  if (env.MIZAN_CUSTOMER_MESSAGING !== 'enabled') return false;
+  const activation = provider === 'messenger'
+    ? env.MIZAN_CUSTOMER_MESSENGER ?? env.MIZAN_CUSTOMER_MESSAGING
+    : env.MIZAN_CUSTOMER_MESSAGING;
+  if (activation !== 'enabled') return false;
   if (provider === 'telegram') return true;
   const channels = env.MIZAN_META_CHANNELS?.split(',').map(value => value.trim()) ?? [];
   const verify = provider === 'messenger' ? env.META_VERIFY_TOKEN : env.WHATSAPP_VERIFY_TOKEN;
   return channels.includes(provider) && !!verify && !!env.META_APP_SECRET &&
     ASSET_PATTERN.test(env.MIZAN_META_APP_ID ?? '') && /^v\d{1,2}\.\d$/u.test(env.META_GRAPH_VERSION ?? '');
+}
+
+export function customerMessagingEnabled(env: ChannelProviderEnv) {
+  return CUSTOMER_PROVIDERS.some(provider => enabledChannel(env, provider));
 }
 
 const fields = (value: unknown): Record<string, unknown> =>
@@ -50,10 +58,46 @@ class ProviderError extends Error {
   constructor(readonly status: number) { super('Customer channel provider request failed'); }
 }
 
-async function providerJson(url: string, init?: RequestInit) {
-  const result = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000) });
-  if (!result.ok) throw new ProviderError(result.status);
-  return fields(await result.json());
+type MessengerStage = 'debug_token' | 'page_identity' | 'subscribed_apps';
+interface MessengerDiagnostic {
+  stage: MessengerStage;
+  credentials: string[];
+}
+
+function messengerFailure(diagnostic: MessengerDiagnostic, reason: string, status?: number, error?: unknown) {
+  const graph = fields(error);
+  const subcode = graph.error_subcode ?? graph.subcode;
+  const trace = graph.fbtrace_id;
+  console.warn('messenger_connect_failed', {
+    stage: diagnostic.stage,
+    reason,
+    ...(status !== undefined && { status }),
+    ...(Number.isSafeInteger(graph.code) && { code: graph.code }),
+    ...(Number.isSafeInteger(subcode) && { error_subcode: subcode }),
+    ...(typeof trace === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(trace) &&
+      !diagnostic.credentials.some(secret => secret && trace.includes(secret)) && { fbtrace_id: trace }),
+  });
+}
+
+async function providerJson(url: string, init?: RequestInit, diagnostic?: MessengerDiagnostic) {
+  let response: Response | undefined;
+  let graphError: unknown;
+  try {
+    response = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000) });
+    if (!response.ok) {
+      if (diagnostic) graphError = fields(await response.json().catch(() => null)).error;
+      throw new ProviderError(response.status);
+    }
+    const body = fields(await response.json());
+    if (diagnostic && body.error) {
+      graphError = body.error;
+      throw new ProviderError(502);
+    }
+    return body;
+  } catch (error) {
+    if (diagnostic) messengerFailure(diagnostic, 'request_failed', response?.status, graphError);
+    throw error;
+  }
 }
 
 async function telegram(token: string, method: string, data?: Record<string, unknown>) {
@@ -78,11 +122,11 @@ export async function attachBot(token: string, callback: string, secret: string)
   if (info.url !== callback) throw new ProviderError(502);
 }
 
-function meta(env: ChannelProviderEnv, path: string, token: string, data?: Record<string, unknown>) {
+function meta(env: ChannelProviderEnv, path: string, token: string, data?: Record<string, unknown>, diagnostic?: MessengerDiagnostic) {
   return providerJson('https://graph.facebook.com/' + env.META_GRAPH_VERSION + '/' + path, {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(data ? { method: 'POST', body: JSON.stringify(data) } : {}),
-  });
+  }, diagnostic);
 }
 
 export async function metaIdentity(
@@ -96,13 +140,22 @@ export async function metaIdentity(
     throw new InputError('راجع بيانات ربط قناة Meta.');
   }
   const bearer = String(env.MIZAN_META_APP_ID) + '|' + env.META_APP_SECRET;
-  const debug = fields((await meta(env, 'debug_token?' + new URLSearchParams({ input_token: token }), bearer)).data);
+  const credentials = [bearer, token, env.META_APP_SECRET ?? ''];
+  const debugDiagnostic: MessengerDiagnostic | undefined = provider === 'messenger'
+    ? { stage: 'debug_token', credentials } : undefined;
+  const debug = fields((await meta(env, 'debug_token?' + new URLSearchParams({ input_token: token }), bearer,
+    undefined, debugDiagnostic)).data);
   if (debug.is_valid !== true || debug.app_id !== env.MIZAN_META_APP_ID) {
+    if (debugDiagnostic) messengerFailure(debugDiagnostic, 'token_invalid_or_app_mismatch', undefined, debug.error);
     throw new InputError('مفتاح الربط لازم يكون صادر لتطبيق ميزان المعتمد.', 403);
   }
   if (provider === 'messenger') {
-    const page = await meta(env, 'me?fields=id,name', token);
-    if (page.id !== externalId || typeof page.name !== 'string') throw new InputError('المفتاح لا يخص الصفحة المحددة.', 403);
+    const diagnostic: MessengerDiagnostic = { stage: 'page_identity', credentials };
+    const page = await meta(env, 'me?fields=id,name', token, undefined, diagnostic);
+    if (page.id !== externalId || typeof page.name !== 'string') {
+      messengerFailure(diagnostic, 'page_identity_mismatch');
+      throw new InputError('المفتاح لا يخص الصفحة المحددة.', 403);
+    }
     return { externalId, label: page.name.slice(0, 100), token, parent };
   }
   const numbers = await meta(env, parent + '/phone_numbers?fields=id,display_phone_number&limit=100', token);
@@ -116,9 +169,14 @@ export async function attachMeta(
   asset: { externalId: string; token: string; parent: string },
 ) {
   const parent = provider === 'whatsapp' ? asset.parent : asset.externalId;
+  const diagnostic: MessengerDiagnostic | undefined = provider === 'messenger'
+    ? { stage: 'subscribed_apps', credentials: [asset.token, env.META_APP_SECRET ?? ''] } : undefined;
   const response = await meta(env, parent + '/subscribed_apps', asset.token,
-    provider === 'messenger' ? { subscribed_fields: ['messages'] } : {});
-  if (response.success !== true) throw new ProviderError(502);
+    provider === 'messenger' ? { subscribed_fields: ['messages'] } : {}, diagnostic);
+  if (response.success !== true) {
+    if (diagnostic) messengerFailure(diagnostic, 'subscription_unconfirmed');
+    throw new ProviderError(502);
+  }
 }
 
 export function telegramMessage(body: Record<string, unknown>, assetId: string): IncomingMessage | null {
