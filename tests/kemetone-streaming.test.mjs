@@ -48,4 +48,21 @@ const abort = new AbortController();
 await assert.rejects(streamKemetoneSpeech(text,"key",{firstAudioTimeoutMs:100,timeoutMs:500,idleTimeoutMs:300,signal:abort.signal},
   ()=>abort.abort(new Error("caller interrupted")),async(_,init)=>new Response(delayed(init,100),{headers})),/caller interrupted/);
 
+
+// Cold start 503 is retried, but authentication failures never are.
+let tries=0;
+const retried=[];
+await streamKemetoneSpeech(text,"key",{firstAudioTimeoutMs:4000,timeoutMs:5000},
+  w=>retried.push(Buffer.from(w).subarray(44)),async()=>{
+    tries++;
+    return tries===1 ? new Response(null,{status:503}) : new Response(pcm,{headers});
+  });
+assert.equal(tries,2);
+assert.deepEqual(Buffer.concat(retried),pcm);
+tries=0;
+await assert.rejects(streamKemetoneSpeech(text,"key",options,()=>{},async()=>{
+  tries++;return new Response(null,{status:401});
+}),/HTTP 401/);
+assert.equal(tries,1);
+
 console.log("KemeTone streaming tests passed");

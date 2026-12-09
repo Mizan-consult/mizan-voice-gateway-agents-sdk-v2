@@ -42,11 +42,25 @@ export async function streamKemetoneSpeech(
   };
   let bytes = 0, chunks = 0, carry: number | undefined;
   try {
-    const res = await fetcher(BASE + "/v1/tts", {
+    const requestAudio = () => fetcher(BASE + "/v1/tts", {
       method:"POST", redirect:"error", signal,
       headers: {"Content-Type":"application/json","Accept":"application/octet-stream","Authorization":"Bearer "+apiKey.trim()},
       body:JSON.stringify({text,stream:true})
     });
+    let res = await requestAudio();
+    // AppSail can answer 503 while loading weights. Retry only before any PCM
+    // is emitted, with the original first-audio deadline still in force.
+    for (let retry = 0; res.status === 503 && retry < 3; retry++) {
+      await res.body?.cancel();
+      if (signal.aborted) throw new Error("KemeTone interrupted");
+      await new Promise<void>((resolve, reject) => {
+        const aborted = () => { clearTimeout(timer); reject(signal.reason); };
+        const timer = setTimeout(() => { signal.removeEventListener("abort", aborted); resolve(); }, 1000 * (retry + 1));
+        signal.addEventListener("abort", aborted, {once:true});
+        if (signal.aborted) aborted();
+      });
+      res = await requestAudio();
+    }
     if (!res.ok || !res.body) {
       await res.body?.cancel();
       throw new Error("KemeTone HTTP "+res.status);
