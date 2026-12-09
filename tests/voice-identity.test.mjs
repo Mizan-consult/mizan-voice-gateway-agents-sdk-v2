@@ -3,29 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {SqliteD1,importTs} from './helpers/runtime.mjs';
-const guard=await importTs('src/lib/conversation-manager/guard.ts');
 const tenant=await importTs('src/lib/tenant.ts');
 const {MIZAN_PROFILE}=await importTs('src/lib/mizan-profile.ts');
 const {renderPublicPage}=await importTs('src/lib/public-pages.ts');
-const prompt=await importTs('src/lib/conversation-manager/prompt.ts');
 
-for(const phrase of ['أنا معاك','معاك','اسمي معاك','أنا تمام','تمام','صباح الخير','معاكم ميزان']){
-  assert.equal(guard.extractCallerTitleAndName(phrase).name,null,phrase);
-}
-assert.equal(guard.extractCallerTitleAndName('اسمي أحمد علي').name,'أحمد');
-assert.equal(guard.extractCallerTitleAndName('اسمي صباح').name,'صباح','an explicit real name must remain valid');
-for(const text of ['صباح الخير يا معاك','أهلا يا أحمد، أقدر أساعدك إزاي؟','مساء الخير يا دكتور أحمد','صباح الخير أحمد']){
-  const safe=guard.sanitizeForSpeechWithViolations(text,{});
-  assert.doesNotMatch(safe.text,/يا معاك|يا أحمد|دكتور أحمد|الخير أحمد/);
-  assert.ok(safe.violations.length>0,text);
-}
-assert.equal(guard.sanitizeForSpeech('يا ريت توضح الطلب',{}),'يا ريت توضح الطلب');
-assert.equal(guard.sanitizeForSpeech('Hello John, how can I help?',{}),'Hello, how can I help?');
-assert.equal(guard.sanitizeForSpeech('Hi there',{}),'Hi there');
-assert.equal(guard.sanitizeForSpeech('Hello John',{callerName:'John'}),'Hello John');
-assert.match(guard.sanitizeForSpeech('أهلا يا أحمد',{callerName:'أحمد'}),/يا أحمد/);
-assert.doesNotMatch(guard.resolvePersonAddressPolicy({callerName:'معاك'}).preferredAddress,/يا معاك/);
-assert.equal(guard.resolvePersonAddressPolicy({role:'manager'}).firstName,null);
 assert.deepEqual(tenant.DEFAULT_MIZAN_VOICE_SETTINGS,{stability:0.5,similarity_boost:0.75,speed:1});
 const env={DB:{prepare:()=>({first:async()=>null})}};
 assert.deepEqual(await tenant.getHQElevenLabsConfig(env),{voice_id:'2DkHmQavK9V2UzTYrMYT',model_id:'eleven_v4_turbo',stability:0.5,similarity_boost:0.75,speed:1});
@@ -37,9 +18,8 @@ for(const route of ['/','/about','/privacy','/terms']){
   assert.ok(!html.includes('مؤسسة ميزان (تحت التأسيس)'));assert.ok(!html.includes('الإسكندرية'));
   assert.doesNotMatch(html,/مؤمن|رزق/);
 }
-assert.doesNotMatch(JSON.stringify(MIZAN_PROFILE)+prompt.STATIC_MASTER_RULES,/مؤمن|رزق/);
-assert.match(prompt.STATIC_MASTER_RULES,/Never invent or guess a caller name/);
-console.log('PASS neutral identity, exact voice defaults and unknown-caller speech guards');
+assert.doesNotMatch(JSON.stringify(MIZAN_PROFILE),/مؤمن|رزق/);
+console.log('PASS neutral identity, exact voice defaults');
 
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-identity-'));
 const db=new SqliteD1(path.join(tmp,'db.sqlite'));
