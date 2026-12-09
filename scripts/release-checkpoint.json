@@ -1,0 +1,14 @@
+{
+  "release": "first-customer-baseline",
+  "date": "2026-12-09",
+  "voice_reviewed_commit": "3e4216960160cda294303d3afd42c04486709bc4",
+  "api_gate_reviewed_commit": "540d01e010a9f309675c9ea2b5cda5be100ba270",
+  "voice_d1_core_migrations_verified_present": [
+    "migration-020.sql",
+    "migration-021.sql"
+  ],
+  "optional_tts_archive": "disabled; migration-022 not applied",
+  "commercial_activation": "not authorized by this release; verify funding, wallet eligibility, authentication and actual delivery",
+  "zoho": "scope verification and live two-tenant acceptance still pending",
+  "purpose": "Trigger owner-authorized production build of the reviewed merged baseline without altering runtime code or enabling paid services."
+}
