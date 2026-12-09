@@ -134,22 +134,15 @@ resource IDs.
 ```bash
 npm run dev          # wrangler dev
 npm run typecheck    # tsc --noEmit
-npm test             # 22 local test suites
-npm run bundle:check # Wrangler dry-run against an isolated fixture config
+npm run build        # Wrangler dry-run against the real production config
+npm run assets:check # optional public/embedded asset consistency check
 ```
 
-`npm run build` and `npm run bundle:check` run a local Wrangler dry run with fixture bindings.
-Use `npm run staging:check` to validate a provisioned staging configuration.
+### Release validation
 
-### What the tests do and do not prove
+The owner retired the previous automated test suite on 2026-12-09. Git history retains the old files; they are not active requirements. CI checks the production Wrangler bundle without deploying or contacting production during validation. The production release job retains the read-only schema readiness check and the actual Wrangler deployment. Cloudflare Workers Builds may also deploy directly through its existing integration.
 
-The suites run with **mocked providers**: Deepgram, ElevenLabs, Workers AI and `routeAgentRequest`
-are stubbed (`tests/helpers/runtime.mjs`), and live model calls are explicitly forbidden
-(`Live AI forbidden in local tests`). They cover the conversation manager, output guards, slot
-filling, confirmation logic, SQL isolation, asset sync and browser behaviour via Playwright.
-
-**Passing tests do not prove that a real call sounds good, responds quickly, or completes.**
-Only a real call with real provider credentials does that.
+A successful build is not proof of a working call, integration, payment or customer journey. Verify actual functionality with authorized accounts and measured outcomes. New targeted tests should address concrete defects or measurable product requirements, rather than exact dialogue or marketing text. Do not make new tests deployment blockers without owner approval.
 
 ---
 
@@ -229,7 +222,6 @@ src/
     tenant.ts  auth.ts  crypto.ts  private-contact.ts  voice-access.ts
 public/                        static pages, portal UI, voice page assets
 docs/                          internal engineering notes and history
-tests/                         local suites (mocked providers) + Playwright
 ```
 
 `docs/` holds historical sprint logs, audit handoffs and upgrade notes written during

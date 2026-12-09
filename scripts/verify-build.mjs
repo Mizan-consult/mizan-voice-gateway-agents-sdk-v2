@@ -1,15 +1,16 @@
-// Build verification must work in CI and Cloudflare Git deployments without
-// provisioning staging resources. This only performs a local Wrangler dry run.
-// Real staging deployment remains explicitly guarded by staging:check.
+// Validate the exact production Wrangler configuration without deploying.
 import {spawnSync} from 'node:child_process';
-import fs from 'node:fs';
-if (!fs.existsSync('node_modules/.bin/wrangler')) {
-  console.error('BLOCKED: Wrangler not installed. Run npm ci with the reviewed lockfile.');
+import {mkdtempSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+if (!existsSync('node_modules/wrangler/bin/wrangler.js') || !existsSync('wrangler.toml')) {
+  console.error('Install the pinned dependencies and run from the repository root.');
   process.exit(2);
 }
-if (!fs.existsSync('wrangler.toml')) {
-  console.error('BLOCKED: production wrangler.toml missing from repository root. Check build root directory.');
-  process.exit(2);
-}
-const check=spawnSync(process.execPath,['scripts/check-local-bundle.mjs'],{stdio:'inherit'});
-process.exit(check.status??2);
+const outdir=mkdtempSync(join(tmpdir(),'mizan-build-'));
+let status=2;
+try {
+  const result=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','deploy','--dry-run','--config','wrangler.toml','--outdir',outdir],{stdio:'inherit',env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
+  status=result.status??2;
+} finally {rmSync(outdir,{recursive:true,force:true});}
+process.exitCode=status;

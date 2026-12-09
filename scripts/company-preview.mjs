@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomBytes} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {SqliteD1,importTs} from '../tests/helpers/runtime.mjs';
+import {SqliteD1,importTs} from './preview-runtime.mjs';
 
 export async function startPreview(port=0) {
  const temporary=mkdtempSync(join(tmpdir(),'company-preview-'));
