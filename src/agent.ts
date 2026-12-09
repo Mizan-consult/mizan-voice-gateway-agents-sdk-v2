@@ -1,3 +1,4 @@
+import { TtsOutputCapture } from './lib/glassbox-tts';
 import {describeEnvironment, limitedEnvironment, loadVoiceEnvironment, voiceTools} from "./agent-env";
 import { settleCallContact } from "./lib/private-contact";
 // ============================================================================
@@ -1196,12 +1197,15 @@ export class MizanVoiceAgent extends Agent<Env> {
     const canSendAudio = () => !speechAbort.signal.aborted && !this.sessionClosed && !this.aiPaused &&
       operationsEpoch === this.operationsEpoch;
     if (!canSendAudio()) return "interrupted";
+    const ttsCapture=this.env.AUDIO_BUCKET&&this.tenantSlug&&this.sessionId
+      ? await TtsOutputCapture.start(this.env,this.tenantSlug,this.sessionId).catch(()=>null) : null;
     const ttsStart = Date.now();
     let googleAttemptMs: number | null = null;
     const forwardAudio = (frame: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
       audioReadyAt: number, googleFirstAudioMs: number | null, model?: string) => {
       if (audio.chunks++) {
         connection.send(frame);
+        try{ttsCapture?.add(frame,provider);}catch{/* capture cannot interrupt voice */}
         return;
       }
       audio.provider = provider;
@@ -1213,6 +1217,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs, llmStreaming: preview
       }));
       connection.send(frame);
+      try{ttsCapture?.add(frame,provider);}catch{/* capture cannot interrupt voice */}
       this.env.VOICE_METRICS?.writeDataPoint({
         blobs: [this.tenantSlug, this.sessionId, "turn_to_audio", provider, mode, model ?? "", preview ? "early" : "full"],
         doubles: [turnToFirstAudioMs, llmMs ?? -1, ttsToFirstAudioMs, googleFirstAudioMs ?? -1, googleAttemptMs ?? -1],
@@ -1221,6 +1226,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     };
 
     try {
+      if (!canSendAudio()) return "interrupted";
       if (this.speechAbort !== speechAbort) {
         this.speechAbort = speechAbort;
         connection.send(JSON.stringify({ type: "status", status: "speaking" }));
@@ -1333,6 +1339,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     } catch {
       console.error("Voice TTS failed");
       return !canSendAudio() ? "interrupted" : audio.chunks ? "partial" : "unavailable";
+    } finally {
+      if(ttsCapture)this.ctx.waitUntil(ttsCapture.persist().catch(()=>console.warn("TTS output archive unavailable")));
     }
   }
 
