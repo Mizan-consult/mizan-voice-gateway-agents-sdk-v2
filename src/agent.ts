@@ -1467,6 +1467,14 @@ export class MizanVoiceAgent extends Agent<Env> {
       msaHits: this.metrics.msaHits,
       llmErrors: this.metrics.llmErrors,
     } : undefined;
+    const closeMessages: CallBackgroundMessage[] = [
+      { type: "end_session", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId, outcome: outcomeRecord },
+      { type: "record_usage", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId },
+    ];
+    // Begin durable staging before local settlement; a stalled DB settlement must not
+    // prevent us from attempting the independent queue fallback.
+    const pendingClose = Promise.all(closeMessages.map(message => enqueueCallJob(this.env,message)));
+    this.ctx.waitUntil(pendingClose);
     try {
       await releaseVoiceCall(this.env.DB, this.tenantSlug, this.sessionId, endedAt);
       if (outcomeRecord) await updateCallSessionOutcome(this.env.DB, this.sessionId, this.tenantSlug, outcomeRecord, true);
@@ -1475,11 +1483,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       console.warn("Direct call settlement failed; attempting durable queue recovery");
     }
     const observeLearning = observesTenant(this.env, this.tenantSlug);
-    const closeMessages: CallBackgroundMessage[] = [
-      { type: "end_session", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId, outcome: outcomeRecord },
-      { type: "record_usage", occurredAt: endedAt, tenantSlug: this.tenantSlug, sessionId: this.sessionId },
-    ];
-    await Promise.all(closeMessages.map(message => enqueueCallJob(this.env,message)));
+    await pendingClose;
 
     if (hasAssistantTurn && !this.cellularGateway) {
       const evalState: ConversationState = {
