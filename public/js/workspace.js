@@ -48,7 +48,7 @@ function chart(container,rows,unit,source,dayCount){
  const span=Math.round((last-first)/86400000);const map=new Map(records.map(p=>[p.day,p.value]));
  if(Number.isInteger(span)&&span>=0&&span<=dayCount+1){for(let i=0;i<=span;i++){const day=new Date(first.getTime()+i*86400000).toISOString().slice(0,10);data.push({day,value:map.get(day)??0});}}else data.push(...records.slice(0,100));
  container.replaceChildren();const graphic=svg('svg',{viewBox:'0 0 680 240',role:'img','aria-label':unit==='EGP_piasters'?'صافي التحصيل اليومي':'المكالمات اليومية',dir:'ltr'});
- const min=Math.min(0,...data.map(r=>r.value)),max=Math.max(0,...data.map(r=>r.value));const scale=max===min?1:max-min;
+ const min=Math.min(0,...data.map(r=>r.value)),rawMax=Math.max(0,...data.map(r=>r.value)),max=rawMax===min?rawMax+1:rawMax;const scale=max-min;
  const left=84,right=666,top=15,bottom=195;
  const X=i=>left+(data.length===1?(right-left)/2:(right-left)*i/(data.length-1));
  const Y=v=>bottom-(v-min)*(bottom-top)/scale;const zero=Y(0);
