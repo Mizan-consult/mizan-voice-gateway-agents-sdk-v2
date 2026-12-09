@@ -207,7 +207,16 @@ export async function processCustomerMessage(env: CustomerEnv, job: CustomerMess
 
 export async function recoverCustomerMessages(env: CustomerEnv) {
   if (env.MIZAN_CUSTOMER_MESSAGING !== 'enabled') return;
-  const [,, pending] = await env.DB.batch<{ id: string; tenant_slug: string }>([
+  const [,,,, pending] = await env.DB.batch<{ id: string; tenant_slug: string }>([
+    // A timed-out external send is not safe to replay. Put its thread in manual mode
+    // before changing state, in the same transaction, to stop later automatic replies.
+    env.DB.prepare(`UPDATE customer_threads SET manual=1,updated_at=unixepoch()
+      WHERE EXISTS(SELECT 1 FROM customer_messages m WHERE m.thread_id=customer_threads.id
+      AND m.tenant_slug=customer_threads.tenant_slug AND
+      ((m.state='sending' AND m.updated_at<unixepoch()-120) OR
+      (m.state IN ('queued','drafting') AND m.received_at<=unixepoch()-86400)))`),
+    env.DB.prepare(`UPDATE customer_messages SET state='review',work_id=NULL,updated_at=unixepoch()
+      WHERE state IN ('queued','drafting') AND received_at<=unixepoch()-86400`),
     env.DB.prepare(`UPDATE customer_messages SET state='queued',work_id=NULL,updated_at=unixepoch()
       WHERE state='drafting' AND updated_at<unixepoch()-120`),
     env.DB.prepare(`UPDATE customer_messages SET state='uncertain',updated_at=unixepoch()

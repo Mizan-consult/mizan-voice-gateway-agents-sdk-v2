@@ -1,0 +1,12 @@
+-- Read-only aggregate health, no decrypted payloads, identities or contact data.
+-- Run after migration-023 and existing message/Zoho schema are present.
+SELECT 'voice_outbox' source,event_type category,
+ CASE WHEN recovery_attempts>=12 THEN 'review' ELSE 'pending' END state,
+ COUNT(*) count,MIN(created_at) oldest_at
+ FROM voice_background_outbox GROUP BY event_type,state
+UNION ALL
+SELECT 'customer_messages','customer_message',state,COUNT(*),MIN(updated_at)
+ FROM customer_messages WHERE state IN ('queued','drafting','sending','uncertain','review') GROUP BY state
+UNION ALL
+SELECT 'zoho_exports',service,status,COUNT(*),MIN(updated_at)
+ FROM zoho_exports WHERE status='pending' GROUP BY service,status;

@@ -13,6 +13,8 @@ WITH expected(migration_file, object_type, object_name, readiness_group) AS (VAL
  ('migration-022.sql','table','glassbox_tts_clips','optional_tts'),
  ('migration-022.sql','index','glassbox_tts_clips_scope','optional_tts'),
  ('migration-022.sql','index','glassbox_tts_clips_expiry','optional_tts'),
+ ('migration-023.sql','table','voice_background_outbox','core'),
+ ('migration-023.sql','index','voice_background_outbox_due','core'),
  ('provider receipt dependency','table','zoho_exports','core')
 ), inventory AS (
  SELECT e.*, CASE WHEN s.name IS NULL THEN 'missing' ELSE 'present' END AS status
