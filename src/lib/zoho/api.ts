@@ -2,6 +2,7 @@ import {InputError,readJsonBody} from '../request-validation';
 import {readCallContact} from '../private-contact';
 import {cairoStart} from '../calendar-providers';
 import {accessToken,connection,disconnect,saveConnection,serviceName,validId,ZohoError,zohoRequest,type Connection,type ZohoEnv,type ZohoService} from './connection';
+import {verifyOwnerScope} from './owner-scope';
 import {createBillingDraft,submitBillingForReview,approveBilling,rejectBilling,getBillingStatus} from './billing';
 
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -15,7 +16,7 @@ function confirmedId(service:ZohoService,data:any):string|null {
 }
 interface ExportRow {connection_revision:string;status:'pending'|'confirmed';external_id:string|null}
 interface SyncResult {status:'pending'|'confirmed';external_id?:string|null;replayed?:boolean;reconciliation_required?:boolean;error?:string}
-async function exportSessionResult(env:ZohoEnv,slug:string,sessionId:string,service:'crm'|'desk',fetcher:typeof fetch,automaticConnection?:Connection):Promise<SyncResult|null> {
+export async function exportSessionResult(env:ZohoEnv,slug:string,sessionId:string,service:'crm'|'desk',fetcher:typeof fetch,automaticConnection?:Connection):Promise<SyncResult|null> {
  const row=automaticConnection??await connection(env,slug,service);
  const previous=await env.DB.prepare('SELECT connection_revision,status,external_id FROM zoho_exports WHERE tenant_slug=? AND service=? AND session_id=?').bind(slug,service,sessionId).first<ExportRow>();
  if(previous) {
@@ -50,7 +51,8 @@ async function exportSessionResult(env:ZohoEnv,slug:string,sessionId:string,serv
   const data=await zohoRequest(env,access,path,{method:'POST',headers:{'Content-Type':'application/json',...(service==='desk'?{orgId:config.org_id}:{})},body:JSON.stringify(body)},fetcher);
   const id=confirmedId(service,data);
   if(!id)throw new ZohoError('zoho_confirmation_missing');
-  await env.DB.prepare("UPDATE zoho_exports SET status='confirmed',external_id=?,updated_at=unixepoch() WHERE tenant_slug=? AND service=? AND session_id=? AND connection_revision=? AND status='pending'").bind(id,slug,service,sessionId,row.revision).run();
+  const saved=await env.DB.prepare("UPDATE zoho_exports SET status='confirmed',external_id=?,updated_at=unixepoch() WHERE tenant_slug=? AND service=? AND session_id=? AND connection_revision=? AND status='pending'").bind(id,slug,service,sessionId,row.revision).run();
+  if(!saved.meta.changes)throw new ZohoError('zoho_export_reconciliation_required');
   return {status:'confirmed',external_id:id};
  } catch(error) {
   return {status:'pending',reconciliation_required:true,error:error instanceof ZohoError?error.code:'zoho_export_unconfirmed'};
@@ -105,7 +107,7 @@ export async function bookingAvailability(env:ZohoEnv,slug:string,date:string,fe
 /** Called only after the existing session authentication or super-admin gate. */
 export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:string,fetcher:typeof fetch=fetch,actorId?:string):Promise<Response|null> {
  const url=new URL(request.url),p=url.pathname;
- const setup=p.match(/^\/api\/client\/integrations\/zoho\/(crm|desk|bookings|billing)(?:\/(verify|availability))?$/);
+ const setup=p.match(/^\/api\/client\/integrations\/zoho\/(crm|desk|bookings|billing)(?:\/(verify|availability|scope))?$/);
  const exportMatch=p.match(/^\/api\/client\/sessions\/([\w-]{1,128})\/zoho\/(crm|desk|billing)(?:\/(reconcile|review|approve|reject))?$/);
  const billingStatus=p.match(/^\/api\/client\/sessions\/([\w-]{1,128})\/zoho\/billing$/);
  const history=p==='/api/client/integrations/zoho/exports';
@@ -123,6 +125,11 @@ export async function zohoApi(request:Request,env:ZohoEnv,slug:string,role:strin
    }
    if(!action&&request.method==='PUT'){await saveConnection(env,slug,service,await readJsonBody(request,16384));return json({ok:true,status:'configured_not_verified'});}
    if(!action&&request.method==='DELETE'){await disconnect(env,slug,service);return json({ok:true,status:'disconnected_locally'});}
+   if(action==='scope'&&request.method==='POST') {
+    if(role!=='super_admin'||!actorId||!(service==='crm'||service==='desk'))return json({error:'Platform administrator required'},403);
+    const body=await readJsonBody(request,1024) as Record<string,unknown>;
+    return json(await verifyOwnerScope(env,slug,service,body.organization_id,actorId,fetcher));
+   }
    if(action==='verify'&&request.method==='POST') {
     // Token refresh verifies the grant without creating CRM records/tickets/bookings.
     const access=await accessToken(env,slug,service,fetcher,true);

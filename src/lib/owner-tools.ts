@@ -5,6 +5,7 @@ import { businessSkillAvailable, businessSkillLabels, reportLabels, runBusinessS
 import type { RuntimeContext } from "./runtime-context";
 import { bookingAvailability } from "./zoho/api";
 import { VoiceTrace } from "./tracing";
+import { proposeOwnerExport, ownerActionStatus } from "./owner-actions";
 
 const definitions = {
   calls_today: ["voice", "Call totals and outcomes since midnight Cairo time"],
@@ -24,6 +25,8 @@ const definitions = {
   task_list: ["workflow", "Read recent local tasks and their states or failure references"],
   retry_task: ["workflow", "Requeue a failed local report or draft when explicitly requested; never retry external delivery"],
   booking_availability: ["crm", "Attempt a live availability read, not a reservation; provider errors remain unverified"],
+  propose_provider_export: ["integration", "Prepare a CRM contact or Desk ticket export from an existing call with confirmed private contact; requires separate authenticated owner confirmation before execution"],
+  provider_action_status: ["integration", "Read an owner-confirmed action and its authoritative provider receipt by ID"],
   billing_receipts: ["workflow", "Read recorded billing lifecycle and external receipt IDs; approved is not sent"],
 } as const;
 
@@ -40,7 +43,7 @@ function cairoToday(now: Date) {
 }
 
 type ToolName = keyof typeof definitions;
-type ToolInput = { skill?: string; brief?: string; query?: string; id?: string; date?: string };
+type ToolInput = { skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string };
 const bounded = (v:unknown,max:number):v is string => typeof v==="string" && v.trim().length>0 && v.trim().length<=max;
 async function taskKey(slug:string,conversation:string,skill:string,brief:string) {
   const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([slug,conversation,skill,brief])));
@@ -52,6 +55,8 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
   const queuedSkills=Object.keys(businessSkillLabels).filter(id=>businessSkillAvailable(env,id));
   const queueEnabled=env.COMPANY_OPERATIONS==="enabled";
   const bookingConfigured=!!env.CONTACT_ENC_KEY && context.capabilities.some(c=>c.id==="zoho_bookings"&&c.authorized&&c.status==="configured");
+  const approvalNotices = new Set<string>();
+  const actionChannel=["dashboard","telegram"].includes(context.channel)&&context.conversationId.startsWith("owner:")&&!!env.CONTACT_ENC_KEY;
   const actions = {
     calls_today: () => aggregateStats(env, slug, cairoToday(new Date(context.nowIso)), Math.floor(Date.parse(context.nowIso) / 1000) + 1),
     latest_call: () => env.DB.prepare(`SELECT id, call_status, started_at, intent_id, intent_resolved, booking_confirmed, handed_off
@@ -123,9 +128,22 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
       if(!bookingConfigured||!env.CONTACT_ENC_KEY||typeof input.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(input.date))throw Error("invalid_or_unavailable");
       return bookingAvailability({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,input.date);
     },
+    propose_provider_export: async (input:ToolInput) => {
+      if(!env.CONTACT_ENC_KEY)throw Error("unavailable");
+      const result=await proposeOwnerExport({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},context,input.service,input.session_id);
+      if(result.proposal) {
+        const p=result.proposal;
+        approvalNotices.add(`طلب موافقة: ${p.service==='crm'?'تسجيل جهة اتصال في CRM':'إنشاء تذكرة متابعة في Desk'} للمكالمة ${p.session_id} باستخدام بيانات التواصل المؤكدة. صلاحية 15 دقيقة من إنشاء الطلب. للتأكيد: /confirm ${p.id} — للإلغاء: /cancel ${p.id}`);
+      }
+      return result;
+    },
+    provider_action_status: async (input:ToolInput) => {
+      if(!env.CONTACT_ENC_KEY||!bounded(input.id,128))throw Error("unavailable");
+      return ownerActionStatus({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},context,input.id);
+    },
     billing_receipts: async () => (await env.DB.prepare("SELECT session_id,status,external_id,updated_at FROM zoho_billing_exports WHERE tenant_slug=? ORDER BY updated_at DESC LIMIT 15").bind(slug).all()).results,
   };
-  const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured));
+  const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
   async function execute(name: ToolName, input: ToolInput) {
     if (!entries.includes(name)) return { ok: false, error: "forbidden" };
     try {
@@ -136,15 +154,15 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     }
   }
   const tools = Object.fromEntries(entries.map(name => [name, tool({
-    description: definitions[name][1] + "; effect: " + (["create_task","retry_task"].includes(name)?"reversible_local":"read"),
+    description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export"].includes(name)?"reversible_local":"read"),
     inputSchema: jsonSchema<ToolInput>({
       type: "object",
-      properties: name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:["task_status","retry_task"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
-      required: name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:["task_status","retry_task"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
+      properties: name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:["task_status","retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
+      required: name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["task_status","retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
       additionalProperties: false,
     }),
     execute: input => execute(name, input),
   })]));
-  return { tools, execute };
+  return { tools, execute, approvalNotices };
 }
 

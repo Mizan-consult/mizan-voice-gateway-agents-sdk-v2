@@ -1,4 +1,5 @@
 import type { SessionUser } from './auth';
+import { redactPII } from './crypto';
 
 type Env={DB:D1Database;CONTACT_ENC_KEY?:string;AUDIO_BUCKET?:R2Bucket};
 type Row=Record<string,string|number|null>;
@@ -57,8 +58,10 @@ async function list(db:D1Database,slug:string,kind:Kind,before:number,q:string){
  return {operations:rows.results.slice(0,100).map(x=>project(kind,x)),truncated:rows.results.length>100};
 }
 // Only explicitly approved customer-facing outputs; internal engineering tasks are not artifacts.
+// Explicit policy: approved business-facing work only; no internal agent/engineering output.
+const customerOutputRoles=['content','reception','growth','billing','business-pulse','monday-brief','request-followup','inbox-manager','ticket-deflector','booking-status','sales-followup','outreach-composer','review-reputation','seo-ai-visibility','social-content-engine','brand-style','hiring-egypt','vat-and-einvoice','knowledge-answer'] as const;
 async function approvedOutput(db:D1Database,slug:string,id:string){
- return db.prepare("SELECT result,state,delivery_id FROM company_tasks WHERE tenant_slug=? AND id=? AND state IN ('approved','published') AND role IN ('content','reception','growth','billing') AND reviewed_by IS NOT NULL AND length(trim(result))>0").bind(slug,id).first<{result:string;state:string;delivery_id:string|null}>();
+ return db.prepare("SELECT result,state,delivery_id FROM company_tasks WHERE tenant_slug=? AND id=? AND state IN ('approved','published') AND role IN (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) AND reviewed_by IS NOT NULL AND length(trim(result))>0").bind(slug,id,...customerOutputRoles).first<{result:string;state:string;delivery_id:string|null}>();
 }
 type Recording={object_key:string;media_type:string;expires_at:number};
 async function authorizedRecording(env:Env,slug:string,id:string):Promise<Recording|null>{
@@ -75,6 +78,7 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
  if(!row)return null;
  const root=project(kind,row),operations:Operation[]=[root],availability:Record<string,string>={};
  let conversation:Row[]|null=null,events:Row[]|null=null;
+ const ownerAttempts:{id:string;category:string;state:Row[string];at:Row[string];expired:boolean;receipt_verified:boolean}[]=[];
  const read=async(name:string,sql:string,...args:(string|number)[])=>{
    try{const rows=(await db.prepare(sql).bind(...args).all<Row>()).results;availability[name]=rows.length>200?'truncated':'available';return rows.slice(0,200);}
    catch{availability[name]='unavailable';return null;}
@@ -87,7 +91,25 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
    const bookings=await read('bookings','SELECT idempotency_key,status,external_id,created_at FROM booking_operations WHERE tenant_slug=? AND session_id=? ORDER BY created_at,idempotency_key LIMIT 201',slug,id);
    for(const x of bookings??[]){const receipt=x.status==='confirmed'&&good(x.external_id)?x.external_id:null;operations.push(op('booking',String(x.idempotency_key),id,'تنفيذ حجز',receipt?'verified':'requires_follow_up',x.created_at,receipt?'provider_confirmed':'reconciliation_required',receipt,receipt?null:'reconcile'));}
    const exports=await read('integration_receipts','SELECT service,status,external_id,updated_at FROM zoho_exports WHERE tenant_slug=? AND session_id=? ORDER BY service LIMIT 201',slug,id);
-   for(const x of exports??[]){const receipt=x.status==='confirmed'&&good(x.external_id)?x.external_id:null;const category=x.service==='crm'?'contact_record':'support_record';operations.push(op(category,id,id,title(category),receipt?'verified':'requires_follow_up',x.updated_at,receipt?'provider_confirmed':'reconciliation_required',receipt,receipt?null:'reconcile'));}
+   // One authoritative operation per session/service; owner attempts are separate evidence, not extra completed operations.
+   const actions=await read('owner_actions',`SELECT a.id,a.service,a.state,a.updated_at,a.expires_at,
+     CASE WHEN z.status='confirmed' AND length(trim(z.external_id))>0 THEN z.external_id ELSE NULL END AS verified_receipt
+     FROM owner_business_actions a LEFT JOIN zoho_exports z ON z.tenant_slug=a.tenant_slug AND z.session_id=a.session_id AND z.service=a.service AND z.connection_revision=a.connection_revision
+     WHERE a.tenant_slug=? AND a.session_id=? ORDER BY a.updated_at DESC,a.id DESC LIMIT 201`,slug,id);
+   const now=Math.floor(Date.now()/1000);
+   for(const service of ['crm','desk']){
+     const category=service==='crm'?'contact_record':'support_record';
+     const attempts=(actions??[]).filter(a=>a.service===service);
+     const provider=(exports??[]).find(x=>x.service===service);
+     const latest=attempts[0];
+     if(!latest&&!provider)continue;
+     const receipt=provider?.status==='confirmed'&&good(provider.external_id)?provider.external_id:null;
+     const matched=attempts.find(a=>a.state==='confirmed'&&a.verified_receipt===receipt&&receipt!==null);
+     const state:State=receipt?'verified':latest?.state==='awaiting_confirmation'?(Number(latest.expires_at)>now?'pending_approval':'requires_follow_up'):latest?.state==='executing'?'executing':latest?.state==='cancelled'?'cancelled':latest?.state==='failed'?'failed':'requires_follow_up';
+     const outcome=receipt?'provider_confirmed':state==='pending_approval'?'approval_required':state==='executing'?'execution_started':state==='cancelled'?'cancelled_reason':state==='failed'?'execution_failed':'reconciliation_required';
+     operations.push(op(category,id,id,title(category),state,receipt?provider?.updated_at:latest?.updated_at??provider?.updated_at,outcome,receipt,state==='pending_approval'?'review':state==='requires_follow_up'?'reconcile':null));
+     for(const a of attempts)ownerAttempts.push({id:String(a.id),category,state:a.state,at:a.updated_at,expired:a.state==='awaiting_confirmation'&&Number(a.expires_at)<=now,receipt_verified:!!matched&&matched.id===a.id});
+   }
    const invoices=await read('invoice_receipts','SELECT status,external_id,updated_at FROM zoho_billing_exports WHERE tenant_slug=? AND session_id=? LIMIT 201',slug,id);
    for(const x of invoices??[]){const receipt=x.status==='sent'&&good(x.external_id)?x.external_id:null;const state:State=receipt?'verified':x.status==='pending_review'?'pending_approval':x.status==='cancelled'?'cancelled':x.status==='draft'?'recorded':'requires_follow_up';operations.push(op('invoice',id,id,'إصدار فاتورة',state,x.updated_at,receipt?'provider_confirmed':state==='pending_approval'?'approval_required':state==='cancelled'?'cancelled_reason':state==='requires_follow_up'?'reconciliation_required':'persisted',receipt,state==='requires_follow_up'?'reconcile':state==='pending_approval'?'review':null));}
    if(env.CONTACT_ENC_KEY){
@@ -106,12 +128,12 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
  if(kind==='task'){
    try{
      const output=await approvedOutput(db,slug,id);
-     if(output)deliverable={content:output.result,state:output.state,receipt_ref:output.state==='published'&&good(output.delivery_id)?output.delivery_id:null};
+     if(output)deliverable={content:redactPII(output.result),state:output.state,receipt_ref:output.state==='published'&&good(output.delivery_id)?output.delivery_id:null};
      availability.deliverable=output?'approved_local_output':'unavailable';
    }catch{availability.deliverable='unavailable';}
  }
  const milestones=kind==='call'?[{code:'call_started',at:timestamp(row.started_at)},{code:'call_ended',at:timestamp(row.ended_at)}].filter(x=>x.at!==null):[];
- return {tenant_scope:slug,deliverable,operation:root,operations,availability,conversation,events,milestones,duration_seconds:kind==='call'&&typeof row.ended_at==='number'&&typeof row.started_at==='number'&&row.ended_at>=row.started_at?row.ended_at-row.started_at:null,interaction_status:kind==='call'?row.call_status:row.state??row.status,trace_correlation:admin&&kind==='call'?{session_id:id,export_verified:false}:null};
+ return {tenant_scope:slug,deliverable,owner_action_attempts:ownerAttempts,operation:root,operations,availability,conversation,events,milestones,duration_seconds:kind==='call'&&typeof row.ended_at==='number'&&typeof row.started_at==='number'&&row.ended_at>=row.started_at?row.ended_at-row.started_at:null,interaction_status:kind==='call'?row.call_status:row.state??row.status,trace_correlation:admin&&kind==='call'?{session_id:id,export_verified:false}:null};
 }
 function page(admin:boolean,slug:string,kind:Kind,q:string,items:Operation[],truncated:boolean,selected:Awaited<ReturnType<typeof detail>>,warning:string|null){
  const path='/api/'+(admin?'admin':'client')+'/glassbox/workspace';
@@ -123,8 +145,9 @@ function page(admin:boolean,slug:string,kind:Kind,q:string,items:Operation[],tru
  const milestoneRows=selected?.milestones.map(e=>'<li>'+esc(e.code==='call_started'?'وقت بدء المكالمة المحفوظ':'وقت انتهاء المكالمة المحفوظ')+'<small>'+esc(date(e.at))+'</small></li>').join('')??'';
  const timeline=selected?.events?.map(e=>'<li>'+esc(title(String(e.state)))+' · '+esc(title(String(e.outcome_code)))+'<small>'+esc(date(e.occurred_at))+'</small></li>').join('');
  const recordingLink=selected?.availability.recording==='available'&&!admin?link('/api/client/glassbox/recording?'+new URLSearchParams({kind:'call',id:selected.operation.interaction_id??''}),'فتح التسجيل الصوتي المصرح به'):'التسجيل الصوتي غير متاح';
+ const attempts=selected?.owner_action_attempts.length?'<h3>محاولات التنفيذ المعتمدة من المالك</h3><ul>'+selected.owner_action_attempts.map(a=>'<li>'+esc(title(a.category))+' · '+esc(a.expired?'انتهت مهلة الموافقة':a.state==='confirmed'&&!a.receipt_verified?'تأكيد غير مطابق للإيصال الحالي':a.state)+'<small>'+esc(a.id)+' · '+esc(date(a.at))+'</small></li>').join('')+'</ul>':'';
  const output=selected?.deliverable?'<h3>الناتج المحلي المعتمد</h3><p>الموافقة لا تعني التسليم الخارجي.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(selected.deliverable.content)+'</pre>':'';
- const data=selected?'<h2>ماذا حدث؟</h2><p>الحالة المسجلة: '+esc(selected.interaction_status)+' · المدة: '+esc(selected.duration_seconds==null?'غير متاحة':selected.duration_seconds+' ثانية')+'</p><h3>العمل ونتائجه المثبتة</h3><ul>'+rows+'</ul><h3>التسلسل المسجل (آخر 30 يومًا)</h3><ul>'+(milestoneRows+ (timeline??'')||'<li>لا توجد أحداث متاحة لهذا التفاعل</li>')+'</ul><h3>المحادثة</h3><ul>'+(turns||(kind==='message'?'<li>'+link('/client','صندوق الرسائل في بوابة المنشأة')+'</li>':'<li>لا توجد محادثة متاحة هنا</li>'))+'</ul><p>'+recordingLink+'</p>'+output+'<h3>تغطية الأدلة</h3><ul>'+Object.entries(selected.availability).map(([k,v])=>'<li>'+esc(k)+': '+esc(v)+'</li>').join('')+'</ul>':'<p>اختر تفاعلًا أو مهمة لعرض العمل المرتبط بها.</p>';
+ const data=selected?'<h2>ماذا حدث؟</h2><p>الحالة المسجلة: '+esc(selected.interaction_status)+' · المدة: '+esc(selected.duration_seconds==null?'غير متاحة':selected.duration_seconds+' ثانية')+'</p><h3>العمل ونتائجه المثبتة</h3><ul>'+rows+'</ul>'+attempts+'<h3>التسلسل المسجل (آخر 30 يومًا)</h3><ul>'+(milestoneRows+ (timeline??'')||'<li>لا توجد أحداث متاحة لهذا التفاعل</li>')+'</ul><h3>المحادثة</h3><ul>'+(turns||(kind==='message'?'<li>'+link('/client','صندوق الرسائل في بوابة المنشأة')+'</li>':'<li>لا توجد محادثة متاحة هنا</li>'))+'</ul><p>'+recordingLink+'</p>'+output+'<h3>تغطية الأدلة</h3><ul>'+Object.entries(selected.availability).map(([k,v])=>'<li>'+esc(k)+': '+esc(v)+'</li>').join('')+'</ul>':'<p>اختر تفاعلًا أو مهمة لعرض العمل المرتبط بها.</p>';
  const html='<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ميزان | سجل العمل</title><style>body{font:16px system-ui;margin:0;background:#f5f7fa;color:#152538}main{max-width:1100px;margin:auto;padding:24px}a{color:#087d8d}nav,form{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0}input,button{font:inherit;padding:9px;border:1px solid #a1b3bd;border-radius:6px}button{background:#0b2d4b;color:white}section{background:white;padding:20px;border:1px solid #d7dfe5;border-radius:14px;min-width:0}article{display:grid;grid-template-columns:1fr 1.5fr;gap:16px}ul{list-style:none;padding:0}li{padding:12px 0;border-bottom:1px solid #d7dfe5;overflow-wrap:anywhere}small{display:block;color:#526273;margin-top:5px}@media(max-width:720px){article{grid-template-columns:1fr}main{padding:12px}}</style><main>'+link(admin?'/dashboard':'/client','العودة إلى البوابة')+'<h1>ميزان — سجل العمل</h1><p>من التفاعل إلى النتيجة: يعرض هذا السجل الأدلة المحفوظة فقط، وليس تفكير النموذج.</p><nav>'+(['call','message','task','request'] as Kind[]).map(k=>link(url(k),title(k))).join('')+'</nav><form method="get" action="'+path+'"><input type="hidden" name="kind" value="'+kind+'">'+(admin?'<label>المنشأة <input name="tenant" required value="'+esc(slug)+'"></label>':'')+'<label>بحث بمعرف السجل <input name="q" maxlength="180" value="'+esc(q)+'"></label><button>بحث / تحديث</button></form><p>'+link(admin?'/dashboard':'/client','الاستخدام والنتائج التجارية: التحليلات في البوابة')+'</p>'+(warning?'<p role="alert">'+esc(warning)+'</p>':'')+'<article><section><h2>أحدث السجلات</h2><ul>'+(cards||'<li>لا توجد سجلات مطابقة في المصدر المتاح</li>')+'</ul>'+(truncated?'<p>يعرض أول 100 سجل؛ استخدم البحث بالمعرف.</p>':'')+'</section><section>'+data+'</section></article></main></html>';
  return new Response(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
 }
@@ -157,7 +180,7 @@ export async function glassboxApi(req:Request,env:Env,user:SessionUser,admin:boo
   if(suffix==='/delivery'){
    if(kind!=='task'||!id)return json({error:'Not found'},404);
    const row=await approvedOutput(env.DB,slug,id);
-   return row?json({receipt_ref:row.state==='published'&&good(row.delivery_id)?row.delivery_id:null,artifact:{kind:'approved_local_text',content:row.result},availability:'approved_local_output'}):json({error:'Not found'},404);
+   return row?json({receipt_ref:row.state==='published'&&good(row.delivery_id)?row.delivery_id:null,artifact:{kind:'approved_local_text',content:redactPII(row.result)},availability:'approved_local_output'}):json({error:'Not found'},404);
   }
   const selected=id?await detail(env,slug,kind,id,admin):null;
   if(id&&!selected)return json({error:'Not found'},404);
@@ -166,5 +189,23 @@ export async function glassboxApi(req:Request,env:Env,user:SessionUser,admin:boo
   return suffix==='/workspace'?page(admin,slug,kind,q,result.operations,result.truncated,selected,null):json({tenant_scope:slug,source_status:'available',...result});
  }catch{
   return suffix==='/workspace'?page(admin,slug,kind,q,[],false,null,'المصدر غير متاح الآن؛ لا يمكن استنتاج عدد السجلات.'):json({source_status:'unavailable',operations:null},503);
+ }
+}
+
+/** Delete only expired/revoked indexed recordings, never arbitrary bucket objects.
+ * Retain the index until deletion succeeds so retries are possible.
+ */
+export async function expireGlassboxRecordings(db:D1Database,bucket?:R2Bucket){
+ if(!bucket)return;
+ const rows=(await db.prepare("SELECT tenant_slug,session_id,object_key FROM glassbox_recordings WHERE expires_at<=unixepoch() OR revoked_at IS NOT NULL ORDER BY expires_at LIMIT 100").all<{tenant_slug:string;session_id:string;object_key:string}>()).results;
+ for(const row of rows){
+   const prefix='glassbox/'+row.tenant_slug+'/'+row.session_id+'/';
+   if(!row.object_key.startsWith(prefix)||!/^[A-Za-z0-9_-]{1,128}\.(wav|mp3|ogg|webm)$/.test(row.object_key.slice(prefix.length)))continue;
+   const current=await db.prepare("SELECT 1 FROM glassbox_recordings WHERE tenant_slug=? AND session_id=? AND object_key=? AND (expires_at<=unixepoch() OR revoked_at IS NOT NULL)").bind(row.tenant_slug,row.session_id,row.object_key).first();
+   if(!current)continue;
+   try{
+     await bucket.delete(row.object_key);
+     await db.prepare("DELETE FROM glassbox_recordings WHERE tenant_slug=? AND session_id=? AND object_key=? AND (expires_at<=unixepoch() OR revoked_at IS NOT NULL)").bind(row.tenant_slug,row.session_id,row.object_key).run();
+   }catch{console.warn("Glass Box recording retention retry needed");}
  }
 }

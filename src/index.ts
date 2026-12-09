@@ -1,4 +1,4 @@
-import { glassboxApi } from './lib/glassbox';
+import { glassboxApi, expireGlassboxRecordings } from './lib/glassbox';
 import { expireGlassboxEvents } from './lib/glassbox-events';
 import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
@@ -228,6 +228,7 @@ export default {
     ctx.waitUntil(Promise.all([
       cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
       expireGlassboxEvents(env.DB).catch(()=>console.warn("Glass Box event retention unavailable")),
+      expireGlassboxRecordings(env.DB,env.AUDIO_BUCKET).catch(()=>console.warn("Glass Box recording retention unavailable")),
       cleanupVoiceDevices(env.DB),
       expirePilots(env),
       recoverLearningObservations(env, messages => env.BACKGROUND_QUEUE.sendBatch(messages)).catch(() => {
@@ -878,7 +879,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     }
   }
   const opsMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(billing|usage|metrics|reports\/weekly)$/u);
-  const zohoMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(integrations\/zoho\/(?:crm|desk|bookings|billing)(?:\/(?:verify|availability))?|integrations\/zoho\/exports|sessions\/[\w-]{1,128}\/zoho\/(?:crm|desk|billing)(?:\/(?:reconcile|review|approve|reject))?)$/u);
+  const zohoMatch=path.match(/^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})\/(integrations\/zoho\/(?:crm|desk|bookings|billing)(?:\/(?:verify|availability|scope))?|integrations\/zoho\/exports|sessions\/[\w-]{1,128}\/zoho\/(?:crm|desk|billing)(?:\/(?:reconcile|review|approve|reject))?)$/u);
   if(zohoMatch){
     if(!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(zohoMatch[1]).first())return json({error:'Tenant not found'},404);
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+zohoMatch[2];
