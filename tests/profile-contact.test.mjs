@@ -175,7 +175,7 @@ try {
   globalThis.__mizanGenerate=async options=>{modelRequests.push(structuredClone(options));return {text:'نقدر نكمل التفاصيل.',finishReason:'stop'};};
   globalThis.__mizanGenerate=async options=>{modelRequests.push(structuredClone(options));return {text:"آسف، ما فهمتش. Could you tell me a bit more about your request?",finishReason:'stop'};};
   await agent.respondToTranscript(connection,'الكلام مش واضح');
-  assert.match(ttsRequests.at(-1).text,/معلش/);assert.ok(!/Could you/.test(ttsRequests.at(-1).text));
+  assert.match(ttsRequests.at(-1).text,/Could you/,'mixed-language output is no longer replaced by a fixed response');
   const emergencyStart=sent.length;
   await agent.respondToTranscript(connection,'مش قادر اتنفس');
   assert.equal(agent.aiPaused,true);assert.match(ttsRequests.at(-1).text,/123/);
@@ -213,7 +213,7 @@ try {
   ]);
   assert.match(billingTurn.system,/لوحة متابعة أساسية/);
   assert.match(billingTurn.system,/طلب عرض السعر|عرض السعر مجاني/);
-  assert.match(billingTurn.system,/billing frequency/);
+  assert.match(billingTurn.system,/general-purpose business voice assistant/);
   assert.doesNotMatch(billingTurn.system,/بيفهم عربي وإنجليزي|اسمك ورقمك معانا/);
   assert.equal(ttsRequests.at(-1).text,billingReply);
   console.log('PASS HQ price and billing follow-up reach the model with call history and approved package facts');
