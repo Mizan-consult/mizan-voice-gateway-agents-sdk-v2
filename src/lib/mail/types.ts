@@ -16,7 +16,7 @@ export interface MailMessage {
 }
 
 export type MailResult =
-  | { ok: true; receipt?: string }
+  | { ok: true }
   | { ok: false; code: MailErrorCode; retryable: boolean };
 
 export interface Mailer {
