@@ -21,7 +21,7 @@ const definitions = {
   bookings: ["crm", "Booking operation counts by status"],
   integrations: ["integration", "Current integration configuration, actual authorized tools, setup guidance and inbox status"],
   browser_node_status: ["workflow","Check actual Android browser node connection and allowed domains"],
-  browser_scan: ["workflow","Queue a read-only homepage metadata scan on the owner Android browser; returns a job ID, not a finished result"],
+  browser_scan: ["workflow","Queue a read-only metadata scan; during the temporary campaign public HTTPS pages use static HTML inspection, approved homepages can be rendered; returns a job ID, not a finished result"],
   browser_scan_status: ["workflow","Read actual saved browser job status and evidence by ID"],
   outbound_targets: ["integration", "Find eligible Messenger accounts by known name, conversation ID or page-scoped recipient ID; no sending"],
   propose_outbound: ["integration", "Prepare an independent new message, not a reply, to an eligible Messenger conversation or explicitly provided email address; owner confirms exact recipient and content"],
