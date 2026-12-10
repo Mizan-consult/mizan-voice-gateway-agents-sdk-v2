@@ -12,10 +12,9 @@ export interface ZohoMailApiEnv {
   ZOHO_MAIL_API_TEST_RECIPIENT?: string;
   ZOHO_MAIL_FROM?: string;
   MIZAN_ACCOUNT_MAIL_TRANSPORT?: string;
-  MIZAN_BUSINESS_MAIL_ENABLED?: string;
 }
 
-export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fetch = fetch, accountLinks: boolean | "business" = false): Mailer {
+export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fetch = fetch, accountLinks = false): Mailer {
   return {
     async send(input) {
       const region = env.ZOHO_MAIL_API_REGION ?? "us";
@@ -25,17 +24,15 @@ export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fet
       const clientId = env.ZOHO_MAIL_API_CLIENT_ID?.trim();
       const secret = env.ZOHO_MAIL_API_CLIENT_SECRET?.trim();
       const refresh = env.ZOHO_MAIL_API_REFRESH_TOKEN?.trim();
-      const productionAccount = accountLinks === true && env.ENVIRONMENT === "production" && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === "zoho_api";
-      const productionBusiness = accountLinks === "business" && env.ENVIRONMENT === "production" && env.MIZAN_BUSINESS_MAIL_ENABLED === "enabled";
-      const productionSend = productionAccount || productionBusiness;
+      const productionAccount = accountLinks && env.ENVIRONMENT === "production" && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === "zoho_api";
       const preview = ["preview", "staging"].includes(env.ENVIRONMENT ?? "") && validAddress(recipient);
-      if ((!productionSend && !preview) || !domain || !validAddress(from) || !clientId || !secret || !refresh) {
+      if ((!productionAccount && !preview) || !domain || !validAddress(from) || !clientId || !secret || !refresh) {
         return { ok: false, code: "not_configured", retryable: false };
       }
       let sending = false;
       try {
         const message = normalizeMessage(input);
-        if (!productionSend && message.to.toLowerCase() !== recipient?.toLowerCase()) throw new MailError("recipient_rejected");
+        if (!productionAccount && message.to.toLowerCase() !== recipient?.toLowerCase()) throw new MailError("recipient_rejected");
         if (message.replyTo) throw new MailError("invalid_message");
         const request = (url: string, options: RequestInit) => fetcher(url, {
           ...options, redirect: "error", signal: AbortSignal.timeout(5000),
@@ -80,11 +77,10 @@ export function createZohoMailApiMailer(env: ZohoMailApiEnv, fetcher: typeof fet
         });
         if (sent.status === 429) throw new MailError("rate_limited", true);
         if (sent.status === 401 || sent.status === 403) throw new MailError("auth_rejected");
-        if (!sent.ok) throw new MailError("provider_rejected");
-        const accepted = await sent.json<{ status?: { code?: number }; data?: { messageId?: string | number } }>();
-        if (accepted.status?.code !== 200) throw new MailError("provider_rejected");
-        const receipt = accepted.data?.messageId;
-        return { ok: true, ...(typeof receipt === "string" || typeof receipt === "number" ? { receipt: String(receipt).slice(0,200) } : {}) };
+        if (!sent.ok || (await sent.json<{ status?: { code?: number } }>()).status?.code !== 200) {
+          throw new MailError("provider_rejected");
+        }
+        return { ok: true };
       } catch (error) {
         if (error instanceof MailError) return { ok: false, code: error.code, retryable: error.retryable };
         return { ok: false, code: "network", retryable: !sending };
