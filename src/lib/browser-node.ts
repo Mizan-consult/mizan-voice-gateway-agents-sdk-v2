@@ -136,7 +136,7 @@ export async function browserScanStatus(env:BrowserNodeEnv,slug:string,actor:Cha
 type CampaignEvidence={title:string;description:string;headings:string[];status:number|null;finalUrl:string;canonicalPresent:boolean;robots:string;language:string;viewport:boolean;structuredData:boolean;observedAt:string;source:string};
 type CampaignRow={id:string;url:string;state:string;result:string|null;created_at:number;updated_at:number};
 const clean=(s:string,max=500)=>s.replace(/[\r\n\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g," ").replace(/[<>\[\]\\`*_#]/g," ").replace(/\s+/g," ").trim().slice(0,max);
-const downloadOrigin="https://www.mizanconsult.com";
+const downloadOrigin="https://mizanconsult.com";
 const linksFor=(id:string)=>({report:downloadOrigin+"/api/browser-report/"+id+"/report",llms:downloadOrigin+"/api/browser-report/"+id+"/llms.txt"});
 function observedReport(row:CampaignRow,e:CampaignEvidence){
   const found=(v:boolean)=>v?"موجود في HTML":"لم يظهر في HTML المفحوص";
