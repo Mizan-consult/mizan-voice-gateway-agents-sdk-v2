@@ -4,12 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { scanPublicPage } from './public-scan.mjs';
 const base=path.dirname(fileURLToPath(import.meta.url));
 const key=fs.readFileSync(path.join(base,'node.key'),'utf8').trim();
 if(!/^[a-f0-9]{64}$/.test(key))throw Error('invalid node key');
 const origin='https://www.mizanconsult.com';
 const allowed=new Set(['example.com','mizanconsult.com','www.mizanconsult.com']);
-const version='0.2.6-termux';
+const version='0.2.6-termux-campaign1';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const run=promisify(execFile);
 const evalCode='JSON.stringify({title:document.title||"",description:document.querySelector("meta[name=description]")?.content||"",headings:Array.from(document.querySelectorAll("h1,h2")).slice(0,30).map(x=>(x.textContent||"").trim().slice(0,300))})';
@@ -22,7 +23,8 @@ async function post(route,data){
 }
 async function scan(value){
   const u=new URL(value);
-  if(u.protocol!=='https:'||!allowed.has(u.hostname)||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash)throw Error('destination not allowed');
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)throw Error('destination not allowed');
+  if(!allowed.has(u.hostname)||u.pathname!=='/')return scanPublicPage(value);
   const {stdout}=await run(path.join(base,'bin','obscura'),['fetch',u.href,'--eval',evalCode],{
     timeout:25000,maxBuffer:128*1024,cwd:home,env:{HOME:home,TMPDIR:home,PATH:path.join(base,'bin')+':'+(process.env.PREFIX||'/data/data/com.termux/files/usr')+'/bin',PREFIX:process.env.PREFIX||'/data/data/com.termux/files/usr',LANG:'C.UTF-8'}
   });
