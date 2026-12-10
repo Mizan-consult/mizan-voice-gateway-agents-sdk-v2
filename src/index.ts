@@ -20,7 +20,7 @@ import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./ag
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
-import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask } from "./lib/owner-tasks";
+import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask, acknowledgeOwnerTask } from "./lib/owner-tasks";
 import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
@@ -512,9 +512,14 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
       messages: await listChatMessages(env.DB, slug, actor.conversationId),
       tasks: await listChatTasks(env, slug, actor).catch(() => null),
     });
-    if (request.method === "GET") return json(await supportState());
+    if (request.method === "GET") return json(await supportState(),200,{"Cache-Control":"no-store"});
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
     const payload = await request.json<{ body?: unknown; task?: { action?: unknown; skill?: unknown; brief?: unknown; id?: unknown } }>().catch(() => null);
+    if (payload?.task?.action === "acknowledge") {
+      if (request.headers.get("Origin") !== url.origin) return json({error:"Forbidden"},403);
+      if (!await acknowledgeOwnerTask(env, slug, actor, payload.task.id)) return json({error:"لا توجد نتيجة مهمة قابلة لتأكيد الاستلام."},409);
+      return json(await supportState(),200,{"Cache-Control":"no-store"});
+    }
     if (payload?.task) {
       if (!await ownerTaskAllowed(env, slug, actor)) return json({ error: "Forbidden" }, 403);
       if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
