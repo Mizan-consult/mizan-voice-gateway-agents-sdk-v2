@@ -1,7 +1,7 @@
 import type { BackgroundMessage } from '../agent';
 import { encryptPII, decryptPII } from './crypto';
 
-export type CallJob=Exclude<BackgroundMessage,{type:'customer_message'|'observe_learning'}>;
+export type CallJob=Exclude<BackgroundMessage,{type:'customer_message'|'observe_learning'|'company_task'}>;
 type Env={DB:D1Database;CONTACT_ENC_KEY:string;BACKGROUND_QUEUE:Queue<BackgroundMessage>};
 const LIMIT=12;
 export function callEventId(job:CallJob) {

@@ -8,7 +8,7 @@ import {syncSessionContact} from './zoho/api';
 import {releaseVoiceCall} from './voice-access';
 import {processLearningObservation} from './learning-observation';
 
-export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {type: 'customer_message'}>, env: {DB:D1Database; CONTACT_ENC_KEY?:string; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
+export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {type: 'customer_message' | 'company_task'}>, env: {DB:D1Database; CONTACT_ENC_KEY?:string; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
   if (msg.type === 'observe_learning') return processLearningObservation(env,msg);
   const eventId = callEventId(msg);
   const now = Math.floor(Date.now()/1000);
