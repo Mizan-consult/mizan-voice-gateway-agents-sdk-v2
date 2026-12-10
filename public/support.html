@@ -70,7 +70,10 @@
     article.append(node("h2",task.label+" — "+task.stateLabel));
     article.append(node("small","معرّف المهمة: "+task.id));
     if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
-    if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt")}
+    if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt");
+      if(task.acknowledged)article.append(node("small","تم تأكيد استلامك للنتيجة"));
+      else{var ack=node("button","تأكيد الاستلام");ack.type="button";ack.className="sp-download";ack.addEventListener("click",function(){if(busy||ack.disabled)return;ack.disabled=true;fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:{action:"acknowledge",id:task.id}})}).then(function(r){if(!r.ok)throw Error("receipt");return r.json()}).then(function(){lastTasks="";load()}).catch(function(){ack.disabled=false;article.append(node("small","تعذر تأكيد الاستلام. حاول مرة أخرى."))})});article.append(ack)}
+    }
     if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));
     return article;
   }
@@ -81,14 +84,21 @@
     lastTasks=signature;
     var nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;
     log.replaceChildren();tasks.replaceChildren();tasks.hidden=true;
-    var pending=Array.isArray(list)?list.slice():[];
+    var pending=Array.isArray(list)?list.slice().sort(function(a,b){return a.created_at-b.created_at||a.id.localeCompare(b.id)}):[];
+    // Match a stored creation/status receipt when available; legacy tasks stay
+    // at their original chronological position, never at the end of every turn.
+    var anchors=new Map();
+    pending.forEach(function(task){var m=lastMessages.find(function(m){return m.role==="mizan"&&m.body.startsWith(task.label+" — ")&&m.body.includes(task.id)});if(m)anchors.set(task.id,m.id)});
     lastMessages.forEach(function(m){
+      pending=pending.filter(function(task){if(anchors.has(task.id)||task.created_at>=m.createdAt)return true;log.append(taskCard(task));return false});
+      var anchored=pending.filter(function(task){return anchors.get(task.id)===m.id});
+      if(anchored.length){anchored.forEach(function(task){log.append(taskCard(task))});pending=pending.filter(function(task){return !anchored.includes(task)});return}
+      if(m.role==="tenant"&&m.body.startsWith("[task-received] "))return;
       var div=document.createElement("div");div.className="sp-msg "+(m.role==="tenant"?"tenant":"mizan");
       if(m.role==="tenant")div.textContent=m.body;else{reportText(div,m.body);if(m.body.startsWith("## "))downloadButton(div,m.body,"mizan-report-"+m.id+".txt")}
       log.append(div);
-      if(m.role==="mizan")pending=pending.filter(function(task){if(!m.body.includes(task.id))return true;log.append(taskCard(task));return false});
     });
-    pending.reverse().forEach(function(task){log.append(taskCard(task))});
+    pending.forEach(function(task){log.append(taskCard(task))});
     if(list===null){tasks.hidden=false;tasks.append(node("p","تعذر التحقق من حالة المهام الآن."))}
     if(!lastMessages.length&&!pending.length)log.append(node("p","لسه مفيش كلام. اكتب اللي محتاجه."));
     if(nearBottom||lastId!==lastMessages.at(-1)?.id)log.scrollTop=log.scrollHeight;
@@ -105,7 +115,7 @@
   function load(){
     if(busy||loading)return;
     loading=true;var version=++requestVersion;
-    fetch("/api/client/support",{credentials:"same-origin"}).then(function(r){
+    fetch("/api/client/support",{credentials:"same-origin",cache:"no-store"}).then(function(r){
       if(r.status===401){paintState({messages:[],tasks:[]});showProposal(null);location.href="/login.html";return null}
       if(!r.ok){if(version===requestVersion){paintState({messages:[],tasks:[]});log.textContent="تعذر فتح المحادثة";lastTasks="";showProposal(null)}return null}
       return r.json()
