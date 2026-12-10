@@ -6,7 +6,7 @@ import { InputError } from '../request-validation';
 import { getTenantKnowledge } from '../tenant';
 import { privateVoiceKey, UUID } from '../voice-access';
 import type { BackgroundMessage } from '../../agent';
-import { CUSTOMER_ENTITLED, tenantSubscriptionAccess } from './access';
+import { CUSTOMER_ENTITLED, tenantSubscriptionAccess, type CustomerChannelAccessEnv } from './access';
 import { CUSTOMER_PROVIDERS, customerMessagingEnabled, deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type IncomingMessage } from './providers';
 
 export interface CustomerEnv extends ChannelProviderEnv, LlmEnv {
@@ -247,7 +247,7 @@ export async function recoverCustomerMessages(env: CustomerEnv) {
   }
 }
 
-export async function customerInbox(env: CustomerEnv, tenant: string, url: URL) {
+export async function customerInbox(env: CustomerChannelAccessEnv & { CONTACT_ENC_KEY: string }, tenant: string, url: URL) {
   const thread = url.searchParams.get('thread');
   const review = url.searchParams.get('filter') === 'review';
   const channel = url.searchParams.get('channel');
