@@ -522,7 +522,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     }
     if (payload?.task) {
       if (!await ownerTaskAllowed(env, slug, actor)) return json({ error: "Forbidden" }, 403);
-      if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
+      if (actor.role !== "platform_owner" && await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
       const action = payload.task;
       try {
         const receipt = action.action === "start" ? await startOwnerTask(env, slug, actor, action.skill, action.brief)
@@ -545,7 +545,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     }
     const checked = validateSupportBody(payload?.body);
     if (!checked.body) return json({ error: checked.error }, 400);
-    if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
+    if (actor.role !== "platform_owner" && await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
     const history = await listChatMessages(env.DB, slug, actor.conversationId);
     await addChatMessage(env.DB, slug, actor, "tenant", checked.body);
     const reply = await generateSupportReply(env, slug, [...history, { id: 0, role: "tenant", body: checked.body, createdAt: Date.now() / 1000 }], actor);
