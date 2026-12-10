@@ -157,9 +157,24 @@ export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=
   const job=await env.DB.prepare(`UPDATE company_tasks SET state='running',touched=unixepoch() WHERE id=(SELECT c.id FROM company_tasks c JOIN tenants t ON c.tenant_slug=t.slug WHERE state='queued' AND t.status<>'suspended' AND (? IS NULL OR c.tenant_slug=?)
    AND (SELECT COUNT(*) FROM company_audit a WHERE a.tenant_slug=c.tenant_slug AND a.state='running' AND a.at>=unixepoch()-86400)<24 ORDER BY c.created_at,c.id LIMIT 1) RETURNING *`).bind(onlyTenant,onlyTenant).first<Job>();
   if(!job)break;
+  await executeClaimedCompanyTask(env,job,now);
+ }
+}
+
+// The same atomic claim and execution path is used by the cron and targeted queue.
+export async function runQueuedCompanyTask(env:CompanyEnv,tenantSlug:string,taskId:string,now=new Date()) {
+ if(!taskId.startsWith('owner-'))return;
+ const job=await env.DB.prepare(`UPDATE company_tasks SET state='running',touched=unixepoch()
+ WHERE id=? AND tenant_slug=? AND state='queued'
+ AND EXISTS(SELECT 1 FROM tenants t WHERE t.slug=company_tasks.tenant_slug AND t.status<>'suspended')
+ AND (SELECT COUNT(*) FROM company_audit a WHERE a.tenant_slug=company_tasks.tenant_slug AND a.state='running' AND a.at>=unixepoch()-86400)<24
+ RETURNING *`).bind(taskId,tenantSlug).first<Job>();
+ if(job)await executeClaimedCompanyTask(env,job,now);
+}
+async function executeClaimedCompanyTask(env:CompanyEnv,job:Job,now:Date) {
   if(!roleAvailable(env,job.role)){
    await env.DB.prepare("UPDATE company_tasks SET state='blocked',failure_code='executor_unconfigured',touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(job.id,job.tenant_slug).run();
-   continue;
+   return;
   }
   let failure:FailureCode='execution_failed';
   try{
@@ -175,9 +190,7 @@ export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=
    console.warn('Company task failed',{role:job.role,code:failure});
    await env.DB.prepare("UPDATE company_tasks SET state='failed',failure_code=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(failure,job.id,job.tenant_slug).run();
   }
- }
 }
-
 async function draftCompanyTask(env:CompanyEnv,job:Job,now:Date) {
  const binding=executorBinding(job.role);
  const tenant=await env.DB.prepare('SELECT name FROM tenants WHERE slug=?').bind(job.tenant_slug).first<{name:string}>();

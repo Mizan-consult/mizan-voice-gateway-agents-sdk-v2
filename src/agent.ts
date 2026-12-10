@@ -116,7 +116,7 @@ export interface Env extends TracingEnv {
 }
 
 export type BackgroundMessage = CallBackgroundMessage | LearningObservationMessage |
-  import('./lib/customer-messaging/messages').CustomerMessageJob;
+  import('./lib/customer-messaging/messages').CustomerMessageJob | { type: 'company_task'; tenantSlug: string; taskId: string };
 
 interface CallBackgroundMessage {
   type: "record_turn" | "end_session" | "record_usage";

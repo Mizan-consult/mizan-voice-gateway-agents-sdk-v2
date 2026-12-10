@@ -27,6 +27,8 @@
   .sp-task p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0;font-size:.9rem;line-height:1.7}
   .sp-task small{display:block;overflow-wrap:anywhere;opacity:.7}
   .sp-proposal button{min-height:42px;border:0;border-radius:10px;background:#0B2D4B;color:white;font:inherit;padding:8px 15px;cursor:pointer}
+  .sp-msg .sp-download,.sp-task .sp-download{margin-top:8px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;padding:5px 9px;font:inherit;font-size:.78rem;cursor:pointer}
+  .sp-report-table{overflow-x:auto;margin:8px 0}.sp-report-table table{border-collapse:collapse;width:100%;font-size:.85rem}.sp-report-table td,.sp-report-table th{border:1px solid rgba(11,45,75,.22);padding:6px;text-align:start}.sp-msg h3,.sp-task h3{margin:8px 0 4px;font-size:1rem}.sp-msg p{margin:4px 0;white-space:pre-wrap}
   .sp-note{font-size:.8rem;opacity:.6;text-align:center;line-height:1.8}
 </style>
 </head>
@@ -46,29 +48,50 @@
 (function(){
   var log=document.getElementById("log"),form=document.getElementById("form"),body=document.getElementById("body"),send=document.getElementById("send");
   var tasks=document.getElementById("tasks"),proposal=document.getElementById("proposal");
-  var lastId=-1,busy=false,lastTasks="",requestVersion=0,loading=false;
+  var lastId=-1,busy=false,lastTasks="",requestVersion=0,loading=false,lastMessages=[];
+  function download(text,filename){var u=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));var a=document.createElement("a");a.href=u;a.download=filename;a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000)}
+  function downloadButton(parent,text,name){var b=node("button","تنزيل النص");b.type="button";b.className="sp-download";b.addEventListener("click",function(){download(text,name)});parent.append(b)}
+  function reportText(parent,text){
+    var lines=String(text).split(/\r?\n/);for(var i=0;i<lines.length;i++){
+      var line=lines[i];if(!line.trim())continue;
+      if(/^#{1,4} +/.test(line)){parent.append(node("h3",line.replace(/^#{1,4} +/,"")));continue}
+      var cells=function(s){return s.trim().replace(/^\||\|$/g,"").split("|").map(function(c){return c.trim()})};
+      if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])&&cells(line).length>1&&cells(line).length===cells(lines[i+1]).length&&cells(lines[i+1]).every(function(c){return /^:?-{3,}:?$/.test(c)})){
+        var wrap=document.createElement("div"),table=document.createElement("table"),tr=document.createElement("tr");wrap.className="sp-report-table";cells(line).forEach(function(c){tr.append(node("th",c))});table.append(tr);var n=cells(line).length;i++;
+        while(i+1<lines.length&&lines[i+1].includes("|")&&cells(lines[i+1]).length===n){tr=document.createElement("tr");cells(lines[++i]).forEach(function(c){tr.append(node("td",c))});table.append(tr)}wrap.append(table);parent.append(wrap);continue;
+      }
+      if(line.includes(" · ")){var rows=[line.split(" · ")],j=i;while(j+1<lines.length&&lines[j+1].split(" · ").length===rows[0].length&&lines[j+1].includes(" · "))rows.push(lines[++j].split(" · "));if(rows.length>1){var box=document.createElement("div"),grid=document.createElement("table");box.className="sp-report-table";rows.forEach(function(row){var tr=document.createElement("tr");row.forEach(function(c){tr.append(node("td",c))});grid.append(tr)});box.append(grid);parent.append(box);i=j;continue}}
+      parent.append(node("p",line));
+    }
+  }
   function node(tag,text){var el=document.createElement(tag);el.textContent=text;return el}
-  function paintTasks(list){
-    var signature=JSON.stringify(list);
-    if(signature===lastTasks)return;
-    lastTasks=signature;tasks.replaceChildren();
-    tasks.hidden=Array.isArray(list)&&list.length===0;
-    if(list===null){tasks.append(node("p","تعذر التحقق من حالة المهام الآن."));return}
-    if(!Array.isArray(list))return;
-    if(list.length)tasks.append(node("h2","حالة المهام الحالية"));
-    list.forEach(function(task){
-      var article=document.createElement("article");article.className="sp-task";
-      article.append(node("h2",task.label+" — "+task.stateLabel));
-      article.append(node("small","معرّف المهمة: "+task.id));
-      if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
-      if(task.result)article.append(node("p",task.result));
-      if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));
-      tasks.append(article);
-    });
+  function taskCard(task){
+    var article=document.createElement("article");article.className="sp-task sp-msg mizan";
+    article.append(node("h2",task.label+" — "+task.stateLabel));
+    if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
+    if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt")}
+    if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));
+    return article;
   }
   function paintState(data){
-    if(data.messages)paint(data.messages);
-    if(Object.hasOwn(data,"tasks"))paintTasks(data.tasks);
+    if(data.messages)lastMessages=data.messages;
+    var list=Object.hasOwn(data,"tasks")?data.tasks:[];
+    var signature=JSON.stringify([lastMessages,list]);if(signature===lastTasks)return;
+    lastTasks=signature;
+    var nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;
+    log.replaceChildren();tasks.replaceChildren();tasks.hidden=true;
+    var pending=Array.isArray(list)?list.slice():[];
+    lastMessages.forEach(function(m){
+      var div=document.createElement("div");div.className="sp-msg "+(m.role==="tenant"?"tenant":"mizan");
+      if(m.role==="tenant")div.textContent=m.body;else{reportText(div,m.body);if(m.body.startsWith("## "))downloadButton(div,m.body,"mizan-report-"+m.id+".txt")}
+      log.append(div);
+      if(m.role==="mizan")pending=pending.filter(function(task){if(!m.body.includes(task.id))return true;log.append(taskCard(task));return false});
+    });
+    pending.reverse().forEach(function(task){log.append(taskCard(task))});
+    if(list===null){tasks.hidden=false;tasks.append(node("p","تعذر التحقق من حالة المهام الآن."))}
+    if(!lastMessages.length&&!pending.length)log.append(node("p","لسه مفيش كلام. اكتب اللي محتاجه."));
+    if(nearBottom||lastId!==lastMessages.at(-1)?.id)log.scrollTop=log.scrollHeight;
+    lastId=lastMessages.at(-1)?.id??-1;
   }
   function showProposal(task){
     proposal.replaceChildren();proposal.hidden=!task;
@@ -78,20 +101,12 @@
     button.type="button";button.addEventListener("click",function(){if(!busy)submit({task:task})});
     proposal.append(button);
   }
-  function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
-  function paint(list){
-    if(!list.length){if(lastId!==-1){log.replaceChildren();lastId=-1}return}
-    if(list[list.length-1].id===lastId)return;
-    lastId=list[list.length-1].id;
-    log.innerHTML=list.map(function(m){return '<div class="sp-msg '+m.role+'">'+esc(m.body)+'</div>'}).join("");
-    log.scrollTop=log.scrollHeight;
-  }
   function load(){
     if(busy||loading)return;
     loading=true;var version=++requestVersion;
     fetch("/api/client/support",{credentials:"same-origin"}).then(function(r){
-      if(r.status===401){paintTasks([]);showProposal(null);location.href="/login.html";return null}
-      if(!r.ok){if(version===requestVersion){log.textContent="تعذر فتح المحادثة";lastId=-1;paintTasks([]);showProposal(null)}return null}
+      if(r.status===401){paintState({messages:[],tasks:[]});showProposal(null);location.href="/login.html";return null}
+      if(!r.ok){if(version===requestVersion){paintState({messages:[],tasks:[]});log.textContent="تعذر فتح المحادثة";lastTasks="";showProposal(null)}return null}
       return r.json()
     }).then(function(d){if(d&&version===requestVersion)paintState(d)}).catch(function(){}).finally(function(){loading=false});
   }

@@ -55,7 +55,7 @@ import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
 import {messengerWebhook} from './lib/messenger';
 import {whatsappWebhook} from './lib/whatsapp';
-import {companyApi,runCompany,type FleetBindings} from './lib/company';
+import {companyApi,runCompany,runQueuedCompanyTask,type FleetBindings} from './lib/company';
 
 import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
 
@@ -206,10 +206,13 @@ export default {
   // -------------------------------------------------------------------------
 
   async queue(batch: MessageBatch<BackgroundMessage>, env: Env): Promise<void> {
-    for (const message of batch.messages) {
+    // Keep call and inbox persistence ahead of potentially slow draft generation.
+    for (const message of [...batch.messages].sort((a,b)=>Number(a.body.type==='company_task')-Number(b.body.type==='company_task'))) {
       try {
         if (message.body.type === 'customer_message') await processCustomerMessage(env, message.body);
-        else await processBackgroundMessage(message.body, env);
+        else if (message.body.type === 'company_task') {
+          if(env.COMPANY_OPERATIONS==='enabled') await runQueuedCompanyTask(env,message.body.tenantSlug,message.body.taskId);
+        } else await processBackgroundMessage(message.body, env);
         if (isCallJob(message.body)) await finishCallJob(env,message.body);
         message.ack();
       } catch {
@@ -520,6 +523,10 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
         const receipt = action.action === "start" ? await startOwnerTask(env, slug, actor, action.skill, action.brief)
           : action.action === "retry" && typeof action.id === "string" ? await retryOwnerTask(env, slug, actor, action.id) : null;
         if (!receipt) return json({ error: "طلب المهمة غير متاح." }, 400);
+        if(receipt.state==="queued") {
+          try { await env.BACKGROUND_QUEUE.send({type:"company_task",tenantSlug:slug,taskId:receipt.id}); }
+          catch { console.warn("company task awaits cron recovery"); }
+        }
         await addChatMessage(env.DB, slug, actor, "tenant", (action.action === "retry" ? "إعادة محاولة: " : "بدء مهمة: ") + receipt.label);
         await addChatMessage(env.DB, slug, actor, "mizan", formatOwnerTask(receipt));
         return json({ ...await supportState(), taskId: receipt.id, escalated: false });
