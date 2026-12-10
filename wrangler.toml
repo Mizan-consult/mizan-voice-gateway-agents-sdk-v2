@@ -59,6 +59,8 @@ custom_domain = true
 # `workers_dev` is set above, before the [[routes]] tables — see the note there.
 
 [vars]
+# Public SHA-256 verifier of a random device-local key; never the bearer key itself.
+MIZAN_BROWSER_NODE_SHA256 = "06a32b34893ad489c5aa31a8e146e862038b03f93dd4194aa4c0040a72e69f14"
 ZOHO_CRM_OAUTH_REDIRECT_URI = "https://www.mizanconsult.com/api/client/integrations/zoho/crm/oauth/callback"
 ENVIRONMENT = "production"
 COMPANY_OPERATIONS = "enabled"
