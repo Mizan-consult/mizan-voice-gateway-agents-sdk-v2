@@ -136,7 +136,7 @@ export async function browserScanStatus(env:BrowserNodeEnv,slug:string,actor:Cha
 type CampaignEvidence={title:string;description:string;headings:string[];status:number|null;finalUrl:string;canonicalPresent:boolean;robots:string;language:string;viewport:boolean;structuredData:boolean;observedAt:string;source:string};
 type CampaignRow={id:string;url:string;state:string;result:string|null;created_at:number;updated_at:number};
 const clean=(s:string,max=500)=>s.replace(/[\r\n\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g," ").replace(/[<>\[\]\\`*_#]/g," ").replace(/\s+/g," ").trim().slice(0,max);
-const downloadOrigin="https://www.mizanconsult.com";
+const downloadOrigin="https://mizanconsult.com";
 const linksFor=(id:string)=>({report:downloadOrigin+"/api/browser-report/"+id+"/report",llms:downloadOrigin+"/api/browser-report/"+id+"/llms.txt"});
 function observedReport(row:CampaignRow,e:CampaignEvidence){
   const found=(v:boolean)=>v?"موجود في HTML":"لم يظهر في HTML المفحوص";
@@ -214,4 +214,25 @@ async function campaignReportApi(request:Request,env:BrowserNodeEnv,url:URL):Pro
   const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
   return match[2]==="llms.txt"?new Response(llms,{headers:{...headers,"Content-Type":"text/plain; charset=utf-8","Content-Disposition":'attachment; filename="llms.txt"'}}):
     new Response(storedReportHtml({title:"تحليل أولي للموقع",result:report,recordId:row.id,createdAt:row.updated_at}),{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}});
+}
+
+/** Only a completed report belonging to this verified conversation can be discussed. */
+export async function customerCampaignContext(env:BrowserNodeEnv,tenant:string,channel:string,revision:string,thread:string,currentMessage:string) {
+  if(tenant!=="mizan-hq"||!browserNodeConfigured(env))return [];
+  await schema(env.DB);
+  const rows=await env.DB.prepare(`SELECT j.id,j.url,j.state,j.result,j.created_at,j.updated_at
+    FROM hq_browser_jobs j JOIN customer_messages m ON j.actor_id='messenger:'||m.id
+    WHERE m.tenant_slug=? AND m.channel_id=? AND m.channel_revision=? AND m.thread_id=?
+    AND m.id<>? AND m.state='accepted' AND m.receipt_id IS NOT NULL
+    AND m.rowid < (SELECT rowid FROM customer_messages WHERE id=? AND tenant_slug=?)
+    AND j.state='completed' AND j.updated_at>unixepoch()-604800
+    ORDER BY j.updated_at DESC LIMIT 3`)
+    .bind(tenant,channel,revision,thread,currentMessage,currentMessage,tenant).all<CampaignRow>();
+  return rows.results.flatMap(row=>{
+    try{
+      const evidence=JSON.parse(row.result??"null") as CampaignEvidence;
+      if(!evidence||evidence.source!=="public_static_html"||!evidence.finalUrl||!evidence.status)return [];
+      return [{reportId:row.id,observedAt:evidence.observedAt,report:observedReport(row,evidence).report,links:linksFor(row.id)}];
+    }catch{return [];}
+  });
 }
