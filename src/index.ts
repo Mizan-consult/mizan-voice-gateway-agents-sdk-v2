@@ -160,7 +160,10 @@ export default {
     }
 
     // Signed cellular-gateway control requests need the exact raw body for HMAC.
-    const browserResponse = await browserNodeApi(request,env,url);
+    const browserResponse = await browserNodeApi(request,env,url,async id=>{
+      const result=await env.DB.prepare("UPDATE customer_messages SET state='queued',work_id=NULL,updated_at=unixepoch() WHERE tenant_slug='mizan-hq' AND id=? AND state='drafting'").bind(id).run();
+      if(result.meta.changes===1)await env.BACKGROUND_QUEUE.send({type:"customer_message",tenantSlug:"mizan-hq",messageId:id});
+    });
     if(browserResponse)return browserResponse;
     const deviceResponse = await deviceApi(request, env, url);
     if (deviceResponse) return deviceResponse;
