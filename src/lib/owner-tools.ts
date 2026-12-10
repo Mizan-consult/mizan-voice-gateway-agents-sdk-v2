@@ -6,6 +6,7 @@ import { currentChatRole, type RuntimeContext } from "./runtime-context";
 import { bookingAvailability } from "./zoho/api";
 import { VoiceTrace } from "./tracing";
 import { proposeOwnerExport, ownerActionStatus } from "./owner-actions";
+import { latestOwnerTask, readOwnerTask, retryOwnerTask, startOwnerTask, taskProposal, type TaskProposal, type TaskView } from "./owner-tasks";
 
 const definitions = {
   calls_today: ["voice", "Call totals and outcomes since midnight Cairo time"],
@@ -20,10 +21,10 @@ const definitions = {
   execution_receipts: ["workflow", "Read recorded provider receipts; pending is unconfirmed"],
   improvement_evidence: ["workflow", "Read knowledge gaps and evaluation categories for improvement proposals, never live instructions"],
   usage_summary: ["workflow", "Read current month recorded voice usage, not payment confirmation"],
-  create_task: ["workflow", "Create a local queued report or draft only on an explicit owner request; no external action"],
-  task_status: ["workflow", "Read local task status, result, failure and delivery reference"],
+  create_task: ["workflow", "Prepare a named local report or draft on an explicit owner request; dashboard start requires the explicit task action; no external action"],
+  task_status: ["workflow", "Read recorded task state, result and failure by ID, by requested skill in this conversation, or most recent task in this conversation; use scope tenant only when explicitly asked for the latest tenant task"],
   task_list: ["workflow", "Read recent local tasks and their states or failure references"],
-  retry_task: ["workflow", "Requeue a failed local report or draft when explicitly requested; never retry external delivery"],
+  retry_task: ["workflow", "Prepare a retry of a failed local task only when explicitly requested; never retry external delivery"],
   booking_availability: ["crm", "Attempt a live availability read, not a reservation; provider errors remain unverified"],
   propose_provider_export: ["integration", "Prepare a CRM contact or Desk ticket export from an existing call with confirmed private contact; requires separate authenticated owner confirmation before execution"],
   provider_action_status: ["integration", "Read an owner-confirmed action and its authoritative provider receipt by ID"],
@@ -43,19 +44,18 @@ function cairoToday(now: Date) {
 }
 
 type ToolName = keyof typeof definitions;
-type ToolInput = { skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string };
+type ToolInput = { skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string; scope?: "conversation" | "tenant" };
 const bounded = (v:unknown,max:number):v is string => typeof v==="string" && v.trim().length>0 && v.trim().length<=max;
-async function taskKey(slug:string,conversation:string,skill:string,brief:string) {
-  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([slug,conversation,skill,brief])));
-  return "owner-"+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
-}
-
 export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: VoiceTrace) {
   const { slug } = context;
   const queuedSkills=Object.keys(businessSkillLabels).filter(id=>businessSkillAvailable(env,id));
   const queueEnabled=env.COMPANY_OPERATIONS==="enabled";
   const bookingConfigured=!!env.CONTACT_ENC_KEY && context.capabilities.some(c=>c.id==="zoho_bookings"&&c.visibleToActor&&c.status==="configured");
   const approvalNotices = new Set<string>();
+  const taskObservations = new Map<string, TaskView>();
+  let taskProposalForOwner: TaskProposal | undefined;
+  let taskLookupAttempted = false;
+  let taskMutationAttempted = false;
   const actionChannel=["dashboard","telegram"].includes(context.channel)&&context.conversationId.startsWith("owner:")&&!!env.CONTACT_ENC_KEY;
   const actions = {
     calls_today: () => aggregateStats(env, slug, cairoToday(new Date(context.nowIso)), Math.floor(Date.parse(context.nowIso) / 1000) + 1),
@@ -105,28 +105,31 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     },
     usage_summary: () => env.DB.prepare("SELECT COUNT(*) AS reservations,COALESCE(SUM(used_seconds),0) AS settled_seconds,COALESCE(SUM(CASE WHEN settled_at IS NULL THEN reserved_seconds ELSE 0 END),0) AS reserved_seconds FROM usage_reservations WHERE tenant_slug=? AND period=?").bind(slug,context.nowIso.slice(0,7)).first(),
     create_task: async (input:ToolInput) => {
-      if(!queueEnabled||!input.skill||!queuedSkills.includes(input.skill)||!bounded(input.brief,2000))throw Error("invalid_task");
-      const brief=redactOps(input.brief.trim());
-      const id=await taskKey(slug,context.conversationId,input.skill,brief);
-      await env.DB.prepare("INSERT OR IGNORE INTO company_tasks(id,tenant_slug,role,brief) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM tenants WHERE slug=? AND status<>'suspended') AND (SELECT COUNT(*) FROM company_tasks WHERE tenant_slug=? AND state IN ('queued','running'))<24").bind(id,slug,input.skill,brief,slug,slug).run();
-      const row=await env.DB.prepare("SELECT id,role,state,delivery_id,failure_code FROM company_tasks WHERE id=? AND tenant_slug=?").bind(id,slug).first();
-      if(!row)throw Error("task_not_queued");
-      return {receipt:row,verified:"local_task_record",external_execution:false};
+      if (!queueEnabled) throw Error("invalid_task");
+      if (context.channel === "dashboard") {
+        taskProposalForOwner = taskProposal(env, input.skill, input.brief);
+        return { proposal: taskProposalForOwner, verified: "proposal_only", external_execution: false };
+      }
+      const receipt = await startOwnerTask(env, slug, context, input.skill, input.brief);
+      return { receipt, verified: "local_task_record", external_execution: false };
     },
     task_status: async (input:ToolInput) => {
-      if(!bounded(input.id,128))throw Error("invalid_task_id");
-      const row=await env.DB.prepare("SELECT id,role,state,result,delivery_id,failure_code,touched FROM company_tasks WHERE id=? AND tenant_slug=?").bind(input.id,slug).first<{id:string;role:string;state:string;result:string|null;delivery_id:string|null;failure_code:string|null;touched:number}>();
-      return row?{...row,result:row.result?redactOps(row.result):null}:{status:"not_found"};
+      taskLookupAttempted = true;
+      const task = input.id ? await readOwnerTask(env, slug, context, input.id) : await latestOwnerTask(env, slug, context, input.skill, input.scope);
+      if (task) taskObservations.set(task.id, task);
+      return task ?? { status: "not_found" };
     },
     task_list: async () => (await env.DB.prepare("SELECT id,role,state,delivery_id,failure_code,touched FROM company_tasks WHERE tenant_slug=? ORDER BY touched DESC,id LIMIT 20").bind(slug).all()).results,
     retry_task: async (input:ToolInput) => {
-      if(!bounded(input.id,128))throw Error("invalid_task_id");
-      const previous=await env.DB.prepare("SELECT id,role,state,failure_code,delivery_id FROM company_tasks WHERE tenant_slug=? AND id=?").bind(slug,input.id).first<{id:string;role:string;state:string;failure_code:string|null;delivery_id:string|null}>();
-      if(!previous||!queuedSkills.includes(previous.role)||previous.delivery_id||previous.state!=="failed"||!["execution_failed","execution_timeout","empty_result"].includes(previous.failure_code??""))throw Error("retry_not_allowed");
-      const result=await env.DB.prepare("UPDATE company_tasks SET state='queued',failure_code=NULL,touched=unixepoch() WHERE tenant_slug=? AND id=? AND state='failed' AND role=? AND delivery_id IS NULL AND failure_code=? AND (SELECT COUNT(*) FROM company_tasks WHERE tenant_slug=? AND state IN ('queued','running'))<24").bind(slug,input.id,previous.role,previous.failure_code,slug).run();
-      if(!result.meta.changes)throw Error("retry_not_queued");
-      const receipt=await env.DB.prepare("SELECT id,role,state,delivery_id,failure_code FROM company_tasks WHERE tenant_slug=? AND id=?").bind(slug,input.id).first();
-      return {receipt,verified:"local_task_record",external_execution:false};
+      if (!bounded(input.id, 128)) throw Error("invalid_task_id");
+      if (context.channel === "dashboard") {
+        const task = await readOwnerTask(env, slug, context, input.id);
+        if (!task || task.state !== "failed" || task.delivery_id) throw Error("retry_not_allowed");
+        taskProposalForOwner = { action: "retry", id: input.id };
+        return { proposal: taskProposalForOwner, verified: "proposal_only", external_execution: false };
+      }
+      const receipt = await retryOwnerTask(env, slug, context, input.id);
+      return { receipt, verified: "local_task_record", external_execution: false };
     },
     booking_availability: async (input:ToolInput) => {
       if(!bookingConfigured||!env.CONTACT_ENC_KEY||typeof input.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(input.date))throw Error("invalid_or_unavailable");
@@ -149,6 +152,7 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
   };
   const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
   async function execute(name: ToolName, input: ToolInput) {
+    if (name === "create_task" || name === "retry_task") taskMutationAttempted = true;
     if (!entries.includes(name) || await currentChatRole(env.DB, slug, context) !== context.role) return { ok: false, error: "forbidden" };
     try {
       const data = await trace.step<unknown>("owner-tool-" + name, "tool", () => actions[name](input));
@@ -161,12 +165,12 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export"].includes(name)?"reversible_local":"read"),
     inputSchema: jsonSchema<ToolInput>({
       type: "object",
-      properties: name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:["task_status","retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
-      required: name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["task_status","retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
+      properties: name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
+      required: name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
       additionalProperties: false,
     }),
     execute: input => execute(name, input),
   })]));
-  return { tools, execute, approvalNotices };
+  return { tools, execute, approvalNotices, taskObservations, get taskProposal() { return taskProposalForOwner; }, get taskLookupAttempted() { return taskLookupAttempted; }, get taskMutationAttempted() { return taskMutationAttempted; } };
 }
 

@@ -20,6 +20,7 @@ import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./ag
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
+import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask } from "./lib/owner-tasks";
 import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
@@ -504,9 +505,32 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
       conversationId: member.role === "employee" ? "employee:" + user.id : "owner:" + user.id,
     };
     await ensureChatSchema(env.DB);
-    if (request.method === "GET") return json({ messages: await listChatMessages(env.DB, slug, actor.conversationId) });
+    const supportState = async () => ({
+      messages: await listChatMessages(env.DB, slug, actor.conversationId),
+      tasks: await listChatTasks(env, slug, actor).catch(() => null),
+    });
+    if (request.method === "GET") return json(await supportState());
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-    const payload = await request.json<{ body?: unknown }>().catch(() => null);
+    const payload = await request.json<{ body?: unknown; task?: { action?: unknown; skill?: unknown; brief?: unknown; id?: unknown } }>().catch(() => null);
+    if (payload?.task) {
+      if (!await ownerTaskAllowed(env, slug, actor)) return json({ error: "Forbidden" }, 403);
+      if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
+      const action = payload.task;
+      try {
+        const receipt = action.action === "start" ? await startOwnerTask(env, slug, actor, action.skill, action.brief)
+          : action.action === "retry" && typeof action.id === "string" ? await retryOwnerTask(env, slug, actor, action.id) : null;
+        if (!receipt) return json({ error: "طلب المهمة غير متاح." }, 400);
+        await addChatMessage(env.DB, slug, actor, "tenant", (action.action === "retry" ? "إعادة محاولة: " : "بدء مهمة: ") + receipt.label);
+        await addChatMessage(env.DB, slug, actor, "mizan", formatOwnerTask(receipt));
+        return json({ ...await supportState(), taskId: receipt.id, escalated: false });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "";
+        if (reason === "forbidden") return json({ error: "Forbidden" }, 403);
+        if (reason === "invalid_task" || reason === "invalid_task_id") return json({ error: "نوع المهمة غير متاح أو بيانات الطلب ناقصة." }, 400);
+        if (reason === "retry_not_allowed") return json({ error: "المهمة لا تسمح بإعادة المحاولة." }, 409);
+        return json({ error: "تعذر تسجيل المهمة أو التحقق من حالتها. راجع سجل المهام." }, 409);
+      }
+    }
     const checked = validateSupportBody(payload?.body);
     if (!checked.body) return json({ error: checked.error }, 400);
     if (await chatDailyCount(env.DB, slug, actor.conversationId) >= 20) return json({ error: "وصلت لحد الرسائل النهارده. جرّب بكره." }, 429);
@@ -514,7 +538,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     await addChatMessage(env.DB, slug, actor, "tenant", checked.body);
     const reply = await generateSupportReply(env, slug, [...history, { id: 0, role: "tenant", body: checked.body, createdAt: Date.now() / 1000 }], actor);
     await addChatMessage(env.DB, slug, actor, "mizan", reply.body);
-    return json({ messages: await listChatMessages(env.DB, slug, actor.conversationId), escalated: reply.escalate });
+    return json({ ...await supportState(), taskProposal: reply.taskProposal, escalated: reply.escalate });
   }
 
   // Search is scoped exclusively to the tenant from the signed session.

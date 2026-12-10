@@ -20,6 +20,13 @@
   .sp-form textarea{flex:1;resize:none;min-height:46px;max-height:140px;padding:12px;border-radius:12px;border:1px solid rgba(0,0,0,.18);font:inherit;font-size:.95rem}
   .sp-form button{min-height:46px;padding:0 20px;border-radius:12px;border:0;background:#0B2D4B;color:#fff;font:inherit;font-size:.95rem;cursor:pointer}
   .sp-form button[disabled]{opacity:.5;cursor:default}
+  .sp-tasks{display:flex;flex-direction:column;gap:8px}
+  .sp-tasks[hidden],.sp-proposal[hidden]{display:none}
+  .sp-task{margin:0;border:1px solid rgba(11,45,75,.22);border-radius:12px;padding:10px 14px;background:#fff}
+  .sp-task h2{font-size:.9rem;margin:0 0 5px}
+  .sp-task p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0;font-size:.9rem;line-height:1.7}
+  .sp-task small{display:block;overflow-wrap:anywhere;opacity:.7}
+  .sp-proposal button{min-height:42px;border:0;border-radius:10px;background:#0B2D4B;color:white;font:inherit;padding:8px 15px;cursor:pointer}
   .sp-note{font-size:.8rem;opacity:.6;text-align:center;line-height:1.8}
 </style>
 </head>
@@ -27,6 +34,8 @@
 <div class="sp-wrap">
   <div class="sp-head"><h1>مساعدك</h1><a href="/client">لوحة الحساب</a></div>
   <div class="sp-log" id="log" role="log" aria-live="polite"><div class="sp-empty">لسه مفيش كلام.<br>اكتب اللي محتاجه.</div></div>
+  <section class="sp-tasks" id="tasks" aria-label="حالة المهام الحالية" aria-live="polite" hidden></section>
+  <section class="sp-task sp-proposal" id="proposal" hidden></section>
   <form class="sp-form" id="form">
     <textarea id="body" maxlength="2000" aria-label="رسالتك" placeholder="اكتب رسالتك" required></textarea>
     <button id="send" type="submit">ابعت</button>
@@ -36,35 +45,73 @@
 <script>
 (function(){
   var log=document.getElementById("log"),form=document.getElementById("form"),body=document.getElementById("body"),send=document.getElementById("send");
-  var lastId=-1,busy=false;
+  var tasks=document.getElementById("tasks"),proposal=document.getElementById("proposal");
+  var lastId=-1,busy=false,lastTasks="",requestVersion=0,loading=false;
+  function node(tag,text){var el=document.createElement(tag);el.textContent=text;return el}
+  function paintTasks(list){
+    var signature=JSON.stringify(list);
+    if(signature===lastTasks)return;
+    lastTasks=signature;tasks.replaceChildren();
+    tasks.hidden=Array.isArray(list)&&list.length===0;
+    if(list===null){tasks.append(node("p","تعذر التحقق من حالة المهام الآن."));return}
+    if(!Array.isArray(list))return;
+    if(list.length)tasks.append(node("h2","حالة المهام الحالية"));
+    list.forEach(function(task){
+      var article=document.createElement("article");article.className="sp-task";
+      article.append(node("h2",task.label+" — "+task.stateLabel));
+      article.append(node("small","معرّف المهمة: "+task.id));
+      if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
+      if(task.result)article.append(node("p",task.result));
+      if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));
+      tasks.append(article);
+    });
+  }
+  function paintState(data){
+    if(data.messages)paint(data.messages);
+    if(Object.hasOwn(data,"tasks"))paintTasks(data.tasks);
+  }
+  function showProposal(task){
+    proposal.replaceChildren();proposal.hidden=!task;
+    if(!task)return;
+    proposal.append(node("p",task.action==="start"?"المطلوب: "+task.brief:"إعادة محاولة المهمة: "+task.id));
+    var button=node("button",task.action==="start"?"ابدأ المهمة":"أكد إعادة المحاولة");
+    button.type="button";button.addEventListener("click",function(){if(!busy)submit({task:task})});
+    proposal.append(button);
+  }
   function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
   function paint(list){
-    if(!list.length){return}
+    if(!list.length){if(lastId!==-1){log.replaceChildren();lastId=-1}return}
     if(list[list.length-1].id===lastId)return;
     lastId=list[list.length-1].id;
     log.innerHTML=list.map(function(m){return '<div class="sp-msg '+m.role+'">'+esc(m.body)+'</div>'}).join("");
     log.scrollTop=log.scrollHeight;
   }
   function load(){
+    if(busy||loading)return;
+    loading=true;var version=++requestVersion;
     fetch("/api/client/support",{credentials:"same-origin"}).then(function(r){
-      if(r.status===401){location.href="/login.html";return null}
-      if(!r.ok){log.textContent="تعذر فتح المحادثة";return null}
+      if(r.status===401){paintTasks([]);showProposal(null);location.href="/login.html";return null}
+      if(!r.ok){if(version===requestVersion){log.textContent="تعذر فتح المحادثة";lastId=-1;paintTasks([]);showProposal(null)}return null}
       return r.json()
-    }).then(function(d){if(d&&d.messages)paint(d.messages)}).catch(function(){});
+    }).then(function(d){if(d&&version===requestVersion)paintState(d)}).catch(function(){}).finally(function(){loading=false});
+  }
+  function submit(payload){
+    if(busy)return;
+    busy=true;requestVersion++;send.disabled=true;send.textContent="...";
+    var button=proposal.querySelector("button");if(button)button.disabled=true;
+    fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
+      .then(function(r){return r.json().then(function(d){return {status:r.status,d:d}})})
+      .then(function(res){
+        if(res.d&&res.d.messages){body.value="";paintState(res.d);showProposal(res.d.taskProposal)}
+        else if(res.d&&res.d.error){log.append(node("div",res.d.error))}
+      })
+      .catch(function(){log.append(node("div","تعذر إرسال الطلب. حاول تاني."))})
+      .then(function(){busy=false;send.disabled=false;send.textContent="ابعت";if(button)button.disabled=false});
   }
   form.addEventListener("submit",function(e){
     e.preventDefault();
     var text=body.value.trim();
-    if(!text||busy)return;
-    busy=true;send.disabled=true;send.textContent="...";
-    fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({body:text})})
-      .then(function(r){return r.json().then(function(d){return {status:r.status,d:d}})})
-      .then(function(res){
-        if(res.d&&res.d.messages){body.value="";paint(res.d.messages)}
-        else if(res.d&&res.d.error){log.insertAdjacentHTML("beforeend",'<div class="sp-note">'+esc(res.d.error)+'</div>')}
-      })
-      .catch(function(){log.insertAdjacentText("beforeend","تعذر إرسال الرسالة. حاول تاني.")})
-      .then(function(){busy=false;send.disabled=false;send.textContent="ابعت"});
+    if(text&&!busy)submit({body:text});
   });
   load();
   setInterval(load,5000);
