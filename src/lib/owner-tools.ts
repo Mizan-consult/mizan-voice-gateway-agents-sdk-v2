@@ -6,6 +6,7 @@ import { currentChatRole, type RuntimeContext } from "./runtime-context";
 import { bookingAvailability } from "./zoho/api";
 import { VoiceTrace } from "./tracing";
 import { proposeOwnerExport, ownerActionStatus } from "./owner-actions";
+import { outboundTargets, proposeOutbound, outboundStatus, businessMailConfigured } from "./owner-outbound";
 import { customerInbox } from "./customer-messaging/messages";
 import { customerInboxEnabled } from "./customer-messaging/access";
 import { latestOwnerTask, readOwnerTask, retryOwnerTask, startOwnerTask, taskProposal, type TaskProposal, type TaskView } from "./owner-tasks";
@@ -18,6 +19,9 @@ const definitions = {
   followups: ["crm", "Open follow-up references and status"],
   bookings: ["crm", "Booking operation counts by status"],
   integrations: ["integration", "Current integration configuration, actual authorized tools, setup guidance and inbox status"],
+  outbound_targets: ["integration", "Find eligible Messenger accounts by known name, conversation ID or page-scoped recipient ID; no sending"],
+  propose_outbound: ["integration", "Prepare an independent new message, not a reply, to an eligible Messenger conversation or explicitly provided email address; owner confirms exact recipient and content"],
+  outbound_status: ["integration", "Read saved status of an outbound action, including provider acceptance or uncertainty"],
   messenger_inbox: ["integration", "Read recent Messenger inbox messages, reply eligibility and recorded status; no send"],
   propose_messenger_reply: ["integration", "Prepare a reply to an existing eligible Messenger inbox message by its ID; authenticated owner confirms the exact text in dashboard before sending"],
   business_skill: ["workflow", "Read a deterministic business report without another language model"],
@@ -49,9 +53,9 @@ function cairoToday(now: Date) {
 
 type ToolName = keyof typeof definitions;
 export type MessengerProposal = { id: string; text: string };
-type ToolInput = { text?: string; skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string; scope?: "conversation" | "tenant" };
+type ToolInput = { channel?: "messenger"|"email"; recipient?: string; subject?: string; text?: string; skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string; scope?: "conversation" | "tenant" };
 const bounded = (v:unknown,max:number):v is string => typeof v==="string" && v.trim().length>0 && v.trim().length<=max;
-export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: VoiceTrace) {
+export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: VoiceTrace, explicitEmails: string[] = []) {
   const { slug } = context;
   const queuedSkills=Object.keys(businessSkillLabels).filter(id=>businessSkillAvailable(env,id));
   const queueEnabled=env.COMPANY_OPERATIONS==="enabled";
@@ -59,6 +63,9 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
   const messenger = context.capabilities.find(c=>c.id==="messenger" && c.visibleToActor);
   const inboxReadable = context.channel==="dashboard" && canUseCapability(context.role,"integration") && !!env.CONTACT_ENC_KEY && customerInboxEnabled(env);
   const messengerReplyEligible = inboxReadable && !!messenger?.customerInbox?.dashboardReplyEligible;
+  const hqOutbound = slug==="mizan-hq" && context.role==="platform_owner" && context.channel==="dashboard" && !!env.CONTACT_ENC_KEY;
+  const outboundChannels = [...(messengerReplyEligible ? ["messenger"] : []), ...(businessMailConfigured(env) ? ["email"] : [])];
+  let outboundProposal: Awaited<ReturnType<typeof proposeOutbound>> | undefined;
   let messengerProposal: MessengerProposal | undefined;
   const approvalNotices = new Set<string>();
   const taskObservations = new Map<string, TaskView>();
@@ -92,6 +99,23 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
       capabilities: context.capabilities.filter(cap => cap.visibleToActor && ["integration", "crm"].includes(cap.permission)),
       availableTools: entries,
     }),
+    outbound_targets: async (input:ToolInput) => {
+      if(!bounded(input.query,128))throw Error("recipient_required");
+      return outboundTargets(env,slug,context,input.query);
+    },
+    propose_outbound: async (input:ToolInput) => {
+      if(!hqOutbound || !input.channel || !outboundChannels.includes(input.channel) || !bounded(input.recipient,254) || !bounded(input.text,1500))throw Error("invalid_outbound");
+      if(outboundProposal)throw Error("one_outbound_per_turn");
+      const emailRef=input.recipient.match(/^email:(\d+)$/);
+      const recipient=input.channel==="email" ? (emailRef ? explicitEmails[Number(emailRef[1])-1] : undefined) : input.recipient;
+      if(!recipient)throw Error("explicit_recipient_required");
+      outboundProposal=await proposeOutbound(env,slug,context,{channel:input.channel,recipient,text:input.text,subject:input.subject});
+      return {id:outboundProposal.id,state:"draft",external_execution:false};
+    },
+    outbound_status: async (input:ToolInput) => {
+      if(!bounded(input.id,128))throw Error("invalid_action");
+      return outboundStatus(env,slug,context,input.id);
+    },
     messenger_inbox: async () => {
       if (!inboxReadable || !env.CONTACT_ENC_KEY) throw Error("inbox_unavailable");
       const rows=await customerInbox({...env,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,new URL("https://local.invalid/?channel=messenger"));
@@ -178,8 +202,8 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     },
     billing_receipts: async () => (await env.DB.prepare("SELECT session_id,status,external_id,updated_at FROM zoho_billing_exports WHERE tenant_slug=? ORDER BY updated_at DESC LIMIT 15").bind(slug).all()).results,
   };
-  const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (name!=="messenger_inbox"||inboxReadable) && (name!=="propose_messenger_reply"||messengerReplyEligible) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
-  const inventory = entries.map(name=>({name, purpose:definitions[name][1], effect:["create_task","retry_task","propose_provider_export","propose_messenger_reply"].includes(name)?"proposal_or_local_work":"read"}));
+  const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (name!=="messenger_inbox"||inboxReadable) && (name!=="outbound_targets"||(hqOutbound&&messengerReplyEligible)) && (name!=="propose_outbound"||(hqOutbound&&outboundChannels.length>0)) && (name!=="outbound_status"||hqOutbound) && (name!=="propose_messenger_reply"||messengerReplyEligible) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
+  const inventory = entries.map(name=>({name, purpose:definitions[name][1], effect:["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound"].includes(name)?"proposal_or_local_work":"read"}));
   async function execute(name: ToolName, input: ToolInput) {
     if (name === "create_task" || name === "retry_task") taskMutationAttempted = true;
     if (!entries.includes(name) || await currentChatRole(env.DB, slug, context) !== context.role) return { ok: false, error: "forbidden" };
@@ -191,15 +215,15 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     }
   }
   const tools = Object.fromEntries(entries.map(name => [name, tool({
-    description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export","propose_messenger_reply"].includes(name)?"reversible_local":"read"),
+    description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound"].includes(name)?"reversible_local":"read"),
     inputSchema: jsonSchema<ToolInput>({
       type: "object",
-      properties: name==="propose_messenger_reply"?{id:{type:"string",maxLength:128},text:{type:"string",maxLength:1500}}:name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
-      required: name==="propose_messenger_reply"?["id","text"]:name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
+      properties: name==="outbound_targets"?{query:{type:"string",maxLength:128}}:name==="outbound_status"?{id:{type:"string",maxLength:128}}:name==="propose_outbound"?{channel:{type:"string",enum:outboundChannels},recipient:{type:"string",maxLength:254},text:{type:"string",maxLength:1500},subject:{type:"string",maxLength:200}}:name==="propose_messenger_reply"?{id:{type:"string",maxLength:128},text:{type:"string",maxLength:1500}}:name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
+      required: name==="outbound_targets"?["query"]:name==="outbound_status"?["id"]:name==="propose_outbound"?["channel","recipient","text"]:name==="propose_messenger_reply"?["id","text"]:name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
       additionalProperties: false,
     }),
     execute: input => execute(name, input),
   })]));
-  return { tools, inventory, execute, get messengerProposal() { return messengerProposal; }, approvalNotices, taskObservations, reportObservations, get taskProposal() { return taskProposalForOwner; }, get taskLookupAttempted() { return taskLookupAttempted; }, get taskMutationAttempted() { return taskMutationAttempted; } };
+  return { tools, inventory, execute, outboundChannels, get outboundProposal() { return outboundProposal; }, get messengerProposal() { return messengerProposal; }, approvalNotices, taskObservations, reportObservations, get taskProposal() { return taskProposalForOwner; }, get taskLookupAttempted() { return taskLookupAttempted; }, get taskMutationAttempted() { return taskMutationAttempted; } };
 }
 
