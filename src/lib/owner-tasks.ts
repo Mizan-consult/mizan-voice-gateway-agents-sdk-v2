@@ -11,6 +11,8 @@ interface TaskRow {
   delivery_id: string | null;
   failure_code: string | null;
   touched: number;
+  created_at: number;
+  acknowledged?: number;
 }
 
 export type TaskProposal = { action: "start"; skill: string; brief: string } | { action: "retry"; id: string };
@@ -26,7 +28,9 @@ export async function taskKey(slug: string, conversation: string, skill: string,
   return "owner-" + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-const taskFields = "id,role,state,result,delivery_id,failure_code,touched";
+const taskFields = "id,role,state,result,delivery_id,failure_code,touched,created_at";
+export const taskReceiptPrefix = "[task-received] ";
+const taskReceiptBody = (id: string) => taskReceiptPrefix + id;
 function taskView(row: TaskRow): TaskView {
   const ready = ["review", "approved", "rejected", "publishing", "check_delivery", "published"].includes(row.state);
   return { ...row, label: businessSkillLabels[row.role] ?? row.role, stateLabel: row.state === "published" && !row.delivery_id ? "التسليم غير مؤكد" : taskStateLabel(row.state),
@@ -39,6 +43,10 @@ export async function readOwnerTask(env: CapabilityEnv, slug: string, actor: Cha
   if (typeof id !== "string" || !id.trim() || id.length > 128) throw Error("invalid_task_id");
   const row = await env.DB.prepare("SELECT " + taskFields + " FROM company_tasks WHERE id=? AND tenant_slug=?")
     .bind(id, slug).first<TaskRow>();
+  if (row && actor.channel === "dashboard") {
+    const receipt = await env.DB.prepare("SELECT 1 AS ok FROM voice_chat_messages WHERE tenant_slug=? AND conversation_id=? AND role='tenant' AND body=? LIMIT 1").bind(slug, actor.conversationId, taskReceiptBody(id)).first();
+    row.acknowledged = receipt ? 1 : 0;
+  }
   return row ? taskView(row) : null;
 }
 
@@ -62,9 +70,21 @@ export async function listChatTasks(env: CapabilityEnv, slug: string, actor: Cha
     before = page.results.at(-1)!.position;
   }
   if (!ids.length || !await ownerTaskAllowed(env, slug, actor)) return [];
-  const rows = await env.DB.prepare("SELECT " + taskFields + " FROM company_tasks WHERE tenant_slug=? AND id IN (" +
-    ids.map(() => "?").join(",") + ") ORDER BY rowid DESC").bind(slug, ...ids).all<TaskRow>();
+  const rows = await env.DB.prepare("SELECT " + taskFields + ", EXISTS(SELECT 1 FROM voice_chat_messages m WHERE m.tenant_slug=company_tasks.tenant_slug AND m.conversation_id=? AND m.role='tenant' AND m.body=? || company_tasks.id) AS acknowledged FROM company_tasks WHERE tenant_slug=? AND id IN (" +
+    ids.map(() => "?").join(",") + ") ORDER BY rowid DESC").bind(actor.conversationId, taskReceiptPrefix, slug, ...ids).all<TaskRow>();
   return rows.results.map(taskView);
+}
+
+// An explicit receipt is a user action, not a model claim or a publication.
+export async function acknowledgeOwnerTask(env: CapabilityEnv, slug: string, actor: ChatActor, id: unknown) {
+  if (actor.channel !== "dashboard" || typeof id !== "string" || !await ownerTaskAllowed(env, slug, actor)) return false;
+  const task = (await listChatTasks(env, slug, actor)).find(t => t.id === id && !!t.result);
+  if (!task || !await ownerTaskAllowed(env, slug, actor)) return false;
+  const body = taskReceiptBody(id);
+  await env.DB.prepare(`INSERT INTO voice_chat_messages(tenant_slug,conversation_id,channel,sender,role,body)
+    SELECT ?,?,?,?,'tenant',? WHERE NOT EXISTS(SELECT 1 FROM voice_chat_messages WHERE tenant_slug=? AND conversation_id=? AND role='tenant' AND body=?)`)
+    .bind(slug,actor.conversationId,actor.channel,actor.sender,body,slug,actor.conversationId,body).run();
+  return true;
 }
 
 export async function latestOwnerTask(env: CapabilityEnv, slug: string, actor: ChatActor, skill?: string, scope?: string) {
@@ -123,5 +143,5 @@ const taskStateLabel = (state: string) => states[state] ?? state;
 export function formatOwnerTask(task: TaskView): string {
   return [task.label + " — " + task.stateLabel, "معرّف المهمة: " + task.id,
     task.failureLabel ? "سبب الحالة: " + task.failureLabel + " (" + task.failure_code + ")" : null,
-    task.result || null, task.delivery_id ? "إيصال مسجل: " + task.delivery_id : null].filter(Boolean).join("\n");
+    task.result || null, task.result && task.acknowledged !== undefined ? (task.acknowledged ? "المستخدم أكد استلام النتيجة" : "استلام المستخدم غير مؤكد") : null, task.delivery_id ? "إيصال مسجل: " + task.delivery_id : null].filter(Boolean).join("\n");
 }
