@@ -86,14 +86,22 @@ try {
   assert.deepEqual((await state(employee)).tasks,[]);
   assert.equal((await request('/api/client/support',null)).status,401);
 
+  // A deterministic report is delivered in this request, without a new task.
+  for(const name of ['business_skill','create_task']){
+    const before=await count();
+    modelTool={name,input:{skill:'business-pulse',...(name==='create_task'?{brief:'Fixture direct report'}:{})}};
+    const direct=await post({body:'Fixture direct business report'});
+    assert.equal(await count(),before);
+    assert.equal(direct.taskProposal,undefined);
+    assert.ok(direct.messages.at(-1).body.includes('## '));
+    assert.ok(direct.messages.at(-1).body.includes('مكالمات:'));
+    assert.ok(!direct.messages.at(-1).body.includes('Synthetic stale model claim'));
+  }
+  // Existing authenticated explicit starts remain compatible; the queue can be
+  // absent in this fixture, so cron recovery remains the fallback.
   async function requestTask(skill,brief) {
     const before=await count();
-    modelTool={name:'create_task',input:{skill,brief}};
-    const proposal=await post({body:'Fixture explicit local task request'});
-    assert.deepEqual(proposal.taskProposal,{action:'start',skill,brief});
-    assert.equal(await count(),before,'proposal must not queue');
-    assert.ok(!proposal.messages.at(-1).body.includes('Synthetic stale model claim'));
-    const started=await post({task:proposal.taskProposal});
+    const started=await post({task:{action:'start',skill,brief}});
     const task=started.tasks.find(item=>item.id===started.taskId);
     assert.equal(task.role,skill);
     assert.equal(task.state,'queued');
@@ -145,10 +153,9 @@ try {
   modelTool={name:'task_status',input:{id:otherId}};
   const denied=await post({body:'Fixture unauthorized task status'});
   assert.ok(!JSON.stringify(denied).includes('Private other result'));
-  modelTool={name:'create_task',input:{skill:'inbox-manager',brief:'Fixture accidental suggestion'}};
   const ambiguous=await post({body:'تمام'});
   assert.equal(await count(),beforePollTasks);
-  assert.ok(ambiguous.taskProposal);
+  assert.equal(ambiguous.taskProposal,undefined);
   await post({task:{action:'start',skill:'business-pulse',brief:'denied'}},employee,403);
   await post({task:{action:'start',skill:'nonexistent',brief:'unsupported'}},owner,400);
   assert.equal(await count(),beforePollTasks);
@@ -172,13 +179,13 @@ try {
   vm.runInNewContext(script,{document:{getElementById:id=>elements[id],createElement:()=>new Node()},
     setInterval:fn=>{poll=fn}, fetch:async()=>{calls++;return request('/api/client/support',owner)}, location:{}});
   async function settle(predicate){for(let i=0;i<100&&!predicate();i++)await new Promise(r=>setTimeout(r,10));assert.ok(predicate());}
-  await settle(()=>elements.tasks.rendered.includes(pulse));
-  assert.ok(elements.tasks.rendered.includes('في الانتظار'));
+  await settle(()=>elements.log.rendered.includes(pulse));
+  assert.ok(elements.log.rendered.includes('في الانتظار'));
   await db.prepare("UPDATE company_tasks SET state='review',result='Visible polling result <b>literal</b>' WHERE id=?").bind(pulse).run();
-  poll();await settle(()=>elements.tasks.rendered.includes('Visible polling result <b>literal</b>'));
-  assert.ok(elements.tasks.rendered.includes('فشلت المهمة'));
-  const cardCount=elements.tasks.children.length;poll();await settle(()=>calls>=3);
-  assert.equal(elements.tasks.children.length,cardCount);
+  poll();await settle(()=>elements.log.rendered.includes('Visible polling result <b>literal</b>'));
+  assert.ok(elements.log.rendered.includes('فشلت المهمة'));
+  const cardCount=elements.log.children.length;poll();await settle(()=>calls>=3);
+  assert.equal(elements.log.children.length,cardCount);
   // Optional real-browser check using an installed Chromium. The route is
   // intercepted and fulfilled exclusively by the local built Worker.
   if(process.env.MIZAN_FIXTURE_CHROMIUM) {
@@ -194,20 +201,20 @@ try {
       });
       await db.prepare("UPDATE company_tasks SET state='queued',result=NULL WHERE id=?").bind(pulse).run();
       await page.goto(origin+'/support');
-      const card=page.locator('#tasks article').filter({hasText:pulse});
+      const card=page.locator('#log article').filter({hasText:pulse});
       await card.getByText('في الانتظار',{exact:false}).waitFor();
       const modelBefore=modelCalls.length;
       await db.prepare("UPDATE company_tasks SET state='review',result='Real browser fixture output' WHERE id=?").bind(pulse).run();
       await card.getByText('Real browser fixture output',{exact:true}).waitFor({timeout:15000});
       assert.equal(await card.count(),1);
       await page.reload();
-      await page.locator('#tasks article').filter({hasText:pulse}).getByText('Real browser fixture output',{exact:true}).waitFor();
+      await page.locator('#log article').filter({hasText:pulse}).getByText('Real browser fixture output',{exact:true}).waitFor();
       assert.equal(modelCalls.length,modelBefore);
       console.log('Chromium: automatic 5-second task card refresh and reopen passed');
     } finally {await browser.close()}
   }
   assert.deepEqual(unexpected,[]);
-  console.log('Built support Worker: task proposal/start, two skills, historical links, live GET result/failure, exact status reads, tenant/conversation/role isolation, polling UI passed');
+  console.log('Built support Worker: direct report, explicit start, two skills, historical links, live GET result/failure, exact status reads, tenant/conversation/role isolation, polling UI passed');
 } finally {
   await mf?.dispose();
   rmSync(directory,{recursive:true,force:true});

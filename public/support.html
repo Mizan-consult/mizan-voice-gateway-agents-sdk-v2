@@ -68,6 +68,7 @@
   function taskCard(task){
     var article=document.createElement("article");article.className="sp-task sp-msg mizan";
     article.append(node("h2",task.label+" — "+task.stateLabel));
+    article.append(node("small","معرّف المهمة: "+task.id));
     if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
     if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt")}
     if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));

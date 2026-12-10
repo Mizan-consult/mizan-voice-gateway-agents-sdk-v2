@@ -207,7 +207,7 @@ export default {
 
   async queue(batch: MessageBatch<BackgroundMessage>, env: Env): Promise<void> {
     // Keep call and inbox persistence ahead of potentially slow draft generation.
-    for (const message of [...batch.messages].sort((a,b)=>Number(a.body.type==='company_task')-Number(b.body.type==='company_task'))) {
+    for (const message of [...batch.messages].sort((a,b)=>Number(a.body?.type==='company_task')-Number(b.body?.type==='company_task'))) {
       try {
         if (message.body.type === 'customer_message') await processCustomerMessage(env, message.body);
         else if (message.body.type === 'company_task') {
