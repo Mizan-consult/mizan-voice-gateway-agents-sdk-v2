@@ -1,6 +1,14 @@
 import {InputError} from '../request-validation';
+import {billingScopeAllowed} from './billing-scope';
 import {readCallContact} from '../private-contact';
 import {accessToken,connection,validId,ZohoError,zohoRequest,type ZohoEnv} from './connection';
+
+async function requireBillingScope(env:ZohoEnv,row:Awaited<ReturnType<typeof connection>>,customerId:string,itemCode:string) {
+  let allowed=false;
+  try {allowed=await billingScopeAllowed(env,row,customerId,itemCode);}
+  catch {throw new ZohoError('zoho_billing_scope_unavailable',409);}
+  if(!allowed)throw new ZohoError('zoho_billing_resource_not_authorized',409);
+}
 
 interface BillingExportRow {
   connection_revision:string;
@@ -37,6 +45,7 @@ export async function createBillingDraft(env:ZohoEnv,slug:string,sessionId:strin
       || !Number.isSafeInteger(input.quantity) || Number(input.quantity)<1 || Number(input.quantity)>10000)
     throw new InputError('Supply the verified Zoho customer_id, catalog item_code and quantity');
   if(!contact.email)throw new InputError('Confirmed contact email required',409);
+  await requireBillingScope(env,row,input.customer_id,input.item_code);
   const invoice={version:2,customer_id:input.customer_id,reference_number:await reference(slug,sessionId),
     invoice_items:[{code:input.item_code,quantity:input.quantity}]};
   const claim=await env.DB.prepare("INSERT OR IGNORE INTO zoho_billing_exports(tenant_slug,session_id,connection_revision,status,invoice_json) VALUES(?,?,?,'draft',?)")
@@ -64,13 +73,15 @@ export async function approveBilling(env:ZohoEnv,slug:string,sessionId:string,re
   if(access.row.revision!==row.connection_revision)throw new ZohoError('zoho_billing_connection_changed',409);
   const config=JSON.parse(access.row.config_json);
   const invoice=JSON.parse(row.invoice_json);
-  if(invoice.version!==2 || row.external_id)throw new InputError('Review legacy invoice directly in Zoho before proceeding',409);
+  if(invoice.version!==2 || row.external_id || !validId(invoice.customer_id) || !Array.isArray(invoice.invoice_items) || invoice.invoice_items.length!==1 || typeof invoice.invoice_items[0]?.code!=='string')throw new InputError('Review legacy invoice directly in Zoho before proceeding',409);
+  await requireBillingScope(env,access.row,invoice.customer_id,invoice.invoice_items[0].code);
   const contact=await readCallContact(env.DB,slug,sessionId,env.CONTACT_ENC_KEY);
   if(!contact?.email)throw new InputError('Confirmed contact email required',409);
   const headers={'Content-Type':'application/json','X-com-zoho-subscriptions-organizationid':config.org_id};
   const customer=await zohoRequest(env,access,'/billing/v1/customers/'+invoice.customer_id,{method:'GET',headers},fetcher);
   if(customer.code!==0 || customer.customer?.customer_id!==invoice.customer_id ||
     customer.customer?.email?.toLowerCase()!==contact.email.toLowerCase())throw new InputError('Billing customer does not match confirmed contact',409);
+  await requireBillingScope(env,access.row,invoice.customer_id,invoice.invoice_items[0].code);
   const claimed=await env.DB.prepare("UPDATE zoho_billing_exports SET status='approved',reviewed_by=?,reviewed_at=unixepoch(),updated_at=unixepoch() WHERE tenant_slug=? AND session_id=? AND connection_revision=? AND status='pending_review'")
     .bind(reviewerId,slug,sessionId,row.connection_revision).run();
   if(!claimed.meta.changes)throw new InputError('Approval already processed; refresh invoice status',409);
@@ -82,6 +93,8 @@ export async function approveBilling(env:ZohoEnv,slug:string,sessionId:string,re
   const recorded=await env.DB.prepare("UPDATE zoho_billing_exports SET external_id=?,updated_at=unixepoch() WHERE tenant_slug=? AND session_id=? AND status='approved' AND connection_revision=?")
     .bind(id,slug,sessionId,row.connection_revision).run();
   if(!recorded.meta.changes)throw new ZohoError('zoho_billing_reconciliation_required');
+  // The invoice receipt is already persisted. If authorization changes, do not send it.
+  await requireBillingScope(env,access.row,invoice.customer_id,invoice.invoice_items[0].code);
   const sent=await zohoRequest(env,access,'/billing/v1/invoices/'+id+'/email',{method:'POST',headers,body:JSON.stringify({
     to_mail_ids:[contact.email],subject:'Invoice',body:'Please find your invoice attached.'
   })},fetcher);
