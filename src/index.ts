@@ -21,6 +21,7 @@ import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTen
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
 import { confirmOutbound, type OutboundEnv } from "./lib/owner-outbound";
+import { storedReportResponse } from "./lib/report-files";
 import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask, acknowledgeOwnerTask } from "./lib/owner-tasks";
 import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
@@ -513,6 +514,19 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
       messages: await listChatMessages(env.DB, slug, actor.conversationId),
       tasks: await listChatTasks(env, slug, actor).catch(() => null),
     });
+    if (request.method === "GET" && url.searchParams.has("artifact")) {
+      if (!await ownerTaskAllowed(env,slug,actor)) return json({error:"Forbidden"},403,{"Cache-Control":"no-store"});
+      const kind=url.searchParams.get("artifact"),id=url.searchParams.get("id")??"";
+      if (kind==="task" && /^owner-[a-f0-9]{64}$/i.test(id)) {
+        const task=(await listChatTasks(env,slug,actor)).find(t=>t.id===id);
+        if(task?.result)return storedReportResponse({title:task.label,result:task.result,recordId:task.id,createdAt:task.touched});
+      } else if(kind==="message" && /^\d{1,15}$/.test(id)) {
+        const report=await env.DB.prepare("SELECT id,body,created_at AS createdAt FROM voice_chat_messages WHERE tenant_slug=? AND conversation_id=? AND role='mizan' AND id=?")
+          .bind(slug,actor.conversationId,Number(id)).first<{id:number;body:string;createdAt:number}>();
+        if(report?.body.startsWith("## "))return storedReportResponse({title:report.body.split("\n")[0].slice(3).trim(),result:report.body,recordId:String(report.id),createdAt:report.createdAt});
+      }
+      return json({error:"Report unavailable"},404,{"Cache-Control":"no-store"});
+    }
     if (request.method === "GET") return json(await supportState(),200,{"Cache-Control":"no-store"});
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
     const payload = await request.json<{ body?: unknown; outbound?: {id?: unknown}; task?: { action?: unknown; skill?: unknown; brief?: unknown; id?: unknown } }>().catch(() => null);

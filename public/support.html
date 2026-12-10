@@ -51,6 +51,7 @@
   var lastId=-1,busy=false,lastTasks="",requestVersion=0,loading=false,lastMessages=[];
   function download(text,filename){var u=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));var a=document.createElement("a");a.href=u;a.download=filename;a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000)}
   function downloadButton(parent,text,name){var b=node("button","تنزيل النص");b.type="button";b.className="sp-download";b.addEventListener("click",function(){download(text,name)});parent.append(b)}
+  function reportFile(parent,kind,id){var a=node("a","تنزيل تقرير منسق");a.className="sp-download";a.style.display="inline-block";a.style.textDecoration="none";a.href="/api/client/support?artifact="+encodeURIComponent(kind)+"&id="+encodeURIComponent(id);a.download="mizan-report.html";parent.append(a)}
   function reportText(parent,text){
     var lines=String(text).split(/\r?\n/);for(var i=0;i<lines.length;i++){
       var line=lines[i];if(!line.trim())continue;
@@ -70,7 +71,7 @@
     article.append(node("h2",task.label+" — "+task.stateLabel));
     article.append(node("small","معرّف المهمة: "+task.id));
     if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
-    if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt");
+    if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt");reportFile(article,"task",task.id);
       if(task.acknowledged)article.append(node("small","تم تأكيد استلامك للنتيجة"));
       else{var ack=node("button","تأكيد الاستلام");ack.type="button";ack.className="sp-download";ack.addEventListener("click",function(){if(busy||ack.disabled)return;ack.disabled=true;fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:{action:"acknowledge",id:task.id}})}).then(function(r){if(!r.ok)throw Error("receipt");return r.json()}).then(function(){lastTasks="";load()}).catch(function(){ack.disabled=false;article.append(node("small","تعذر تأكيد الاستلام. حاول مرة أخرى."))})});article.append(ack)}
     }
@@ -95,7 +96,7 @@
       if(anchored.length){anchored.forEach(function(task){log.append(taskCard(task))});pending=pending.filter(function(task){return !anchored.includes(task)});return}
       if(m.role==="tenant"&&m.body.startsWith("[task-received] "))return;
       var div=document.createElement("div");div.className="sp-msg "+(m.role==="tenant"?"tenant":"mizan");
-      if(m.role==="tenant")div.textContent=m.body;else{reportText(div,m.body);if(m.body.startsWith("## "))downloadButton(div,m.body,"mizan-report-"+m.id+".txt")}
+      if(m.role==="tenant")div.textContent=m.body;else{reportText(div,m.body);if(m.body.startsWith("## ")){downloadButton(div,m.body,"mizan-report-"+m.id+".txt");reportFile(div,"message",m.id)}}
       log.append(div);
     });
     pending.forEach(function(task){log.append(taskCard(task))});
