@@ -21,10 +21,10 @@ async function post(route,data){
   if(!r.ok)throw Error('HTTP '+r.status);
   return r.json();
 }
-async function scan(value){
+async function scan(value,staticOnly=false){
   const u=new URL(value);
   if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)throw Error('destination not allowed');
-  if(!allowed.has(u.hostname)||u.pathname!=='/')return scanPublicPage(value);
+  if(staticOnly||!allowed.has(u.hostname)||u.pathname!=='/')return scanPublicPage(value);
   const {stdout}=await run(path.join(base,'bin','obscura'),['fetch',u.href,'--eval',evalCode],{
     timeout:25000,maxBuffer:128*1024,cwd:home,env:{HOME:home,TMPDIR:home,PATH:path.join(base,'bin')+':'+(process.env.PREFIX||'/data/data/com.termux/files/usr')+'/bin',PREFIX:process.env.PREFIX||'/data/data/com.termux/files/usr',LANG:'C.UTF-8'}
   });
@@ -46,7 +46,7 @@ while(true){
     backoff=45000;
     if(job){
       let body;
-      try{body={id:job.id,state:'completed',result:await scan(job.url)};}
+      try{body={id:job.id,state:'completed',result:await scan(job.url,job.staticOnly===true)};}
       catch{body={id:job.id,state:'failed'};}
       try{await post('complete',body);console.log(new Date().toISOString(),'job recorded',job.id,body.state);}
       catch{console.log(new Date().toISOString(),'job result not confirmed; no automatic retry',job.id);}
