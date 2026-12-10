@@ -41,6 +41,8 @@ export async function buildRuntimeContext(
   return {
     ...actor,
     role,
+    actorRelationship: role === "platform_owner" ? "verified_platform_owner" : role === "tenant_admin" ? "verified_business_administrator" : role === "employee" ? "verified_employee" : "public_customer",
+    dashboardDailyChatLimit: actor.channel === "dashboard" ? (slug === "mizan-hq" && role === "platform_owner" ? null : 20) : undefined,
     slug,
     businessName: tenant?.name ?? "النشاط",
     industry: tenant?.industry ?? null,
