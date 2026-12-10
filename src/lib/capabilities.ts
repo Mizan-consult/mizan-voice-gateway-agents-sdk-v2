@@ -1,10 +1,11 @@
+import type { OutboundEnv } from "./owner-outbound";
 import { businessSkillAvailable, businessSkillLabels } from "./business-skills";
 import { customerChannelStatus, customerInboxEnabled, type CustomerChannelAccessEnv, type TenantSubscriptionAccess } from "./customer-messaging/access";
 
 export type OwnerRole = "platform_owner" | "tenant_admin" | "employee" | "public_customer";
 export type CapabilityStatus = "implemented" | "configured" | "authorized" | "operational" | "unavailable" | "unverified";
 
-export interface CapabilityEnv extends CustomerChannelAccessEnv {
+export interface CapabilityEnv extends CustomerChannelAccessEnv, OutboundEnv {
   CONTACT_ENC_KEY?: string;
   AI?: Ai;
   PRIMARY_LLM?: string;

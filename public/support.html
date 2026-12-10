@@ -104,8 +104,14 @@
     if(nearBottom||lastId!==lastMessages.at(-1)?.id)log.scrollTop=log.scrollHeight;
     lastId=lastMessages.at(-1)?.id??-1;
   }
-  function showProposal(task,messenger){
-    proposal.replaceChildren();proposal.hidden=!task&&!messenger;
+  function showProposal(task,messenger,outbound){
+    proposal.replaceChildren();proposal.hidden=!task&&!messenger&&!outbound;
+    if(outbound){
+      proposal.append(node("p","رسالة جديدة عبر "+outbound.channel+" إلى "+outbound.recipientLabel));
+      if(outbound.subject)proposal.append(node("p",outbound.subject));
+      proposal.append(node("p",outbound.text));
+      var confirm=node("button","إرسال الرسالة");confirm.type="button";confirm.addEventListener("click",function(){if(!busy)submit({outbound:{id:outbound.id}})});proposal.append(confirm);return;
+    }
     if(messenger){
       proposal.append(node("p","رد Messenger المقترح: "+messenger.text));
       proposal.append(node("small","معرّف الرسالة: "+messenger.id));
@@ -140,7 +146,7 @@
     fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
       .then(function(r){return r.json().then(function(d){return {status:r.status,d:d}})})
       .then(function(res){
-        if(res.d&&res.d.messages){body.value="";paintState(res.d);showProposal(res.d.taskProposal,res.d.messengerProposal)}
+        if(res.d&&res.d.messages){body.value="";paintState(res.d);showProposal(res.d.taskProposal,res.d.messengerProposal,res.d.outboundProposal)}
         else if(res.d&&res.d.error){log.append(node("div",res.d.error))}
       })
       .catch(function(){log.append(node("div","تعذر إرسال الطلب. حاول تاني."))})

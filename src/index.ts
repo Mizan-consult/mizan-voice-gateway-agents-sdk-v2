@@ -20,6 +20,7 @@ import { MizanVoiceAgent, routeAgentRequest, type BackgroundMessage } from "./ag
 import { resolveTenant, resolveTenantByDomain, getTenantKnowledge, invalidateTenantCache, invalidateGlobalCache, DEFAULT_MIZAN_VOICE_ID } from "./lib/tenant";
 import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTenant, hashPassword, verifyPassword } from "./lib/auth";
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
+import { confirmOutbound, type OutboundEnv } from "./lib/owner-outbound";
 import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask, acknowledgeOwnerTask } from "./lib/owner-tasks";
 import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
@@ -59,7 +60,7 @@ import {companyApi,runCompany,runQueuedCompanyTask,type FleetBindings} from './l
 
 import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
 
-interface Env extends AnalyticsEnv, FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
+interface Env extends OutboundEnv, AnalyticsEnv, FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -514,7 +515,17 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     });
     if (request.method === "GET") return json(await supportState(),200,{"Cache-Control":"no-store"});
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-    const payload = await request.json<{ body?: unknown; task?: { action?: unknown; skill?: unknown; brief?: unknown; id?: unknown } }>().catch(() => null);
+    const payload = await request.json<{ body?: unknown; outbound?: {id?: unknown}; task?: { action?: unknown; skill?: unknown; brief?: unknown; id?: unknown } }>().catch(() => null);
+    if (payload?.outbound) {
+      if (request.headers.get("Origin") !== url.origin || actor.role !== "platform_owner" || slug !== "mizan-hq") return json({error:"Forbidden"},403);
+      if (typeof payload.outbound.id !== "string" || !UUID.test(payload.outbound.id)) return json({error:"معرف الرسالة غير صالح."},400);
+      try {
+        const result=await confirmOutbound(env,slug,actor,payload.outbound.id);
+        const detail=result.state==="accepted"?"مزود الخدمة قبل الرسالة":result.state==="rejected"?"المزود رفض الرسالة":result.state==="sending"?"الإرسال قيد التحقق":"الإرسال غير مؤكد؛ لا تعد المحاولة قبل المراجعة";
+        await addChatMessage(env.DB,slug,actor,"mizan",detail+" — "+result.id+(result.providerReceipt?" — إيصال: "+result.providerReceipt:""));
+        return json({...await supportState(),outboundResult:result},200,{"Cache-Control":"no-store"});
+      } catch {return json({error:"تعذر الإرسال أو انتهت أهلية المستلم؛ راجع حالة العملية قبل المحاولة."},409);}
+    }
     if (payload?.task?.action === "acknowledge") {
       if (request.headers.get("Origin") !== url.origin) return json({error:"Forbidden"},403);
       if (!await acknowledgeOwnerTask(env, slug, actor, payload.task.id)) return json({error:"لا توجد نتيجة مهمة قابلة لتأكيد الاستلام."},409);
@@ -550,7 +561,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     await addChatMessage(env.DB, slug, actor, "tenant", checked.body);
     const reply = await generateSupportReply(env, slug, [...history, { id: 0, role: "tenant", body: checked.body, createdAt: Date.now() / 1000 }], actor);
     await addChatMessage(env.DB, slug, actor, "mizan", reply.body);
-    return json({ ...await supportState(), taskProposal: reply.taskProposal, messengerProposal: reply.messengerProposal, escalated: reply.escalate });
+    return json({ ...await supportState(), taskProposal: reply.taskProposal, messengerProposal: reply.messengerProposal, outboundProposal:reply.outboundProposal, escalated: reply.escalate });
   }
 
   // Search is scoped exclusively to the tenant from the signed session.
