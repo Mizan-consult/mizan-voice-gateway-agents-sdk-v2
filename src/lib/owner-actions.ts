@@ -1,12 +1,12 @@
 import { readCallContact } from "./private-contact";
 import { currentOwnerScope, type OwnerExportService } from "./zoho/owner-scope";
 import { exportSessionResult } from "./zoho/api";
-import type { RuntimeContext } from "./runtime-context";
+import { currentChatRole, type RuntimeContext } from "./runtime-context";
 import type { ZohoEnv } from "./zoho/connection";
 
 type ActionRow={id:string;service:OwnerExportService;session_id:string;connection_revision:string;state:string;external_id:string|null;expires_at:number;updated_at:number};
 type ProviderReceipt={status:string;external_id:string|null};
-const authorized=(ctx:RuntimeContext)=>["platform_owner","tenant_admin"].includes(ctx.role)&&["dashboard","telegram"].includes(ctx.channel)&&ctx.conversationId.startsWith("owner:");
+const authorized=async(env:ZohoEnv,ctx:RuntimeContext)=>["platform_owner","tenant_admin"].includes(ctx.role)&&["dashboard","telegram"].includes(ctx.channel)&&ctx.conversationId.startsWith("owner:")&&await currentChatRole(env.DB,ctx.slug,ctx)===ctx.role;
 const scope=(ctx:RuntimeContext)=>[ctx.slug,ctx.conversationId,ctx.channel,ctx.sender];
 const fields="id,service,session_id,connection_revision,state,external_id,expires_at,updated_at";
 function publicReceipt(row:ActionRow){return {id:row.id,service:row.service,session_id:row.session_id,state:row.state,external_id:row.external_id,expires_at:row.expires_at};}
@@ -28,7 +28,7 @@ async function recoverAction(env:ZohoEnv,ctx:RuntimeContext,row:ActionRow,receip
  return await find(env,ctx,row.id)??row;
 }
 export async function ownerActionStatus(env:ZohoEnv,ctx:RuntimeContext,id:string) {
- if(!authorized(ctx))throw Error("forbidden");
+ if(!await authorized(env,ctx))throw Error("forbidden");
  const row=await find(env,ctx,id);
  if(!row)return {status:"not_found"};
  const provider=await providerReceipt(env,ctx,row);
@@ -36,7 +36,7 @@ export async function ownerActionStatus(env:ZohoEnv,ctx:RuntimeContext,id:string
  return {action:publicReceipt(recovered),provider_receipt:provider??null,reconciliation_required:recovered.state==="unconfirmed"};
 }
 export async function proposeOwnerExport(env:ZohoEnv,ctx:RuntimeContext,service:unknown,sessionId:unknown) {
- if(!authorized(ctx)||(service!=="crm"&&service!=="desk")||typeof sessionId!=="string"||!/^[-\w]{1,128}$/.test(sessionId))throw Error("invalid_or_forbidden");
+ if(!await authorized(env,ctx)||(service!=="crm"&&service!=="desk")||typeof sessionId!=="string"||!/^[-\w]{1,128}$/.test(sessionId))throw Error("invalid_or_forbidden");
  const row=await currentOwnerScope(env,ctx.slug,service);
  const session=await env.DB.prepare("SELECT 1 FROM call_sessions WHERE tenant_slug=? AND id=?").bind(ctx.slug,sessionId).first();
  if(!session||!await readCallContact(env.DB,ctx.slug,sessionId,env.CONTACT_ENC_KEY))throw Error("confirmed_session_contact_required");
@@ -59,7 +59,7 @@ export function approvalCommand(body:string) {
 export async function resolveOwnerApproval(env:ZohoEnv,ctx:RuntimeContext,body:string):Promise<string|null> {
  const command=approvalCommand(body);
  if(!command)return null;
- if(!authorized(ctx))return "الأمر مش متاح للحساب ده.";
+ if(!await authorized(env,ctx))return "الأمر مش متاح للحساب ده.";
  const id=command[2].toLowerCase(), action=await find(env,ctx,id);
  if(!action)return "الطلب مش موجود في حسابك والمحادثة دي.";
  if(action.state!=="awaiting_confirmation") {
@@ -73,6 +73,7 @@ export async function resolveOwnerApproval(env:ZohoEnv,ctx:RuntimeContext,body:s
  }
  // Provider organization must be proven again after explicit approval, before the external write.
  const connection=await currentOwnerScope(env,ctx.slug,action.service,false);
+ if(!await authorized(env,ctx))return "الأمر مش متاح للحساب ده.";
  if(connection.revision!==action.connection_revision)return "إعدادات الربط اتغيرت. اطلب موافقة جديدة.";
  const claim=await env.DB.prepare(`UPDATE owner_business_actions SET state='executing',updated_at=unixepoch()
  WHERE tenant_slug=? AND conversation_id=? AND actor_channel=? AND actor_sender=? AND id=? AND state='awaiting_confirmation' AND expires_at>unixepoch()

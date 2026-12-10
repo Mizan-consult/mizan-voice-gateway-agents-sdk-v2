@@ -2,7 +2,7 @@ import { jsonSchema, tool } from "ai";
 import { aggregateStats, redactOps } from "./operations";
 import { canUseCapability, type CapabilityEnv } from "./capabilities";
 import { businessSkillAvailable, businessSkillLabels, reportLabels, runBusinessSkill } from "./business-skills";
-import type { RuntimeContext } from "./runtime-context";
+import { currentChatRole, type RuntimeContext } from "./runtime-context";
 import { bookingAvailability } from "./zoho/api";
 import { VoiceTrace } from "./tracing";
 import { proposeOwnerExport, ownerActionStatus } from "./owner-actions";
@@ -54,7 +54,7 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
   const { slug } = context;
   const queuedSkills=Object.keys(businessSkillLabels).filter(id=>businessSkillAvailable(env,id));
   const queueEnabled=env.COMPANY_OPERATIONS==="enabled";
-  const bookingConfigured=!!env.CONTACT_ENC_KEY && context.capabilities.some(c=>c.id==="zoho_bookings"&&c.authorized&&c.status==="configured");
+  const bookingConfigured=!!env.CONTACT_ENC_KEY && context.capabilities.some(c=>c.id==="zoho_bookings"&&c.visibleToActor&&c.status==="configured");
   const approvalNotices = new Set<string>();
   const actionChannel=["dashboard","telegram"].includes(context.channel)&&context.conversationId.startsWith("owner:")&&!!env.CONTACT_ENC_KEY;
   const actions = {
@@ -71,7 +71,11 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
       return { counts: counts.results, items: items.results };
     },
     bookings: async () => (await env.DB.prepare("SELECT status, COUNT(*) AS count FROM booking_operations WHERE tenant_slug = ? GROUP BY status").bind(slug).all()).results,
-    integrations: async () => context.capabilities.filter(cap => ["integration", "crm"].includes(cap.permission)),
+    integrations: async () => ({
+      subscription: context.subscription,
+      capabilities: context.capabilities.filter(cap => cap.visibleToActor && ["integration", "crm"].includes(cap.permission)),
+      availableTools: entries,
+    }),
     business_skill: async (input: ToolInput) => {
       const skill = input.skill ?? "";
       if (!Object.hasOwn(reportLabels,skill)) throw new Error("Report unavailable");
@@ -145,7 +149,7 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
   };
   const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
   async function execute(name: ToolName, input: ToolInput) {
-    if (!entries.includes(name)) return { ok: false, error: "forbidden" };
+    if (!entries.includes(name) || await currentChatRole(env.DB, slug, context) !== context.role) return { ok: false, error: "forbidden" };
     try {
       const data = await trace.step<unknown>("owner-tool-" + name, "tool", () => actions[name](input));
       return { ok: true, data };
