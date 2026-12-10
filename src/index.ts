@@ -550,7 +550,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     await addChatMessage(env.DB, slug, actor, "tenant", checked.body);
     const reply = await generateSupportReply(env, slug, [...history, { id: 0, role: "tenant", body: checked.body, createdAt: Date.now() / 1000 }], actor);
     await addChatMessage(env.DB, slug, actor, "mizan", reply.body);
-    return json({ ...await supportState(), taskProposal: reply.taskProposal, escalated: reply.escalate });
+    return json({ ...await supportState(), taskProposal: reply.taskProposal, messengerProposal: reply.messengerProposal, escalated: reply.escalate });
   }
 
   // Search is scoped exclusively to the tenant from the signed session.
