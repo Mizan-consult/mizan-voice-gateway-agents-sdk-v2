@@ -6,6 +6,7 @@ import { InputError } from '../request-validation';
 import { getTenantKnowledge } from '../tenant';
 import { privateVoiceKey, UUID } from '../voice-access';
 import type { BackgroundMessage } from '../../agent';
+import { CUSTOMER_ENTITLED, tenantSubscriptionAccess } from './access';
 import { CUSTOMER_PROVIDERS, customerMessagingEnabled, deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type IncomingMessage } from './providers';
 
 export interface CustomerEnv extends ChannelProviderEnv, LlmEnv {
@@ -52,6 +53,7 @@ interface InboxRow {
   provider: CustomerProvider;
   label: string;
   cursor_id?: number;
+  current_channel?: number;
 }
 
 interface MessageContent {
@@ -60,8 +62,6 @@ interface MessageContent {
   sender: string;
 }
 const MAX_AGE = 86400;
-const ENTITLED = `t.status<>'suspended' AND (t.plan_tier<>'self_serve' OR EXISTS(
-  SELECT 1 FROM tenant_subscriptions s WHERE s.tenant_slug=t.slug AND s.paid_until>unixepoch()))`;
 
 export function channelById(db: D1Database, id: string) {
   return db.prepare('SELECT * FROM customer_channels WHERE id=?').bind(id).first<ChannelRow>();
@@ -90,7 +90,7 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
   const [, accepted] = await env.DB.batch([
     env.DB.prepare(`INSERT OR IGNORE INTO customer_threads(id,tenant_slug,channel_id)
       SELECT ?,c.tenant_slug,c.id FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
-      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${ENTITLED}`)
+      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}`)
       .bind(thread, channel.id, channel.revision),
     env.DB.prepare(`INSERT OR IGNORE INTO customer_messages
       (id,tenant_slug,channel_id,channel_revision,thread_id,event_id,body_enc,received_at,period_start,state)
@@ -99,7 +99,7 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
       JOIN customer_threads th ON th.id=? AND th.tenant_slug=c.tenant_slug AND th.channel_id=c.id
       LEFT JOIN tenant_subscriptions s ON s.tenant_slug=t.slug
       LEFT JOIN subscription_checkouts o ON o.id=s.checkout_id
-      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${ENTITLED}
+      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}
       AND (SELECT COUNT(*) FROM customer_messages WHERE thread_id=th.id AND received_at>unixepoch()-86400)<60
       AND CASE WHEN t.plan_tier='self_serve' THEN
         (SELECT COUNT(*) FROM customer_messages WHERE tenant_slug=t.slug AND period_start=s.paid_start)<o.messages
@@ -158,7 +158,7 @@ async function submitReply(env: CustomerEnv, row: InboxRow, text: string, attemp
       ELSE state='review' END)
     AND EXISTS(SELECT 1 FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
       WHERE c.id=channel_id AND c.tenant_slug=customer_messages.tenant_slug AND c.revision=channel_revision
-      AND c.state='connected' AND ${ENTITLED})`)
+      AND c.state='connected' AND ${CUSTOMER_ENTITLED})`)
     .bind(await encryptPII(text, env), attempt, row.id, row.tenant_slug, MAX_AGE, automatic ? 1 : 0, attempt).run();
   if (claim.meta.changes !== 1) throw new InputError('الرسالة اتعالجت، أو انتهت فترة الرد أو الاشتراك.', 409);
   const result = await deliverCustomerReply(env, channel.provider, {
@@ -256,7 +256,10 @@ export async function customerInbox(env: CustomerEnv, tenant: string, url: URL) 
     throw new InputError('راجع فلاتر الرسائل.');
   }
   const [timestamp, position] = before ? before.split('.').map(Number) : [Math.floor(Date.now() / 1000) + 61, Number.MAX_SAFE_INTEGER];
-  const rows = await env.DB.prepare(`SELECT m.*,m.rowid AS cursor_id,t.manual,c.provider,c.label FROM customer_messages m
+  const access = await tenantSubscriptionAccess(env.DB, tenant);
+  const rows = await env.DB.prepare(`SELECT m.*,m.rowid AS cursor_id,t.manual,c.provider,c.label,
+    (c.state='connected' AND c.revision=m.channel_revision AND c.credential_enc IS NOT NULL AND length(c.credential_enc)>0) AS current_channel
+    FROM customer_messages m
     JOIN customer_threads t ON t.id=m.thread_id AND t.tenant_slug=m.tenant_slug
     JOIN customer_channels c ON c.id=m.channel_id AND c.tenant_slug=m.tenant_slug
     WHERE m.tenant_slug=? AND (m.received_at<? OR (m.received_at=? AND m.rowid<?))
@@ -271,7 +274,7 @@ export async function customerInbox(env: CustomerEnv, tenant: string, url: URL) 
       name: content.name, text: content.text, reply: row.reply_enc ? await decryptPII(row.reply_enc, env) : null,
       state: row.state, receivedAt: row.received_at, manual: !!row.manual,
       cursor: row.received_at + '.' + row.cursor_id,
-      canReply: enabledChannel(env, row.provider) && row.state === 'review' && row.received_at > Date.now() / 1000 - MAX_AGE,
+      canReply: access.customerMessagingAllowed && !!row.current_channel && enabledChannel(env, row.provider) && row.state === 'review' && row.received_at > Date.now() / 1000 - MAX_AGE,
     };
   }));
 }

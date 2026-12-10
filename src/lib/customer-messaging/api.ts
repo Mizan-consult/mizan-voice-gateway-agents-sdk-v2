@@ -2,23 +2,23 @@ import type { SessionUser } from '../auth';
 import { decryptPII, encryptPII } from '../crypto';
 import { InputError, readJsonBody } from '../request-validation';
 import { accountJson } from '../subscriptions/accounts';
+import { customerChannelStatus, customerInboxEnabled, tenantSubscriptionAccess } from './access';
 import { privateVoiceKey, UUID } from '../voice-access';
-import { channelById, customerInbox, manageCustomerMessage, receiveCustomerMessage, type ChannelRow, type CustomerEnv } from './messages';
+import { channelById, customerInbox, manageCustomerMessage, receiveCustomerMessage, type CustomerEnv } from './messages';
 import {
-  attachBot, attachMeta, botIdentity, CUSTOMER_PROVIDERS, customerMessagingEnabled, enabledChannel,
+  attachBot, attachMeta, botIdentity, CUSTOMER_PROVIDERS, enabledChannel,
   metaIdentity, providerIs, telegramMessage, telegramToken, type CustomerProvider,
 } from './providers';
 
 interface ChannelsEnv extends CustomerEnv { TELEGRAM_BOT_TOKEN?: string }
 
 async function channelAdmin(db: D1Database, user: SessionUser) {
-  const row = await db.prepare(`SELECT u.role,t.status,t.plan_tier FROM portal_users u
+  const row = await db.prepare(`SELECT u.role,t.status FROM portal_users u
     JOIN tenants t ON t.slug=u.tenant_slug WHERE u.id=? AND u.tenant_slug=?`)
-    .bind(user.id, user.tenantSlug).first<{ role: string; status: string; plan_tier: string }>();
+    .bind(user.id, user.tenantSlug).first<{ role: string; status: string }>();
   if (!row || !['clinic_admin', 'super_admin'].includes(row.role) || row.status === 'suspended') {
     throw new InputError('إدارة قنوات الرسائل متاحة لمدير المنشأة.', 403);
   }
-  return row;
 }
 
 async function connectChannel(env: ChannelsEnv, tenant: string, provider: CustomerProvider, body: Record<string, unknown>) {
@@ -85,33 +85,20 @@ async function connectChannel(env: ChannelsEnv, tenant: string, provider: Custom
   }
 }
 
-async function channelStatus(env: CustomerEnv, tenant: string) {
-  const stored = await env.DB.prepare(`SELECT c.provider,c.label,c.state,
-    EXISTS(SELECT 1 FROM customer_messages m WHERE m.channel_id=c.id AND m.tenant_slug=c.tenant_slug
-      AND m.channel_revision=c.revision AND m.state='accepted') AS verified_reply
-    FROM customer_channels c WHERE c.tenant_slug=?`).bind(tenant)
-    .all<{ provider: CustomerProvider; label: string; state: ChannelRow['state']; verified_reply: number }>();
-  return CUSTOMER_PROVIDERS.map(provider => {
-    const row = stored.results.find(item => item.provider === provider);
-    return { provider, enabled: enabledChannel(env, provider), state: row?.state ?? 'disconnected',
-      label: row?.label ?? null, tested: !!row?.verified_reply };
-  });
-}
-
 export async function customerMessagingApi(request: Request, env: ChannelsEnv, url: URL, user: SessionUser) {
   const pathname = url.pathname;
   if (pathname !== '/api/client/channels' && !pathname.startsWith('/api/client/channels/') &&
       pathname !== '/api/client/inbox' && !pathname.startsWith('/api/client/inbox/')) return null;
-  if (!env.MIZAN_ACCOUNT_ORIGIN || !customerMessagingEnabled(env)) {
+  if (!customerInboxEnabled(env)) {
     if (request.method === 'GET' && pathname === '/api/client/channels') {
       return accountJson({ channels: CUSTOMER_PROVIDERS.map(provider => ({ provider, enabled: false, state: 'disconnected' })) });
     }
     throw new InputError('صندوق الرسائل في انتظار تهيئة القنوات.', 503);
   }
 
-  const member = await channelAdmin(env.DB, user);
+  await channelAdmin(env.DB, user);
   const tenant = user.tenantSlug;
-  if (pathname === '/api/client/channels' && request.method === 'GET') return accountJson({ channels: await channelStatus(env, tenant) });
+  if (pathname === '/api/client/channels' && request.method === 'GET') return accountJson({ channels: (await customerChannelStatus(env, tenant)).map(({ hasCredential, ...channel }) => channel) });
   if (pathname === '/api/client/inbox' && request.method === 'GET') return accountJson({ messages: await customerInbox(env, tenant, url) });
 
   if (request.method !== 'POST') throw new InputError('طريقة الطلب غير مدعومة.', 405);
@@ -123,8 +110,7 @@ export async function customerMessagingApi(request: Request, env: ChannelsEnv, u
         revision=?,updated_at=unixepoch() WHERE tenant_slug=? AND provider=?`).bind(crypto.randomUUID(), tenant, provider).run();
       return accountJson({ disconnected: true });
     }
-    if (member.plan_tier === 'self_serve' && !await env.DB.prepare(`SELECT 1 FROM tenant_subscriptions
-      WHERE tenant_slug=? AND paid_until>unixepoch()`).bind(tenant).first()) {
+    if (!(await tenantSubscriptionAccess(env.DB, tenant)).customerMessagingAllowed) {
       throw new InputError('جدّد الاشتراك لتشغيل القناة.', 402);
     }
     return accountJson(await connectChannel(env, tenant, provider, await request.json<Record<string, unknown>>()));

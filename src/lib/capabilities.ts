@@ -1,10 +1,10 @@
 import { businessSkillAvailable, businessSkillLabels } from "./business-skills";
+import { customerChannelStatus, customerInboxEnabled, type CustomerChannelAccessEnv, type TenantSubscriptionAccess } from "./customer-messaging/access";
 
 export type OwnerRole = "platform_owner" | "tenant_admin" | "employee" | "public_customer";
 export type CapabilityStatus = "implemented" | "configured" | "authorized" | "operational" | "unavailable" | "unverified";
 
-export interface CapabilityEnv {
-  DB: D1Database;
+export interface CapabilityEnv extends CustomerChannelAccessEnv {
   CONTACT_ENC_KEY?: string;
   AI?: Ai;
   PRIMARY_LLM?: string;
@@ -28,7 +28,7 @@ const catalog: Array<[string, string, string, string]> = [
   ["dashboard", "لوحة التحكم", "voice", "سجل الدخول بحساب المنشأة."],
   ["telegram", "تيليجرام", "integration", "اربط المحادثة الخاصة بحساب بوابة معتمد بواسطة مسؤول المنصة."],
   ["whatsapp", "واتساب", "integration", "اضبط حساب Meta ورقم واتساب والـ webhook واختبر الاستقبال."],
-  ["messenger", "ماسنجر", "integration", "اربط صفحة Meta وفعّل اشتراك الرسائل في الـ webhook."],
+  ["messenger", "ماسنجر", "integration", "راجع اتصال Messenger وصندوق الرسائل من إدارة قنوات المنشأة."],
   ["facebook", "فيسبوك", "integration", "جهّز مسودة وراجعها قبل النشر من حساب الصفحة."],
   ["instagram", "إنستجرام", "integration", "جهّز مسودة وراجعها قبل النشر من حساب النشاط."],
   ["zoho_crm", "Zoho CRM", "integration", "مسؤول المنصة يدير الاتصال؛ راجع حالة التنفيذ والإيصالات."],
@@ -44,38 +44,73 @@ export function canUseCapability(role: OwnerRole, permission: string): boolean {
   return role === "employee" && ["voice", "knowledge"].includes(permission);
 }
 
-export async function discoverCapabilities(env: CapabilityEnv, slug: string, role: OwnerRole, channel: string) {
+export async function discoverCapabilities(env: CapabilityEnv, slug: string, role: OwnerRole, channel: string, sender: string, subscription: TenantSubscriptionAccess) {
   const privileged = canUseCapability(role, "integration");
   const settings = privileged ? await Promise.allSettled([
-    env.DB.prepare("SELECT service, enabled FROM zoho_integrations WHERE tenant_slug = ?").bind(slug).all<{ service: string; enabled: number }>(),
-    env.DB.prepare("SELECT enabled FROM calendar_integrations WHERE tenant_slug = ?").bind(slug).first<{ enabled: number }>(),
-    env.DB.prepare("SELECT 1 FROM telegram_links WHERE tenant_slug = ? LIMIT 1").bind(slug).first(),
-    env.DB.prepare("SELECT 1 FROM company_settings WHERE tenant_slug = ? AND page_id IS NOT NULL AND token_enc IS NOT NULL").bind(slug).first(),
+    Promise.resolve().then(() => env.DB.prepare("SELECT service, enabled, secret_enc IS NOT NULL AS has_credential FROM zoho_integrations WHERE tenant_slug = ?").bind(slug).all<{ service: string; enabled: number; has_credential: number }>()),
+    Promise.resolve().then(() => env.DB.prepare("SELECT enabled FROM calendar_integrations WHERE tenant_slug = ?").bind(slug).first<{ enabled: number }>()),
+    Promise.resolve().then(() => env.DB.prepare("SELECT 1 FROM telegram_links WHERE tenant_slug = ? LIMIT 1").bind(slug).first()),
+    Promise.resolve().then(() => env.DB.prepare("SELECT 1 FROM company_settings WHERE tenant_slug = ? AND page_id IS NOT NULL AND token_enc IS NOT NULL").bind(slug).first()),
+    customerChannelStatus(env, slug),
+    Promise.resolve().then(() => env.DB.prepare(`SELECT 1 FROM telegram_operator_grants g
+      JOIN telegram_links l ON l.chat_id=g.chat_id AND l.tenant_slug=g.tenant_slug
+      JOIN portal_users u ON u.id=g.portal_user_id AND u.tenant_slug=g.tenant_slug
+      WHERE g.tenant_slug=? AND u.role IN ('clinic_admin','super_admin')
+      AND (?='dashboard' AND u.id=? OR ?='telegram' AND g.chat_id=?) LIMIT 1`)
+      .bind(slug, channel, sender, channel, sender).first()),
   ]) : [];
   const zoho = settings[0]?.status === "fulfilled" ? settings[0].value.results : null;
   const calendar = settings[1]?.status === "fulfilled" ? settings[1].value : undefined;
   const telegram = settings[2]?.status === "fulfilled" ? settings[2].value : undefined;
   const metaPage = settings[3]?.status === "fulfilled" ? settings[3].value : undefined;
+  const customerChannels = settings[4]?.status === "fulfilled" ? settings[4].value : undefined;
+  const telegramGrant = settings[5]?.status === "fulfilled" ? settings[5].value : undefined;
+  const inboxAvailable = privileged && customerInboxEnabled(env);
+  const primaryTelegramConfigured = !!(telegram && env.TELEGRAM_BOT_TOKEN && (env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN));
+  const legacyWhatsAppConfigured = !!(env.COMPANY_OPERATIONS === "enabled" && env.WHATSAPP_TENANT === slug && env.WHATSAPP_PHONE_ID &&
+    env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_VERIFY_TOKEN && env.META_APP_SECRET);
   const all = catalog.map(([id, label, permission, setup]) => {
-    const authorized = canUseCapability(role, permission);
+    const visibleToActor = canUseCapability(role, permission);
     let status: CapabilityStatus = "implemented";
+    const inboxProvider = ["telegram", "messenger", "whatsapp"].includes(id);
+    const connection = privileged && inboxProvider ? customerChannels?.find(row => row.provider === id) : undefined;
+    const inboxLinked = connection?.state === "connected" && connection.hasCredential;
+    const inbox = privileged && inboxProvider ? {
+      connection: connection?.state ?? "unknown",
+      credentialStored: connection?.hasCredential ?? null,
+      providerEnabled: connection?.enabled ?? null,
+      dashboardInboxAvailable: inboxAvailable,
+      dashboardReplyEligible: !!inboxLinked && !!connection?.enabled && inboxAvailable && !!env.CONTACT_ENC_KEY && subscription.customerMessagingAllowed,
+      confirmedReplyForCurrentConnection: connection?.tested ?? null,
+      // Reply eligibility still requires an existing review message, current connection revision
+      // and the reply window at execution. There is no general messaging-send tool in support/voice.
+      supportSend: false,
+      voiceSend: false,
+    } : undefined;
     if (channel === id && id === "dashboard") status = "operational";
-    else if (id === "telegram" && privileged) status = telegram === undefined ? "unverified" : telegram && env.TELEGRAM_BOT_TOKEN && (env.TELEGRAM_WEBHOOK_SECRET || env.TELEGRAM_VERIFY_TOKEN) ? "configured" : "unavailable";
+    else if (id === "telegram" && privileged) status = inboxLinked || primaryTelegramConfigured ? "configured" : telegram === undefined || !customerChannels ? "unverified" : "unavailable";
     else if (id === "bookings" && privileged) status = calendar === undefined ? "unverified" : calendar?.enabled ? "configured" : "unavailable";
     else if (["zoho_crm", "zoho_desk", "zoho_bookings", "zoho_billing"].includes(id) && privileged)
-      status = zoho == null ? "unverified" : zoho.some(row => row.service === id.slice(5) && row.enabled === 1) ? "configured" : "unavailable";
-    else if (["facebook", "messenger"].includes(id) && privileged)
+      status = zoho == null ? "unverified" : zoho.some(row => row.service === id.slice(5) && row.enabled === 1 && row.has_credential === 1) ? "configured" : "unavailable";
+    else if (id === "messenger" && privileged) status = inboxLinked ? "configured" : !customerChannels ? "unverified" : "unavailable";
+    else if (id === "facebook" && privileged)
       status = env.COMPANY_OPERATIONS !== "enabled" ? "unavailable" : metaPage === undefined ? "unverified" : metaPage ? "configured" : "unavailable";
     else if (id === "whatsapp" && privileged)
-      status = env.COMPANY_OPERATIONS === "enabled" && env.WHATSAPP_TENANT === slug && env.WHATSAPP_PHONE_ID &&
-        env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_VERIFY_TOKEN && env.META_APP_SECRET ? "configured" : "unavailable";
+      status = inboxLinked || legacyWhatsAppConfigured ? "configured" : !customerChannels ? "unverified" : "unavailable";
     else if (["zoho_books", "zoho_mail", "instagram"].includes(id)) status = "unavailable";
     else if (permission === "integration" || id === "voice_calls") status = "unverified";
-    return { id, label, permission, setup, authorized, status };
+    return { id, label, permission, setup, visibleToActor, status,
+      ...(inbox && { customerInbox: inbox }),
+      ...(privileged && id === "telegram" && { primaryBot: telegram === undefined ? "unknown" : primaryTelegramConfigured ? "configured" : "unavailable", primaryBotOwnerGrant: telegramGrant === undefined ? null : !!telegramGrant }),
+      ...(privileged && id === "whatsapp" && { legacyWhatsApp: legacyWhatsAppConfigured ? "configured" : "unavailable" }),
+      ...(privileged && id === "facebook" && { publishingConnection: metaPage === undefined ? "unknown" : metaPage ? "configured" : "unavailable", publishingEnabled: env.COMPANY_OPERATIONS === "enabled", supportPublish: false, voicePublish: false }),
+      ...(privileged && id === "zoho_mail" && { tenantMailSend: false }),
+      ...(privileged && id === "voice_calls" && { subscriptionPolicyAllowsUse: subscription.customerMessagingAllowed }),
+    };
   });
   for (const [id, label] of Object.entries(businessSkillLabels)) {
     if (!privileged) break;
-    all.push({ id, label, permission: "workflow", setup: "", authorized: true,
+    all.push({ id, label, permission: "workflow", setup: "", visibleToActor: true,
       status: businessSkillAvailable(env, id) ? "implemented" : "unavailable" });
   }
   return all;
