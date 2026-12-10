@@ -179,6 +179,7 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     billing_receipts: async () => (await env.DB.prepare("SELECT session_id,status,external_id,updated_at FROM zoho_billing_exports WHERE tenant_slug=? ORDER BY updated_at DESC LIMIT 15").bind(slug).all()).results,
   };
   const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (name!=="messenger_inbox"||inboxReadable) && (name!=="propose_messenger_reply"||messengerReplyEligible) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
+  const inventory = entries.map(name=>({name, purpose:definitions[name][1], effect:["create_task","retry_task","propose_provider_export","propose_messenger_reply"].includes(name)?"proposal_or_local_work":"read"}));
   async function execute(name: ToolName, input: ToolInput) {
     if (name === "create_task" || name === "retry_task") taskMutationAttempted = true;
     if (!entries.includes(name) || await currentChatRole(env.DB, slug, context) !== context.role) return { ok: false, error: "forbidden" };
@@ -199,6 +200,6 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     }),
     execute: input => execute(name, input),
   })]));
-  return { tools, execute, get messengerProposal() { return messengerProposal; }, approvalNotices, taskObservations, reportObservations, get taskProposal() { return taskProposalForOwner; }, get taskLookupAttempted() { return taskLookupAttempted; }, get taskMutationAttempted() { return taskMutationAttempted; } };
+  return { tools, inventory, execute, get messengerProposal() { return messengerProposal; }, approvalNotices, taskObservations, reportObservations, get taskProposal() { return taskProposalForOwner; }, get taskLookupAttempted() { return taskLookupAttempted; }, get taskMutationAttempted() { return taskMutationAttempted; } };
 }
 
