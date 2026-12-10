@@ -22,6 +22,7 @@ import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTen
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
 import { confirmOutbound, type OutboundEnv } from "./lib/owner-outbound";
 import { storedReportResponse } from "./lib/report-files";
+import { browserNodeApi, type BrowserNodeEnv } from "./lib/browser-node";
 import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask, acknowledgeOwnerTask } from "./lib/owner-tasks";
 import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
@@ -61,7 +62,7 @@ import {companyApi,runCompany,runQueuedCompanyTask,type FleetBindings} from './l
 
 import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
 
-interface Env extends OutboundEnv, AnalyticsEnv, FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
+interface Env extends BrowserNodeEnv, OutboundEnv, AnalyticsEnv, FleetBindings, ZohoMailApiEnv, ZohoOAuthEnv, CommerceEnv, CustomerEnv {
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
@@ -159,6 +160,11 @@ export default {
     }
 
     // Signed cellular-gateway control requests need the exact raw body for HMAC.
+    const browserResponse = await browserNodeApi(request,env,url,async id=>{
+      const result=await env.DB.prepare("UPDATE customer_messages SET state='queued',work_id=NULL,updated_at=unixepoch() WHERE tenant_slug='mizan-hq' AND id=? AND state='drafting'").bind(id).run();
+      if(result.meta.changes===1)await env.BACKGROUND_QUEUE.send({type:"customer_message",tenantSlug:"mizan-hq",messageId:id});
+    });
+    if(browserResponse)return browserResponse;
     const deviceResponse = await deviceApi(request, env, url);
     if (deviceResponse) return deviceResponse;
 

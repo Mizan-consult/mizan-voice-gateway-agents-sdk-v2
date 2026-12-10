@@ -1,3 +1,4 @@
+import type { BrowserNodeEnv } from "./browser-node";
 import type { OutboundEnv } from "./owner-outbound";
 import { businessSkillAvailable, businessSkillLabels } from "./business-skills";
 import { customerChannelStatus, customerInboxEnabled, type CustomerChannelAccessEnv, type TenantSubscriptionAccess } from "./customer-messaging/access";
@@ -5,7 +6,7 @@ import { customerChannelStatus, customerInboxEnabled, type CustomerChannelAccess
 export type OwnerRole = "platform_owner" | "tenant_admin" | "employee" | "public_customer";
 export type CapabilityStatus = "implemented" | "configured" | "authorized" | "operational" | "unavailable" | "unverified";
 
-export interface CapabilityEnv extends CustomerChannelAccessEnv, OutboundEnv {
+export interface CapabilityEnv extends CustomerChannelAccessEnv, OutboundEnv, BrowserNodeEnv {
   CONTACT_ENC_KEY?: string;
   AI?: Ai;
   PRIMARY_LLM?: string;
