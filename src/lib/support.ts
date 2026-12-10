@@ -130,7 +130,7 @@ export async function generateSupportReply(
     const tools = ownerTools(env, context, trace);
     const linkedTasks = actor.channel === "dashboard" ? await listChatTasks(env, slug, actor).catch(() => []) : [];
     const runtime = JSON.stringify({ ...context, currentTasks: linkedTasks.map(({id,role,state,acknowledged,failure_code}) => ({id,role,state,acknowledged:!!acknowledged,failure_code})), recentTaskResults: linkedTasks.filter(t=>t.result).slice(0,3).map(({id,role,state,result,acknowledged})=>({id,role,state,result,acknowledged:!!acknowledged})), capabilities: context.capabilities.filter(cap => cap.visibleToActor),
-      availableTools: Object.keys(tools.tools), sender: undefined, conversationId: undefined });
+      availableTools: Object.keys(tools.tools), toolInventory: tools.inventory, sender: undefined, conversationId: undefined });
     const recent = history.slice(-16);
     const terms = new Set(recent.at(-1)?.body.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
     const older = history.slice(0,-16).map((message,index)=>({
