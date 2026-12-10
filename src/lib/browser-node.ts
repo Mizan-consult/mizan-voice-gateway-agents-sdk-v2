@@ -5,16 +5,25 @@ import { currentChatRole, type ChatActor } from "./runtime-context";
 export interface BrowserNodeEnv {
   DB: D1Database;
   MIZAN_BROWSER_NODE_SHA256?: string;
+  MIZAN_BROWSER_CAMPAIGN_UNTIL?: string;
 }
 const hosts = new Set(["example.com","mizanconsult.com","www.mizanconsult.com"]);
 const json = (data:unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 export function browserNodeConfigured(env:BrowserNodeEnv) {
   return /^[a-f0-9]{64}$/.test(env.MIZAN_BROWSER_NODE_SHA256??"");
 }
-function allowedUrl(value:unknown) {
+const campaignUntil=(env:BrowserNodeEnv)=>Date.parse(env.MIZAN_BROWSER_CAMPAIGN_UNTIL??"");
+export function browserCampaignActive(env:BrowserNodeEnv) {
+  return browserNodeConfigured(env)&&Date.now()<campaignUntil(env);
+}
+const trustedHome=(u:URL)=>hosts.has(u.hostname)&&u.pathname==="/"&&!u.search&&!u.hash;
+export function allowedUrl(env:BrowserNodeEnv,value:unknown) {
   if(typeof value!=="string" || value.length>512)throw Error("invalid_url");
   const url=new URL(value);
-  if(url.protocol!=="https:"||!hosts.has(url.hostname)||url.username||url.password||url.port||url.pathname!=="/"||url.search||url.hash)
+  if(url.protocol!=="https:"||url.username||url.password||url.port||url.search||url.hash||
+    url.hostname.endsWith(".")||!url.hostname.includes(".")||/^\d+(\.\d+){3}$/.test(url.hostname)||
+    /\.(local|localhost|internal|lan|home|onion|test|invalid|example)$/i.test(url.hostname)||
+    (!trustedHome(url)&&!browserCampaignActive(env)))
     throw Error("browser_destination_not_approved");
   return url.href;
 }
@@ -57,6 +66,12 @@ export async function browserNodeApi(request:Request,env:BrowserNodeEnv,url:URL)
       WHERE id=(SELECT id FROM hq_browser_jobs WHERE state='queued' AND created_at>unixepoch()-600
         AND NOT EXISTS(SELECT 1 FROM hq_browser_jobs WHERE state='running') ORDER BY created_at,id LIMIT 1)
       AND state='queued' RETURNING id,url`).first<{id:string;url:string}>();
+    if(job){
+      try{allowedUrl(env,job.url);}catch{
+        await env.DB.prepare("UPDATE hq_browser_jobs SET state='expired',updated_at=unixepoch() WHERE id=? AND state='running'").bind(job.id).run();
+        return json({job:null});
+      }
+    }
     return json({job:job??null});
   }
   if(typeof body.id!=="string"||!/^[-a-f0-9]{36}$/.test(body.id)||!(body.state==="completed"||body.state==="failed"))return json({error:"Invalid job"},400);
@@ -65,9 +80,16 @@ export async function browserNodeApi(request:Request,env:BrowserNodeEnv,url:URL)
     const evidence=body.result as Record<string,unknown>|null;
     if(!evidence||typeof evidence!=="object"||Array.isArray(evidence)||typeof evidence.title!=="string"||typeof evidence.description!=="string"||
       !Array.isArray(evidence.headings)||!evidence.headings.every(x=>typeof x==="string"))return json({error:"Invalid evidence"},400);
+    const job=await env.DB.prepare("SELECT url FROM hq_browser_jobs WHERE id=? AND state='running'").bind(body.id).first<{url:string}>();
+    if(!job)return json({error:"Job unavailable"},409);
+    const isTrusted=trustedHome(new URL(job.url));
+    if(!isTrusted&&!browserCampaignActive(env))return json({error:"Campaign expired"},409);
     result={title:redactPII(evidence.title.slice(0,500)),description:redactPII(evidence.description.slice(0,1500)),
       headings:evidence.headings.slice(0,30).map(x=>redactPII((x as string).slice(0,300))),
-      source:"android_browser",observedAt:new Date().toISOString()};
+      source:isTrusted?"android_browser":"public_static_html",
+      ...(isTrusted?{}:{status:evidence.status===200?200:null,canonicalPresent:!!evidence.canonical,robots:typeof evidence.robots==="string"?redactPII(evidence.robots.slice(0,250)):"",
+        language:typeof evidence.language==="string"?redactPII(evidence.language.slice(0,40)):"",viewport:evidence.viewport===true,structuredData:evidence.structuredData===true}),
+      observedAt:new Date().toISOString()};
   }else result={code:"browser_execution_failed"};
   const saved=await env.DB.prepare("UPDATE hq_browser_jobs SET state=?,result=?,updated_at=unixepoch() WHERE id=? AND state='running' AND created_at>unixepoch()-600")
     .bind(body.state,JSON.stringify(result),body.id).run();
@@ -77,10 +99,10 @@ export async function browserNodeStatus(env:BrowserNodeEnv,slug:string,actor:Cha
   if(!await authorized(env,slug,actor))throw Error("forbidden");
   await schema(env.DB);
   const row=await env.DB.prepare("SELECT seen_at,version FROM hq_browser_node WHERE id=1").first<{seen_at:number;version:string}>();
-  return {connected:!!row&&row.seen_at>Math.floor(Date.now()/1000)-120,lastSeen:row?.seen_at??null,version:row?.version??null,allowedHosts:[...hosts],scope:"read_only_homepage_metadata"};
+  return {connected:!!row&&row.seen_at>Math.floor(Date.now()/1000)-120,lastSeen:row?.seen_at??null,version:row?.version??null,allowedHosts:[...hosts],campaignActive:browserCampaignActive(env),campaignUntil:env.MIZAN_BROWSER_CAMPAIGN_UNTIL??null,scope:browserCampaignActive(env)?"public_https_static_metadata_and_approved_rendering":"read_only_homepage_metadata"};
 }
 export async function queueBrowserScan(env:BrowserNodeEnv,slug:string,actor:ChatActor,value:unknown) {
-  const url=allowedUrl(value);
+  const url=allowedUrl(env,value);
   const status=await browserNodeStatus(env,slug,actor);
   if(!status.connected)return {state:"node_offline",lastSeen:status.lastSeen};
   const id=crypto.randomUUID();
