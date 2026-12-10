@@ -8,7 +8,7 @@ import { scanPublicPage } from './public-scan.mjs';
 const base=path.dirname(fileURLToPath(import.meta.url));
 const key=fs.readFileSync(path.join(base,'node.key'),'utf8').trim();
 if(!/^[a-f0-9]{64}$/.test(key))throw Error('invalid node key');
-const origin='https://www.mizanconsult.com';
+const origin='https://mizanconsult.com';
 const allowed=new Set(['example.com','mizanconsult.com','www.mizanconsult.com']);
 const version='0.2.6-termux-campaign1';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
