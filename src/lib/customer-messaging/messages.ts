@@ -1,4 +1,5 @@
 import { generateText } from 'ai';
+import { campaignReply, type BrowserNodeEnv } from '../browser-node';
 import { decryptPII, encryptPII, redactPII } from '../crypto';
 import { createLlmModel, type LlmEnv } from '../llm-model';
 import { MIZAN_IDENTITY } from '../mizan-persona';
@@ -9,7 +10,7 @@ import type { BackgroundMessage } from '../../agent';
 import { CUSTOMER_ENTITLED, tenantSubscriptionAccess, type CustomerChannelAccessEnv } from './access';
 import { CUSTOMER_PROVIDERS, customerMessagingEnabled, deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type IncomingMessage } from './providers';
 
-export interface CustomerEnv extends ChannelProviderEnv, LlmEnv {
+export interface CustomerEnv extends ChannelProviderEnv, LlmEnv, BrowserNodeEnv {
   DB: D1Database;
   CONTACT_ENC_KEY: string;
   SESSION_SECRET: string;
@@ -198,7 +199,10 @@ export async function processCustomerMessage(env: CustomerEnv, job: CustomerMess
   try {
     if (!item.manual && item.received_at > Date.now() / 1000 - MAX_AGE) {
       const body = JSON.parse(await decryptPII(item.body_enc, env)) as MessageContent;
-      const reply = await answerFromKnowledge(env, item, body.text);
+      const campaign=item.tenant_slug==='mizan-hq'&&item.provider==='messenger'?
+        await campaignReply(env,item.id,body.text):null;
+      if(campaign&&"pending" in campaign)return;
+      const reply = campaign&&"text" in campaign?campaign.text:await answerFromKnowledge(env, item, body.text);
       if (reply) {
         await submitReply(env, item, reply, attempt, true);
         return;
