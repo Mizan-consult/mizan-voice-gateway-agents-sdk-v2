@@ -104,8 +104,20 @@
     if(nearBottom||lastId!==lastMessages.at(-1)?.id)log.scrollTop=log.scrollHeight;
     lastId=lastMessages.at(-1)?.id??-1;
   }
-  function showProposal(task){
-    proposal.replaceChildren();proposal.hidden=!task;
+  function showProposal(task,messenger){
+    proposal.replaceChildren();proposal.hidden=!task&&!messenger;
+    if(messenger){
+      proposal.append(node("p","رد Messenger المقترح: "+messenger.text));
+      proposal.append(node("small","معرّف الرسالة: "+messenger.id));
+      var approve=node("button","تأكيد إرسال الرد");approve.type="button";
+      approve.addEventListener("click",function(){
+        if(busy||approve.disabled)return;approve.disabled=true;
+        fetch("/api/client/inbox/"+encodeURIComponent(messenger.id),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reply",text:messenger.text})})
+          .then(function(r){return r.json().then(function(d){if(!r.ok)throw Error("reply_unverified");return d})})
+          .then(function(d){proposal.replaceChildren();proposal.append(node("p",d.state==="accepted"?"مزود Messenger قبل الرد. لا يعني أنه قُرئ.":"نتيجة الإرسال غير مؤكدة؛ راجع صندوق الرسائل قبل إعادة المحاولة."));})
+          .catch(function(){proposal.append(node("p","تعذر تأكيد الإرسال؛ راجع حالة الرسالة في صندوق الرسائل قبل إعادة المحاولة."))});
+      });proposal.append(approve);return;
+    }
     if(!task)return;
     proposal.append(node("p",task.action==="start"?"المطلوب: "+task.brief:"إعادة محاولة المهمة: "+task.id));
     var button=node("button",task.action==="start"?"ابدأ المهمة":"أكد إعادة المحاولة");
@@ -128,7 +140,7 @@
     fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
       .then(function(r){return r.json().then(function(d){return {status:r.status,d:d}})})
       .then(function(res){
-        if(res.d&&res.d.messages){body.value="";paintState(res.d);showProposal(res.d.taskProposal)}
+        if(res.d&&res.d.messages){body.value="";paintState(res.d);showProposal(res.d.taskProposal,res.d.messengerProposal)}
         else if(res.d&&res.d.error){log.append(node("div",res.d.error))}
       })
       .catch(function(){log.append(node("div","تعذر إرسال الطلب. حاول تاني."))})
