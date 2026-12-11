@@ -1,5 +1,7 @@
 import { listTtsClips, getTtsClip } from './glassbox-tts';
 import { mobileCallEvidence } from './glassbox-mobile';
+import { executionEvidence, type ExecutionKind } from './glassbox-execution';
+import { executionPanel } from './glassbox-execution-panel';
 import type { SessionUser } from './auth';
 import { redactPII } from './crypto';
 
@@ -166,6 +168,21 @@ export async function glassboxApi(req:Request,env:Env,user:SessionUser,admin:boo
  if(req.method!=='GET')return json({error:'Method not allowed'},405);
  if(!await member(env.DB,user,admin))return json({error:'Forbidden'},403);
  const url=new URL(req.url),params=url.searchParams;
+ const execSuffix=url.pathname.split('/glassbox')[1];
+ const executionPath=execSuffix==='/executions'?'json' as const:execSuffix==='/executions/workspace'?'panel' as const:null;
+ if(executionPath){
+  if([...params.keys()].some(k=>!['tenant','exec_kind','id','before'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
+  const requested=params.get('tenant');
+  if(requested!==null&&(!admin||!/^[a-z0-9][a-z0-9-]{1,62}$/.test(requested)))return json({error:'Invalid tenant'},400);
+  const execKind=params.get('exec_kind')??'all',id=params.get('id'),before=Number(params.get('before')??Math.floor(Date.now()/1000));
+  if(!['all','tool','task','queue','subagent'].includes(execKind)||id!==null&&!validId(id)||!Number.isSafeInteger(before)||before<0)return json({error:'Invalid filter'},400);
+  try{
+   const result=await executionEvidence(env,user,admin,requested,{kind:execKind as ExecutionKind|'all',id,before,limit:100});
+   if(!result)return json({error:'Forbidden'},403);
+   if(executionPath==='json')return json(result);
+   return new Response(executionPanel(result,{admin,tenant:result.tenant_scope,kind:execKind,id,before}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
+  }catch{return json({source_status:'unavailable',events:null},503);}
+ }
  if([...params.keys()].some(k=>!['tenant','kind','id','q','before','clip'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
  const slug=admin?(params.get('tenant')??user.tenantSlug):user.tenantSlug;
  if(!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug))return json({error:'Invalid tenant'},400);
