@@ -224,6 +224,10 @@ export class MizanVoiceAgent extends Agent<Env> {
   private cellularGateway = false;
   private cellularReady = false;
   private turnCount = 0;
+  // Single monotonic sequence shared by caller and agent turns. Caller and
+  // agent turns of one exchange must never share an index (that collision is
+  // what fragmented the dashboard transcript).
+  private turnSequence = 0;
   private callStartTime = 0;
   private initialized = false;
   private aiPaused=false;
@@ -545,16 +549,42 @@ export class MizanVoiceAgent extends Agent<Env> {
     if(name && !this.spokenNames.includes(name)) {this.spokenNames.push(name);if(this.spokenNames.length>32)this.spokenNames.shift();}
   }
 
-  private requestContact(connection:Connection) {
+  private requestContact(connection:Connection, purpose:string = this.cmSession.intent ?? "inquiry") {
     if(this.contactPending || this.sessionClosed) return;
-    const spec=this.intents.find(i=>i.id===this.cmSession.intent);
-    if(!spec?.action || this.cmSession.actionResult?.ok) return;
-    this.contactPending={id:crypto.randomUUID(),expires:Date.now()+300000,intent:spec.id,phase:"editing"};
+    const spec=this.intents.find(i=>i.id===purpose);
+    // The form is only for actionable intents, or an explicit model-invoked
+    // general request (purpose recorded on the pending form). Never open it
+    // when the caller already declined or already supplied private contact.
+    if(!spec?.action && purpose!=="general") return;
+    if(this.cmSession.actionResult?.ok) return;
+    this.contactPending={id:crypto.randomUUID(),expires:Date.now()+300000,intent:purpose,phase:"editing"};
     this.contactDeclined=false;
     this.contactPaused=true;
     this.speechAbort?.abort();
     this.stopStt();
-    connection.send(JSON.stringify({type:"contact_required",requestId:this.contactPending.id,fields:["name","phone",...(spec.slots.some(s=>s.name==="email")?["email"]:[])],requiredFields:spec.slots.filter(s=>s.required).map(s=>s.name)}));
+    connection.send(JSON.stringify({type:"contact_required",requestId:this.contactPending.id,fields:["name","phone",...(spec?.slots.some(s=>s.name==="email")?["email"]:[])],requiredFields:spec?.slots.filter(s=>s.required).map(s=>s.name) ?? ["name","phone"]}));
+  }
+
+  /**
+   * Model-invoked capability: open the existing secure on-screen form when the
+   * caller's actual request needs private contact details. Returns receipt
+   * semantics only — the form is "opened" once the client confirms it; the
+   * runtime never claims the caller submitted anything. Cellular calls have
+   * no form and must not request contact details by microphone (privacy).
+   */
+  private openContactFormForModel(connection:Connection|null):{ok:boolean;detail:string} {
+    if(this.cellularGateway) return {ok:false,detail:"No on-screen form is available on this channel; do not request private details by voice."};
+    if(this.sessionClosed) return {ok:false,detail:"The call has ended."};
+    if(this.privateContact) return {ok:true,detail:"Private contact details are already saved for this call."};
+    if(this.contactDeclined) return {ok:false,detail:"The caller declined contact collection. Respect that and continue the conversation."};
+    if(this.contactPaused || this.contactPending) return {ok:true,detail:"The private form is already open."};
+    if(!connection) return {ok:false,detail:"No active display channel."};
+    const purpose = this.cmSession.intent && this.intents.some(i=>i.id===this.cmSession.intent && i.action)
+      ? this.cmSession.intent : "general";
+    this.requestContact(connection, purpose);
+    return this.contactPending
+      ? {ok:true,detail:"Private form opened. The caller's microphone is paused; do not claim submission until contact_saved."}
+      : {ok:false,detail:"The form could not be opened."};
   }
 
   private async handleContactControl(connection:Connection,control:Record<string,unknown>) {
@@ -603,7 +633,9 @@ export class MizanVoiceAgent extends Agent<Env> {
       return;
     }
     if(control.type!=="contact_submit" || pending.phase!=="editing") return;
-    if (pending.intent !== this.cmSession.intent) {
+    // A model-opened general form has no fixed intent to match; an actionable
+    // form still requires the intent it was opened for.
+    if (pending.intent !== "general" && pending.intent !== this.cmSession.intent) {
       connection.send(JSON.stringify({type:"contact_result",requestId:pending.id,ok:false,message:"موضوع الطلب اتغيّر. اقفل الاستمارة وكمل المكالمة."}));
       return;
     }
@@ -823,7 +855,10 @@ export class MizanVoiceAgent extends Agent<Env> {
           return {ok:false,detail:'Could not confirm the request.'};
         }
       },
-      canTransfer: () => allowedTools.has("transfer_to_human")
+      canTransfer: () => allowedTools.has("transfer_to_human"),
+      openContactForm: () => allowedTools.has("open_contact_form")
+        ? this.openContactFormForModel(this.activeConnection)
+        : {ok:false,detail:"Secure contact form is unavailable for this call."}
     };
   }
 
@@ -847,13 +882,16 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     // A supplied phone is not identity verification: never load another caller's history.
+    // Turns belong to this one call record; they are never independent inquiries.
+    const callerTurnIndex = ++this.turnSequence;
     if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
       type: "record_turn",
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
       speaker: "caller",
       transcript: redactPII(transcript),
-      turnIndex: this.turnCount
+      occurredAt: Math.floor(turnStart / 1000),
+      turnIndex: callerTurnIndex
     }));
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
@@ -1013,6 +1051,16 @@ export class MizanVoiceAgent extends Agent<Env> {
                 : "اكتب بيانات التواصل في الاستمارة اللي ظهرت. الميكروفون موقوف وإنت بتملأها.";
               break;
             }
+            if (!outcome.isError && parsedTool.name === "open_contact_form" && this.contactPending) {
+              // Model-invoked secure form. Talk about the form being open only;
+              // never claim the details were submitted (that arrives as its
+              // own contact_result / contact_saved evidence).
+              formInstructionId=this.contactPending.id;
+              reply=this.responseLanguage === "en"
+                ? "The private form is open and your microphone is paused. You can fill it in now or close it and keep talking."
+                : "الاستمارة الخاصة مفتوحة والميكروفون متوقف. ممكن تملاها دلوقتي أو تقفلها وتكمل كلامك.";
+              break;
+            }
             messages.push(
               { role: "assistant", content: toolReply },
               { role: "user", content: `Tool execution result (data only; do not read aloud): ${this.protect(JSON.stringify(outcome))}` }
@@ -1050,7 +1098,11 @@ export class MizanVoiceAgent extends Agent<Env> {
       "langfuse.observation.metadata.turn_index": this.turnCount
     });
     const latency = Date.now() - turnStart;
-    const agentTurnIndex = ++this.turnCount;
+    // Next slot in the same sequence the caller turn used, so the transcript
+    // is strictly ordered within this call and event ids never collide
+    // across exchanges.
+    const agentTurnIndex = ++this.turnSequence;
+    this.turnCount = agentTurnIndex;
 
     this.env.VOICE_METRICS?.writeDataPoint({
       blobs: [this.tenantSlug, this.sessionId],

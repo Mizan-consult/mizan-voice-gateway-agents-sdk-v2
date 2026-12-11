@@ -34,6 +34,7 @@ import { summarizeLatency } from "./lib/operational-metrics";
 import {operationsApi,runOperationsCron} from './lib/operations';
 import {zohoApi} from './lib/zoho/api';
 import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "./lib/crm";
+import { businessSummary, createOpportunity, getCustomerProfile, listOpportunities, listTasks, scheduleTask, updateOpportunityStage } from "./lib/business-core";
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
@@ -651,6 +652,61 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     if (!body || !isRequestStatus(body.status)) return json({ error: "Invalid request status" }, 400);
     const found = await updateTenantRequestStatus(env.DB, slug, requestStatusMatch[1], body.status);
     return found ? json({ ok: true }) : json({ error: "Request not found" }, 404);
+  }
+
+  // Native business management (migration 025): customers, pipeline, tasks.
+  // All tenant-scoped; local records are authoritative even when Zoho sync is
+  // unavailable — sync state is never presented as local persistence state.
+  if (path.startsWith("/api/client/business/")) {
+    const bizEnv = { DB: env.DB, CONTACT_ENC_KEY: env.CONTACT_ENC_KEY };
+    if (path === "/api/client/business/summary" && request.method === "GET") {
+      return json(await businessSummary(bizEnv, slug));
+    }
+    if (path === "/api/client/business/customers" && request.method === "GET") {
+      const phone = url.searchParams.get("phone") ?? "";
+      if (!/^01[0125]\d{8}$/.test(phone)) return json({ error: "Valid Egyptian mobile required" }, 400);
+      try { return json(await getCustomerProfile(bizEnv, slug, phone)); }
+      catch { return json({ error: "Customer lookup unavailable" }, 503); }
+    }
+    if (path === "/api/client/business/opportunities" && request.method === "GET") {
+      return json(await listOpportunities(bizEnv, slug, url.searchParams.get("stage") ?? undefined));
+    }
+    if (path === "/api/client/business/opportunities" && request.method === "POST") {
+      const body = await request.json<Record<string, unknown>>();
+      const r = await createOpportunity(bizEnv, slug, {
+        phone: typeof body.phone === "string" ? body.phone : undefined,
+        title: String(body.title ?? ""), stage: typeof body.stage === "string" ? body.stage : undefined,
+        valueEgp: typeof body.value_egp === "number" ? body.value_egp : undefined,
+        sourceKind: typeof body.source_kind === "string" ? body.source_kind : undefined,
+        sourceId: typeof body.source_id === "string" ? body.source_id : undefined,
+        sessionId: typeof body.session_id === "string" ? body.session_id : undefined,
+      });
+      return json(r, r.ok ? 201 : r.available ? 400 : 503);
+    }
+    const oppMatch = path.match(/^\/api\/client\/business\/opportunities\/([a-zA-Z0-9_-]{1,96})\/stage$/);
+    if (oppMatch && request.method === "PATCH") {
+      const body = await request.json<{ stage?: unknown }>();
+      if (typeof body.stage !== "string") return json({ error: "Invalid stage" }, 400);
+      const r = await updateOpportunityStage(bizEnv, slug, oppMatch[1], body.stage);
+      return json(r, r.ok ? 200 : r.available ? 404 : 503);
+    }
+    if (path === "/api/client/business/tasks" && request.method === "GET") {
+      return json(await listTasks(bizEnv, slug, url.searchParams.get("status") ?? undefined));
+    }
+    if (path === "/api/client/business/tasks" && request.method === "POST") {
+      const body = await request.json<Record<string, unknown>>();
+      const r = await scheduleTask(bizEnv, slug, {
+        phone: typeof body.phone === "string" ? body.phone : undefined,
+        title: String(body.title ?? ""), details: typeof body.details === "string" ? body.details : undefined,
+        dueAt: typeof body.due_at === "number" ? body.due_at : undefined,
+        assignee: typeof body.assignee === "string" ? body.assignee : undefined,
+        sourceKind: typeof body.source_kind === "string" ? body.source_kind : undefined,
+        sourceId: typeof body.source_id === "string" ? body.source_id : undefined,
+        sessionId: typeof body.session_id === "string" ? body.session_id : undefined,
+      });
+      return json(r, r.ok ? 201 : r.available ? 400 : 503);
+    }
+    return json({ error: "Not found" }, 404);
   }
 
   // GET /api/client/contacts — tenant-scoped secure CRM contacts

@@ -13,13 +13,34 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
   const eventId = callEventId(msg);
   const now = Math.floor(Date.now()/1000);
   const occurredAt = Number.isSafeInteger(msg.occurredAt) && msg.occurredAt! > 0 ? Math.min(now,msg.occurredAt!) : now;
+  let ensureSession: D1PreparedStatement | null = null;
   let mutation: D1PreparedStatement;
   switch (msg.type) {
     case 'record_turn':
+      // One logical call record per admitted call: a turn must never exist
+      // without its session, or the dashboard JOIN hides the call entirely.
+      // Re-assert the row before the turn — but only while the call is (or
+      // may still become) active. If end_session already completed this
+      // session, a late turn writes nothing rather than resurrecting it.
+      ensureSession = env.DB.prepare(`INSERT OR IGNORE INTO call_sessions
+        (id,tenant_slug,direction,call_status,started_at)
+        SELECT ?,?,'inbound','active',? WHERE EXISTS (SELECT 1 FROM tenants WHERE slug=? AND status<>'suspended')`)
+        .bind(msg.sessionId,msg.tenantSlug,occurredAt,msg.tenantSlug);
+      // First delivery of a logical turn wins: the same (session, turn_index)
+      // from a different event id (DO restart collision, outbox replay with a
+      // recomputed id) must not fragment the transcript. A turn also lands
+      // only while its session is not completed, so a late delivery after
+      // end_session cannot resurrect a finished call as eternally "active".
+      const turnIndex = msg.turnIndex ?? 0;
+      const indexGuard = Number.isSafeInteger(turnIndex) && turnIndex > 0;
       mutation = env.DB.prepare(`INSERT INTO call_turns
         (id,session_id,tenant_slug,turn_index,speaker,transcript_redacted,latency_ms,created_at)
-        SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)`)
-        .bind(eventId,msg.sessionId,msg.tenantSlug,msg.turnIndex ?? 0,msg.speaker ?? 'caller',redactPII(msg.transcript ?? ''),msg.latencyMs ?? null,occurredAt,eventId);
+        SELECT ?,?,?,?,?,?,?,?
+        WHERE NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)
+          AND EXISTS (SELECT 1 FROM call_sessions s WHERE s.id = ? AND s.tenant_slug = ? AND s.ended_at IS NULL)
+          ${indexGuard ? 'AND NOT EXISTS (SELECT 1 FROM call_turns t WHERE t.tenant_slug = ? AND t.session_id = ? AND t.turn_index = ?)' : ''}`)
+        .bind(eventId,msg.sessionId,msg.tenantSlug,turnIndex,msg.speaker ?? 'caller',redactPII(msg.transcript ?? ''),msg.latencyMs ?? null,occurredAt,eventId,msg.sessionId,msg.tenantSlug,
+          ...(indexGuard ? [msg.tenantSlug,msg.sessionId,turnIndex] : []));
       break;
     case 'record_usage':
       mutation = env.DB.prepare(`INSERT INTO tenant_usage (tenant_slug,metric,value,recorded_at)
@@ -27,6 +48,12 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
         .bind(msg.tenantSlug,occurredAt,eventId);
       break;
     case 'end_session':
+      // A zero-turn call whose connect-time insert failed still gets its one
+      // logical record, completed by the UPDATE below in the same batch.
+      ensureSession = env.DB.prepare(`INSERT OR IGNORE INTO call_sessions
+        (id,tenant_slug,direction,call_status,started_at)
+        SELECT ?,?,'inbound','active',? WHERE EXISTS (SELECT 1 FROM tenants WHERE slug=? AND status<>'suspended')`)
+        .bind(msg.sessionId,msg.tenantSlug,occurredAt,msg.tenantSlug);
       mutation = env.DB.prepare(`UPDATE call_sessions SET call_status = 'completed', ended_at = MAX(started_at,?)
         WHERE id = ? AND tenant_slug = ? AND ended_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)`)
@@ -40,12 +67,13 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
         SELECT id, tenant_slug, ?, ? FROM call_turns WHERE id = ? AND tenant_slug = ?`).bind(msg.firstAudioMs, occurredAt, eventId, msg.tenantSlug)]
     : [];
   const markEvent = env.DB.prepare("INSERT OR IGNORE INTO background_events (event_id) VALUES (?)").bind(eventId);
+  const writes = [...(ensureSession ? [ensureSession] : []), mutation, ...measurements, markEvent];
   try {
-    await env.DB.batch([mutation, ...measurements, markEvent]);
+    await env.DB.batch(writes);
   } catch (error) {
     if (!measurements.length || !/no such table: (?:main\.)?voice_audio_measurements\b/i.test(String(error))) throw error;
     // Keep transcript and dedupe writes atomic while the measurement migration rolls out.
-    await env.DB.batch([mutation, markEvent]);
+    await env.DB.batch([...(ensureSession ? [ensureSession] : []), mutation, markEvent]);
   }
   // Redelivery also repairs capacity when the dedupe marker already exists.
   if (msg.type === 'end_session') {

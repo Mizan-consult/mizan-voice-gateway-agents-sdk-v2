@@ -585,6 +585,17 @@ export function buildTools(intents: IntentSpec[] = DEFAULT_INTENTS) {
       }
     },
     {
+      name: "open_contact_form",
+      description:
+        "Open the existing secure on-screen contact form (browser calls only) when this caller's actual request needs their private name/phone/email to proceed — e.g. a quotation, purchase, project or callback the runtime cannot register without contact details. Never invent details and never ask for them in speech. The form pauses the microphone; the caller may close it and keep talking. Do not claim anything was submitted — that is only known after the separate contact_saved result. Unavailable on telephone/cellular calls.",
+      input_schema: {
+        type: "object",
+        properties: {
+          reason: { type: "string", maxLength: 200 }
+        }
+      }
+    },
+    {
       name: "transfer_to_human",
       description: "Hand the call to a human. Say the short handoff line first.",
       input_schema: {
@@ -618,6 +629,8 @@ export interface ToolDeps {
   intents: IntentSpec[];
   runAction(action: string, slots: Record<string, string>, idempotencyKey: string): Promise<ActionRunResult>;
   canTransfer(): boolean;
+  /** Opens the secure on-screen form. Optional: callers without a display channel omit it. */
+  openContactForm?(): {ok: boolean; detail: string};
 }
 
 export interface ToolOutcome {
@@ -789,6 +802,12 @@ export async function executeTool(
       if (sp.action === "book_appointment" && d.secureContact && !s.callerBookingRequested) return fail("No explicit appointment request from the caller.");
       if (getMissingRequiredSlots(s, sp).length || getAwaitingConfirmSlots(s, sp).length) return fail("Complete and confirm required details first.");
       const slots = Object.fromEntries(Object.entries(s.slots).map(([k, v]) => [k, v.value]));
+      // Idempotent per (action, confirmed details): a retry reuses the same
+      // key and returns the cached durable receipt; a genuinely different
+      // request in this call gets its own key and durable record. The key
+      // must NOT contain an occurrence counter — after a success the counter
+      // would change, so a model retry would re-execute a new durable write
+      // instead of replaying the cached receipt.
       const key = `${d.ctx.callId}:${sp.action}:${fnv(JSON.stringify(slots))}`;
       const res = s.actionCache[key] ?? (await d.runAction(sp.action, slots, key));
       if (res.ok) {
@@ -803,6 +822,12 @@ export async function executeTool(
             detail: res.detail,
             next: "Explain the problem clearly, offer at most two relevant alternatives or a human callback."
           });
+    }
+
+    case "open_contact_form": {
+      if (!d.openContactForm) return fail("Secure contact form is unavailable for this call.");
+      const opened = d.openContactForm();
+      return opened.ok ? ok({ detail: opened.detail }) : fail(opened.detail);
     }
 
     case "transfer_to_human": {

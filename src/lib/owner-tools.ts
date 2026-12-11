@@ -11,6 +11,7 @@ import { outboundTargets, proposeOutbound, outboundStatus, businessMailConfigure
 import { customerInbox } from "./customer-messaging/messages";
 import { customerInboxEnabled } from "./customer-messaging/access";
 import { latestOwnerTask, readOwnerTask, retryOwnerTask, startOwnerTask, taskProposal, type TaskProposal, type TaskView } from "./owner-tasks";
+import { createOpportunity, getCustomerProfile, listOpportunities, listTasks, registerBusinessRequest, scheduleTask, updateOpportunityStage } from "./business-core";
 
 const definitions = {
   calls_today: ["voice", "Call totals and outcomes since midnight Cairo time"],
@@ -18,6 +19,13 @@ const definitions = {
   knowledge_summary: ["knowledge", "Knowledge article counts by category"],
   crm_contacts: ["crm", "Count of secure CRM contacts"],
   followups: ["crm", "Open follow-up references and status"],
+  customer_profile: ["crm", "Organized profile for one customer by Egyptian mobile number: secure contact, requests, opportunities, tasks, documents and related calls. Returns verified local records only"],
+  register_request: ["crm", "Register a native service request in Mizan for a customer; durable local receipt by ID, never claimed as external sync"],
+  create_opportunity: ["crm", "Create a sales opportunity with an explicit pipeline stage; durable local receipt by ID"],
+  update_opportunity: ["crm", "Move an opportunity to a new pipeline stage by ID"],
+  list_opportunities: ["crm", "List sales opportunities by stage"],
+  schedule_followup: ["crm", "Schedule a follow-up task for the tenant team, optionally linked to a customer"],
+  list_followups: ["crm", "List follow-up tasks by status"],
   bookings: ["crm", "Booking operation counts by status"],
   integrations: ["integration", "Current integration configuration, actual authorized tools, setup guidance and inbox status"],
   browser_node_status: ["workflow","Check actual Android browser node connection and allowed domains"],
@@ -57,7 +65,8 @@ function cairoToday(now: Date) {
 
 type ToolName = keyof typeof definitions;
 export type MessengerProposal = { id: string; text: string };
-type ToolInput = { url?: string; channel?: "messenger"|"email"; recipient?: string; subject?: string; text?: string; skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string; scope?: "conversation" | "tenant" };
+type ToolInput = { url?: string; channel?: "messenger"|"email"; recipient?: string; subject?: string; text?: string; skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string; scope?: "conversation" | "tenant";
+  phone?: string; title?: string; message?: string; kind?: string; stage?: string; status?: string; value_egp?: number; due_at?: number; assignee?: string; details?: string };
 const bounded = (v:unknown,max:number):v is string => typeof v==="string" && v.trim().length>0 && v.trim().length<=max;
 export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: VoiceTrace, explicitEmails: string[] = []) {
   const { slug } = context;
@@ -99,6 +108,35 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
       return { counts: counts.results, items: items.results };
     },
     bookings: async () => (await env.DB.prepare("SELECT status, COUNT(*) AS count FROM booking_operations WHERE tenant_slug = ? GROUP BY status").bind(slug).all()).results,
+    customer_profile: async (input:ToolInput) => {
+      if(!env.CONTACT_ENC_KEY||!input.phone||!/^01[0125]\d{8}$/.test(input.phone))throw Error("valid_customer_phone_required");
+      return getCustomerProfile({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,input.phone);
+    },
+    register_request: async (input:ToolInput) => {
+      if(!bounded(input.subject,200))throw Error("request_subject_required");
+      if(input.phone&&!/^01[0125]\d{8}$/.test(input.phone))throw Error("invalid_customer_phone");
+      const r=await registerBusinessRequest({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,{phone:input.phone,subject:input.subject,message:input.message,kind:input.kind,sessionId:input.session_id});
+      return {...r,verified:r.ok?"local_request_record":"not_recorded",external_execution:false};
+    },
+    create_opportunity: async (input:ToolInput) => {
+      if(!bounded(input.title,200))throw Error("opportunity_title_required");
+      if(input.phone&&!/^01[0125]\d{8}$/.test(input.phone))throw Error("invalid_customer_phone");
+      const r=await createOpportunity({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,{phone:input.phone,title:input.title,stage:input.stage,valueEgp:input.value_egp,sourceKind:"chat",sessionId:input.session_id});
+      return {...r,verified:r.ok?"local_opportunity_record":"not_recorded",external_execution:false};
+    },
+    update_opportunity: async (input:ToolInput) => {
+      if(!bounded(input.id,96)||!bounded(input.stage,32))throw Error("invalid_opportunity_update");
+      const r=await updateOpportunityStage({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,input.id,input.stage);
+      return {...r,verified:r.ok?"local_opportunity_record":"not_recorded",external_execution:false};
+    },
+    list_opportunities: async (input:ToolInput) => listOpportunities({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,input.stage),
+    schedule_followup: async (input:ToolInput) => {
+      if(!bounded(input.title,200))throw Error("followup_title_required");
+      if(input.phone&&!/^01[0125]\d{8}$/.test(input.phone))throw Error("invalid_customer_phone");
+      const r=await scheduleTask({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,{phone:input.phone,title:input.title,details:input.details,dueAt:input.due_at,assignee:input.assignee,sourceKind:"chat",sessionId:input.session_id});
+      return {...r,verified:r.ok?"local_task_record":"not_recorded",external_execution:false};
+    },
+    list_followups: async (input:ToolInput) => listTasks({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,input.status),
     integrations: async () => ({
       subscription: context.subscription,
       capabilities: context.capabilities.filter(cap => cap.visibleToActor && ["integration", "crm"].includes(cap.permission)),
@@ -211,7 +249,7 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     billing_receipts: async () => (await env.DB.prepare("SELECT session_id,status,external_id,updated_at FROM zoho_billing_exports WHERE tenant_slug=? ORDER BY updated_at DESC LIMIT 15").bind(slug).all()).results,
   };
   const entries = (Object.keys(definitions) as ToolName[]).filter(name => canUseCapability(context.role, definitions[name][0]) && (!["create_task","task_status","task_list","retry_task"].includes(name)||queueEnabled) && (name!=="create_task"||queuedSkills.length>0) && (name!=="booking_availability"||bookingConfigured) && (name!=="messenger_inbox"||inboxReadable) && (!["browser_node_status","browser_scan","browser_scan_status"].includes(name)||hqBrowser) && (name!=="outbound_targets"||(hqOutbound&&messengerReplyEligible)) && (name!=="propose_outbound"||(hqOutbound&&outboundChannels.length>0)) && (name!=="outbound_status"||hqOutbound) && (name!=="propose_messenger_reply"||messengerReplyEligible) && (!["propose_provider_export","provider_action_status"].includes(name)||actionChannel));
-  const inventory = entries.map(name=>({name, purpose:definitions[name][1], effect:["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound","browser_scan"].includes(name)?"proposal_or_local_work":"read"}));
+  const inventory = entries.map(name=>({name, purpose:definitions[name][1], effect:["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound","browser_scan"].includes(name)?"proposal_or_local_work":["register_request","create_opportunity","update_opportunity","schedule_followup"].includes(name)?"reversible_local_write":"read"}));
   async function execute(name: ToolName, input: ToolInput) {
     if (name === "create_task" || name === "retry_task") taskMutationAttempted = true;
     if (!entries.includes(name) || await currentChatRole(env.DB, slug, context) !== context.role) return { ok: false, error: "forbidden" };
@@ -223,11 +261,11 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     }
   }
   const tools = Object.fromEntries(entries.map(name => [name, tool({
-    description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound","browser_scan"].includes(name)?"reversible_local":"read"),
+    description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound","browser_scan","register_request","create_opportunity","update_opportunity","schedule_followup"].includes(name)?"reversible_local":"read"),
     inputSchema: jsonSchema<ToolInput>({
       type: "object",
-      properties: name==="browser_scan"?{url:{type:"string",maxLength:512}}:name==="browser_scan_status"?{id:{type:"string",maxLength:128}}:name==="outbound_targets"?{query:{type:"string",maxLength:128}}:name==="outbound_status"?{id:{type:"string",maxLength:128}}:name==="propose_outbound"?{channel:{type:"string",enum:outboundChannels},recipient:{type:"string",maxLength:254},text:{type:"string",maxLength:1500},subject:{type:"string",maxLength:200}}:name==="propose_messenger_reply"?{id:{type:"string",maxLength:128},text:{type:"string",maxLength:1500}}:name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:{},
-      required: name==="browser_scan"?["url"]:name==="browser_scan_status"?["id"]:name==="outbound_targets"?["query"]:name==="outbound_status"?["id"]:name==="propose_outbound"?["channel","recipient","text"]:name==="propose_messenger_reply"?["id","text"]:name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:[],
+      properties: name==="browser_scan"?{url:{type:"string",maxLength:512}}:name==="browser_scan_status"?{id:{type:"string",maxLength:128}}:name==="outbound_targets"?{query:{type:"string",maxLength:128}}:name==="outbound_status"?{id:{type:"string",maxLength:128}}:name==="propose_outbound"?{channel:{type:"string",enum:outboundChannels},recipient:{type:"string",maxLength:254},text:{type:"string",maxLength:1500},subject:{type:"string",maxLength:200}}:name==="propose_messenger_reply"?{id:{type:"string",maxLength:128},text:{type:"string",maxLength:1500}}:name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:name==="customer_profile"?{phone:{type:"string",pattern:"^01[0125]\\d{8}$"}}:name==="register_request"?{subject:{type:"string",maxLength:200},message:{type:"string",maxLength:2000},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},kind:{type:"string",enum:["request","callback","ticket","business_request","quotation","appointment"]},session_id:{type:"string",maxLength:128}}:name==="create_opportunity"?{title:{type:"string",maxLength:200},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]},value_egp:{type:"number"},session_id:{type:"string",maxLength:128}}:name==="update_opportunity"?{id:{type:"string",maxLength:96},stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]}}:name==="list_opportunities"?{stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]}}:name==="schedule_followup"?{title:{type:"string",maxLength:200},details:{type:"string",maxLength:1000},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},due_at:{type:"number"},assignee:{type:"string",maxLength:80},session_id:{type:"string",maxLength:128}}:name==="list_followups"?{status:{type:"string",enum:["open","in_progress","done","cancelled"]}}:{},
+      required: name==="browser_scan"?["url"]:name==="browser_scan_status"?["id"]:name==="outbound_targets"?["query"]:name==="outbound_status"?["id"]:name==="propose_outbound"?["channel","recipient","text"]:name==="propose_messenger_reply"?["id","text"]:name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:name==="customer_profile"?["phone"]:name==="register_request"?["subject"]:name==="create_opportunity"?["title"]:name==="update_opportunity"?["id","stage"]:name==="schedule_followup"?["title"]:[],
       additionalProperties: false,
     }),
     execute: input => execute(name, input),
