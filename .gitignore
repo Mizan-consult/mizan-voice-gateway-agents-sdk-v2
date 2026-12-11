@@ -22,3 +22,8 @@ playwright-report/
 # Local Python development
 .venv/
 __pycache__/
+
+# Local audit clones / patches — never track nested repos in this tree
+# (untracked gitlinks without .gitmodules break Cloudflare git submodule update)
+.local-audit/
+repos/
