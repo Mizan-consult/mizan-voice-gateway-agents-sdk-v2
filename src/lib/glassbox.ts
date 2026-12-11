@@ -112,11 +112,12 @@ async function detail(env:Env,slug:string,kind:Kind,id:string,admin:boolean){
    const invoices=await read('invoice_receipts','SELECT status,external_id,updated_at FROM zoho_billing_exports WHERE tenant_slug=? AND session_id=? LIMIT 201',slug,id);
    for(const x of invoices??[]){const receipt=x.status==='sent'&&good(x.external_id)?x.external_id:null;const state:State=receipt?'verified':x.status==='pending_review'?'pending_approval':x.status==='cancelled'?'cancelled':x.status==='draft'?'recorded':'requires_follow_up';operations.push(op('invoice',id,id,'إصدار فاتورة',state,x.updated_at,receipt?'provider_confirmed':state==='pending_approval'?'approval_required':state==='cancelled'?'cancelled_reason':state==='requires_follow_up'?'reconciliation_required':'persisted',receipt,state==='requires_follow_up'?'reconcile':state==='pending_approval'?'review':null));}
    if(env.CONTACT_ENC_KEY){
-     const keys=await Promise.all(['request_callback','create_ticket'].map(a=>requestId(env.CONTACT_ENC_KEY!,slug,id,a)));
-     const requests=await read('requests','SELECT id,status,unixepoch(created_at) AS at FROM client_queries WHERE tenant_id=? AND id IN (?,?) LIMIT 201',slug,...keys);
+     const keys=await Promise.all(['request_callback','create_ticket','record_business_request'].map(a=>requestId(env.CONTACT_ENC_KEY!,slug,id,a)));
+     const requests=await read('requests','SELECT id,status,unixepoch(created_at) AS at FROM client_queries WHERE tenant_id=? AND id IN (?,?,?) LIMIT 201',slug,...keys);
      for(const x of requests??[]){
        const request=requestOp(x,id);
        if(x.id===keys[0]){request.category='callback_request';request.objective='طلب معاودة الاتصال';}
+      if(x.id===keys[2]){request.objective='طلب خدمة / فرصة بيع';}
        operations.push(request);
      }
      if(availability.requests==='available')availability.requests='current_key_only';

@@ -1163,7 +1163,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     });
 
     const bookingSafeText = this.cmSession.intent === "book_appointment"
-      ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true, this.responseLanguage)
+      ? guardUnconfirmedBookingClaim(actionGuarded.text, this.cmSession.actionResult?.bookingConfirmed === true, this.responseLanguage, this.cmSession.actionResult?.ok === true)
       : actionGuarded.text;
     reply = this.protect(bookingSafeText).trim();
     if (!reply) reply = this.responseLanguage === "en" ? "Could you please clarify what you need?" : "ممكن توضح لي طلبك أكتر؟";
@@ -1423,13 +1423,15 @@ export class MizanVoiceAgent extends Agent<Env> {
       actionStatus:this.cmSession.actionResult ? {recorded:this.cmSession.actionResult.ok,bookingConfirmed:this.cmSession.actionResult.bookingConfirmed===true} : null});
     const tools = this.sessionTools();
     const available = describeEnvironment(this.voiceEnvironment,tools);
+    // The live protocol sends tool calls alone. Do not inject legacy descriptions that require scripted speech or personal slots.
     const schemas = JSON.stringify(tools.map(tool=>({name:tool.name,input:tool.input_schema})));
+    const intentCatalog = JSON.stringify(this.intents.map(({id,label,action,slots})=>({id,label,action,fields:slots.filter(slot=>!["name","phone","email"].includes(slot.name)).map(({name,label,required})=>({name,label,required}))})));
     const restrictions = this.cellularGateway
       ? "This is a telephone call. No private form is available; do not request personal contact details or claim an operation was performed."
       : this.contactDeclined
       ? "Contact collection was deferred by the caller. Answer their questions; they can reopen the form themselves later."
       : "";
-    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Available tool schemas: "+schemas,restrictions].join("\n"),language);
+    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Supported intent meanings and non-private fields: "+intentCatalog,"Available tool schemas: "+schemas,restrictions].join("\n"),language);
   }
 
   async onClose(_connection: Connection, _code: number, _reason: string, _wasClean: boolean) {

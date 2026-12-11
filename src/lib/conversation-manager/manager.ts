@@ -191,6 +191,12 @@ export const DEFAULT_INTENTS: IntentSpec[] = [
     ]
   },
   {
+    id: "business_request",
+    label: "explicit request to purchase, obtain a service, request a quotation or start a custom project; not a general question",
+    action: "record_business_request",
+    slots: [NAME, PHONE, { name: "topic", label: "requested service or business requirement (short, without private contact data)", required: true, validator: "text" }]
+  },
+  {
     id: "inquiry",
     label: "general question about the business",
     action: null,

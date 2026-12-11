@@ -412,7 +412,7 @@ export function guardUnconfirmedActionClaim(
   }
 
   const falseCompletionPattern =
-    /(?:تم\s+(?:تسجيل|تأكيد|حجز)|اتسجل(?:ت|ك)?|اتحجز(?:لك|ت)?|(?:سجلت|حجزت|أكدت)لك|أكدت\s+الحجز|الحجز\s+اتأكد)/u;
+    /(?:تم\s+(?:تسجيل|تأكيد|حجز)|اتسجل(?:ت|ك)?|اتحجز(?:لك|ت)?|(?:سجلت|حجزت|أكدت)\s*لك|(?:سجلت|سجلنا|اتسجل)\s+(?:الطلب|طلبك)|(?:سجلت|سجلنا|اتسجلت?)[،,.!؟\s]+(?:و?هنتواصل|و?هنكلم|و?حد هيتواصل)|أكدت\s+الحجز|الحجز\s+اتأكد)/u;
   const englishClaim = ENGLISH_BOOKING_CLAIM.test(cleaned) || /\b(?:(?:i(?: have|'ve|’ve)?|we(?: have|'ve|’ve)?) (?:registered|recorded|logged|scheduled|confirmed|created) your (?:request|ticket|complaint|callback)|your (?:request|ticket|complaint|callback) (?:is|was|has been) (?:registered|recorded|logged|scheduled|confirmed|created))\b/iu.test(cleaned);
   const english = opts.language === "en";
 
@@ -424,7 +424,7 @@ export function guardUnconfirmedActionClaim(
     // Explaining a hypothetical workflow is not a request for the listener's
     // phone number. Still block an unqualified claim that we performed an action.
     const hypothetical = /(?:مثال|مثلا|سيناريو|افترض|لو\s|\b(?:for example|for instance|suppose|hypothetically)\b)/iu.test(cleaned);
-    const callerSpecificClaim = /(?:تم\s+(?:تسجيل|تأكيد|حجز)\s+(?:طلبك|موعدك|حجزك|شكواك)|(?:سجلت|حجزت|أكدت)\s*(?:لك|طلبك|حجزك)|(?:طلبك|حجزك|موعدك|شكواك)\s+(?:اتسجل|اتأكد|اتحجز)|اتحجزلك|اتسجل(?:ت|ك)?\s+(?:طلبك|حجزك|شكواك))/u.test(cleaned);
+    const callerSpecificClaim = /(?:تم\s+(?:تسجيل|تأكيد|حجز)\s+(?:طلبك|موعدك|حجزك|شكواك)|(?:سجلت|حجزت|أكدت)\s*(?:لك|طلبك|حجزك|الطلب)|(?:سجلت|سجلنا|اتسجلت?)[،,.!؟\s]+(?:و?هنتواصل|و?هنكلم|و?حد هيتواصل)|(?:طلبك|حجزك|موعدك|شكواك)\s+(?:اتسجل|اتأكد|اتحجز)|اتحجزلك|اتسجل(?:ت|ك)?\s+(?:طلبك|حجزك|شكواك))/u.test(cleaned);
     return hypothetical || (!callerSpecificClaim && !englishClaim)
       ? { text: cleaned, blockedClaim: false }
       : { text: english ? "To clarify, no request has been completed on this call." : "للتوضيح، مفيش طلب اتنفذ في المكالمة دي.", blockedClaim: true };
@@ -460,10 +460,12 @@ export function guardUnconfirmedActionClaim(
 /** Prevent false definitive booking claims when the request is only locally recorded. */
 const ENGLISH_BOOKING_CLAIM = /\b(?:you(?: are|'re|’re) booked|i(?: have|'ve|’ve)? booked (?:you|your appointment)|(?:(?:your|the) )?(?:booking|appointment|reservation) (?:is|was|has been) (?:confirmed|booked))\b/iu;
 
-export function guardUnconfirmedBookingClaim(speech: string, bookingConfirmed: boolean, language: "ar" | "en" = "ar"): string {
+export function guardUnconfirmedBookingClaim(speech: string, bookingConfirmed: boolean, language: "ar" | "en" = "ar", requestRecorded = false): string {
   if (bookingConfirmed) return speech;
   if (ENGLISH_BOOKING_CLAIM.test(speech) || /(?:اتحجز(?:لك|ت)?|الحجز\s+اتأكد|موعدك\s+اتأكد|أكدت\s+الحجز|تم\s+(?:تأكيد|حجز)\s*(?:ال?موعد|الحجز)?)/u.test(speech)) {
-    return language === "en" ? "Your appointment request was recorded and is waiting for the business to confirm it." : "طلب الموعد اتسجل، ولسه محتاج تأكيد من المنشأة.";
+    return requestRecorded
+      ? (language === "en" ? "Your appointment request was recorded and is waiting for the business to confirm it." : "طلب الموعد اتسجل، ولسه محتاج تأكيد من المنشأة.")
+      : (language === "en" ? "An appointment has not been recorded yet." : "لسه مفيش طلب موعد اتسجل.");
   }
   return speech;
 }
