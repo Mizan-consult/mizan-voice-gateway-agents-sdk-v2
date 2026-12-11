@@ -218,6 +218,26 @@
           <p class="sub" id="followup-feedback">جاري تحميل الطلبات...</p>
           <table><thead><tr><th>الموضوع</th><th>التفاصيل</th><th>التاريخ</th><th>حالة المتابعة</th></tr></thead><tbody id="followups-list"></tbody></table>
         </div>
+        <div class="card" id="business-panel">
+          <div class="ch"><div><h3>إدارة الأعمال: العميل وخط المبيعات والمهام</h3><p>ملف عميل واحد يجمع طلباته وفرصه ومهامه ومكالماته المرتبطة. السجلات المحلية هي المرجع، حتى لو توقف مزامنة خارجية مثل Zoho.</p></div><button type="button" class="btn o" onclick="loadBusiness()">تحديث</button></div>
+          <p class="sub" id="business-feedback">جاري تحميل حالة طبقة الأعمال...</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+            <input id="business-phone" type="tel" dir="ltr" inputmode="numeric" autocomplete="tel" placeholder="01xxxxxxxxx" aria-label="رقم موبايل العميل (11 رقمًا مصريًا)">
+            <button type="button" class="btn" onclick="loadCustomerProfile()">عرض ملف العميل</button>
+          </div>
+          <div id="customer-profile" hidden>
+            <h4 id="cp-name">العميل</h4>
+            <p class="sub" id="cp-meta"></p>
+            <h5>الطلبات والمهام والفرص المرتبطة</h5>
+            <div id="cp-timeline"></div>
+            <h5>المكالمات المرتبطة</h5>
+            <div id="cp-calls"></div>
+          </div>
+          <h4>خط مبيعات الفرص</h4>
+          <div id="business-opportunities"></div>
+          <h4>مهام المتابعة</h4>
+          <div id="business-tasks"></div>
+        </div>
       </div>
 
       <!-- 3. CALLS -->
@@ -570,7 +590,7 @@ function showPage(name, navEl, updateLocation = true) {
   }
 
   if (name === 'overview' || name === 'calls' || name === 'clients') loadOverview();
-  if (name === 'clients') { loadContacts(); loadFollowups(); }
+  if (name === 'clients') { loadContacts(); loadFollowups(); loadBusiness(); }
   if (name === 'performance') loadOverview();
   if (name === 'analytics') window.MizanWorkspace?.loadAnalytics();
   if (name === 'billing') { loadBillingUsage(); window.MizanProduct?.loadSubscription(); }
@@ -998,6 +1018,120 @@ async function updateFollowup(id, status, select) {
     showToast('تعذر حفظ الحالة'); await loadFollowups();
   } finally { select.disabled = false; }
 }
+
+// Native business layer (migration 025): customer profile, pipeline, tasks.
+// All reads are tenant-scoped server-side; local records stay authoritative
+// even when the native layer or an external sync (Zoho) is unavailable.
+function businessDate(sec) { return sec ? new Date(Number(sec) * 1000).toLocaleString('ar-EG') : '—'; }
+async function loadBusiness() {
+  const feedback = document.getElementById('business-feedback');
+  try {
+    const [summaryRes, oppRes, taskRes] = await Promise.all([
+      fetch('/api/client/business/summary', {credentials:'same-origin',cache:'no-store'}),
+      fetch('/api/client/business/opportunities', {credentials:'same-origin',cache:'no-store'}),
+      fetch('/api/client/business/tasks', {credentials:'same-origin',cache:'no-store'}),
+    ]);
+    if (!summaryRes.ok || !oppRes.ok || !taskRes.ok) throw new Error('load failed');
+    const summary = await summaryRes.json(), opps = await oppRes.json(), tasks = await taskRes.json();
+    if (!summary.native_layer_available) {
+      feedback.textContent = 'طبقة الأعمال الأصلية غير مفعّلة بعد (migration 025). الطلبات المسجلة في الأعلى ما زالت محفوظة وتعمل.';
+    } else {
+      const openTasks = (tasks.tasks || []).filter(t => t.status === 'open').length;
+      const openOpps = (opps.opportunities || []).filter(o => o.status === 'open').length;
+      feedback.textContent = `عملاء مسجلون: ${Number(summary.customers_total || 0)} · فرص مفتوحة: ${openOpps} · مهام مفتوحة: ${openTasks}`;
+    }
+    renderBusinessOpportunities(opps.opportunities || []);
+    renderBusinessTasks(tasks.tasks || []);
+  } catch {
+    feedback.textContent = 'تعذر تحميل طبقة الأعمال. الطلبات المسجلة في الأعلى ما زالت محفوظة.';
+  }
+}
+function renderBusinessOpportunities(items) {
+  const box = document.getElementById('business-opportunities'); if (!box) return;
+  if (!items.length) { box.textContent = 'لا توجد فرص مسجلة بعد.'; return; }
+  const table = document.createElement('table');
+  table.innerHTML = '<thead><tr><th>الفرصة</th><th>المرحلة</th><th>القيمة</th><th>طُلب في</th><th>تغيير المرحلة</th></tr></thead>';
+  const tbody = document.createElement('tbody');
+  for (const o of items) {
+    const row = document.createElement('tr');
+    for (const v of [o.title, o.stage, o.value_egp != null ? String(o.value_egp) + ' ج.م' : '—', businessDate(o.created_at)]) {
+      const cell = document.createElement('td'); cell.textContent = String(v); row.append(cell);
+    }
+    const cell = document.createElement('td');
+    const select = document.createElement('select'); select.setAttribute('aria-label','مرحلة الفرصة');
+    for (const stage of ['new','qualified','quotation','negotiation','won','lost','on_hold']) {
+      const option = document.createElement('option'); option.value = stage; option.textContent = stage; option.selected = stage === o.stage; select.append(option);
+    }
+    select.addEventListener('change', () => updateOpportunityStage(o.id, select.value, select));
+    cell.append(select); row.append(cell); tbody.append(row);
+  }
+  table.append(tbody); box.replaceChildren(table);
+}
+async function updateOpportunityStage(id, stage, select) {
+  select.disabled = true;
+  try {
+    const res = await fetch('/api/client/business/opportunities/' + encodeURIComponent(id) + '/stage', {
+      method:'PATCH', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({stage})
+    });
+    if (!res.ok) throw new Error('Failed to save stage');
+    showToast('تم تحديث مرحلة الفرصة');
+  } catch {
+    showToast('تعذر حفظ المرحلة'); await loadBusiness();
+  } finally { select.disabled = false; }
+}
+function renderBusinessTasks(items) {
+  const box = document.getElementById('business-tasks'); if (!box) return;
+  if (!items.length) { box.textContent = 'لا توجد مهام متابعة مسجلة بعد.'; return; }
+  const table = document.createElement('table');
+  table.innerHTML = '<thead><tr><th>المهمة</th><th>الحالة</th><th>الموعد</th><th>المسؤول</th></tr></thead>';
+  const tbody = document.createElement('tbody');
+  for (const t of items) {
+    const row = document.createElement('tr');
+    for (const v of [t.title, t.status, businessDate(t.due_at), t.assignee || '—']) {
+      const cell = document.createElement('td'); cell.textContent = String(v); row.append(cell);
+    }
+    tbody.append(row);
+  }
+  table.append(tbody); box.replaceChildren(table);
+}
+async function loadCustomerProfile() {
+  const phone = (document.getElementById('business-phone')?.value || '').trim();
+  const panel = document.getElementById('customer-profile');
+  const feedback = document.getElementById('business-feedback');
+  if (!/^01[0125]\d{8}$/.test(phone)) { feedback.textContent = 'أدخل رقم موبايل مصري صحيح من 11 رقمًا لعرض ملف العميل.'; return; }
+  try {
+    const res = await fetch('/api/client/business/customers?phone=' + encodeURIComponent(phone), {credentials:'same-origin',cache:'no-store'});
+    if (!res.ok) throw new Error('lookup failed');
+    const profile = await res.json();
+    panel.hidden = false;
+    const customer = profile.customer;
+    document.getElementById('cp-name').textContent = customer?.name ? String(customer.name) : 'عميل مسجل';
+    document.getElementById('cp-meta').textContent = [
+      customer?.total_calls != null ? `مكالمات: ${Number(customer.total_calls)}` : '',
+      customer?.last_call_at ? `آخر مكالمة: ${businessDate(customer.last_call_at)}` : '',
+      customer?.last_summary ? String(customer.last_summary) : '',
+    ].filter(Boolean).join(' · ') || 'لا توجد بيانات اتصال محفوظة لهذا الرقم بعد.';
+    const timeline = document.getElementById('cp-timeline'); timeline.replaceChildren();
+    const addRows = (label, rows, textFn) => {
+      for (const r of rows || []) { const p = document.createElement('p'); p.textContent = `${label}: ${textFn(r)}`; timeline.append(p); }
+    };
+    addRows('طلب', profile.requests, r => `${r.subject || ''} — ${r.status || ''} (${businessDate(r.created_at)})`);
+    addRows('فرصة', profile.opportunities, r => `${r.title || ''} — ${r.stage || ''} (${businessDate(r.created_at)})`);
+    addRows('مهمة', profile.tasks, r => `${r.title || ''} — ${r.status || ''}${r.due_at ? ' · ' + businessDate(r.due_at) : ''}`);
+    addRows('مستند', profile.documents, r => `${r.title || ''} — ${r.kind || ''}`);
+    if (!timeline.children.length) timeline.textContent = 'لا توجد طلبات أو فرص أو مهام مرتبطة بهذا الرقم بعد.';
+    const calls = document.getElementById('cp-calls'); calls.replaceChildren();
+    for (const c of profile.related_calls || []) {
+      const p = document.createElement('p'); p.textContent = `مكالمة ${c.id} — ${c.call_status || ''} (${businessDate(c.started_at)})`; calls.append(p);
+    }
+    if (!calls.children.length) calls.textContent = 'لا توجد مكالمات مرتبطة بعد.';
+  } catch {
+    panel.hidden = true;
+    feedback.textContent = 'تعذر تحميل ملف العميل. تأكد من تسجيل الدخول وحاول مجددًا.';
+  }
+}
+window.loadBusiness = loadBusiness;
+window.loadCustomerProfile = loadCustomerProfile;
 
 function renderClientStatus(status) {
   if (!status) return;

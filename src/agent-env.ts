@@ -46,6 +46,9 @@ export function voiceTools(env:ReturnType<typeof limitedEnvironment>, channel:Vo
     if (env.limited) return false;
     if (env.disabled.get(channel)?.has(tool.name)) return false;
     if (tool.name === 'perform_action') return channel === 'browser' && intents.some(intent=>intent.action);
+    // The secure form exists only on display channels. Telephone/cellular
+    // calls must never collect private contact details by microphone.
+    if (tool.name === 'open_contact_form') return channel === 'browser';
     if (tool.name === 'transfer_to_human') return channel === 'browser' && transfer;
     return true;
   });

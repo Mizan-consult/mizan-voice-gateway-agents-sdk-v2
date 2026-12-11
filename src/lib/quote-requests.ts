@@ -1,6 +1,8 @@
 import {encryptPII,decryptPII} from './crypto';
 import {InputError} from './request-validation';
+import {contactLookupKey} from './secure-crm';
 import {privateVoiceKey,UUID} from './voice-access';
+import {createOpportunity, ensureBusinessCustomer} from './business-core';
 export const QUOTE_STATUSES=['new','contacting','closed'] as const;
 export const QUOTE_SERVICES=['voice-start','voice-growth','voice-private','engineering','automation','legaltech','cloud','general'];
 interface QuoteDetails {name:string;email:string;phone:string;organization:string;service:string;description:string}
@@ -30,6 +32,24 @@ export async function submitQuote(body:Record<string,unknown>,ip:string,env:{DB:
   ]);
   const found=await env.DB.prepare(`SELECT id FROM quote_requests WHERE request_key=?`).bind(requestKey).first();
   if(!found)throw new InputError('Too many requests',429);
+  // Converge website intake on the native business layer: one opportunity with
+  // durable evidence, linked back to this quote row. Failure here never
+  // rejects the public submission — the quote row above is authoritative and
+  // always visible in the existing operator list.
+  try {
+    const quoteId=String((found as {id:string}).id);
+    if(contact.phone&&/^01[0125]\d{8}$/.test(contact.phone)){
+      const key=await contactLookupKey(env.CONTACT_ENC_KEY,'mizan-hq',contact.phone);
+      const opp=await createOpportunity({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},'mizan-hq',{
+        phone:contact.phone,title:`طلب عرض سعر — ${contact.service}`,
+        stage:'new',sourceKind:'quote',sourceId:quoteId,sessionId:undefined,
+      });
+      await ensureBusinessCustomer({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},'mizan-hq',contact.phone,{name:contact.name,organization:contact.organization||null,source:'quote'}).catch(()=>undefined);
+      if(opp.ok){
+        await env.DB.prepare(`UPDATE quote_requests SET phone_key=? WHERE id=?`).bind(key,quoteId).run().catch(()=>undefined);
+      }
+    }
+  } catch { /* native layer unavailable or key absent: quote row still stands */ }
   return {accepted:true};
 }
 export async function listQuotes(env:{DB:D1Database;CONTACT_ENC_KEY:string},status?:string){

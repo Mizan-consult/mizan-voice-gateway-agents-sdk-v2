@@ -16,7 +16,7 @@
 //   - `client_queries` (used for callbacks/tickets in portal)
 // ============================================================================
 
-import { readSecureContact, writeSecureContact, type ContactUpdate } from "../secure-crm";
+import { contactLookupKey, readSecureContact, writeSecureContact, type ContactUpdate } from "../secure-crm";
 import { encryptPII, redactPII } from "../crypto";
 import type { CallerGender } from "./guard";
 import type { ActionRunResult, CallerType } from "./manager";
@@ -375,13 +375,46 @@ export async function executeTenantBusinessAction(opts: {
       if (changes < 1) return { ok: false, detail: "Call session does not exist or is not owned by this tenant." };
 
       const nowIso = new Date().toISOString();
-      // One durable request per session and action. A retry preserves the operator's status.
-      const requestId = await hmacSignHex(JSON.stringify([tenantSlug, sessionId, action]), contactEncKey);
-      await db.prepare(`INSERT INTO client_queries (
-        id, client_name, client_email, subject, message, status, created_at, updated_at, tenant_id, client_phone
-      ) VALUES (?, ?, NULL, ?, ?, 'open', ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .bind(requestId, "متصل مسجل — راجع سجل المكالمة", subject, redactPII(detailText),
-          nowIso, nowIso, tenantSlug, "[مشفر في سجل المكالمة]").run();
+      // One durable request per distinct execution. The caller-supplied
+      // idempotencyKey already distinguishes retries from new requests in
+      // this call; derive the row id from it so a second legitimate action
+      // is never swallowed by the first. Retries of the same execution
+      // collide on the PK and preserve the operator's status (DO NOTHING).
+      const requestId = await hmacSignHex(JSON.stringify([tenantSlug, sessionId, action, idempotencyKey]), contactEncKey);
+      // Best-effort customer linkage for the native profile (migration 025).
+      // Absent table/columns must never break the authoritative request write.
+      let phoneKey: string | null = null;
+      try { phoneKey = await contactLookupKey(contactEncKey, tenantSlug, callerPhone); }
+      catch { phoneKey = null; }
+      const kind = action === "create_ticket" ? "ticket" : action === "request_callback" ? "callback" : "business_request";
+      const verifyRow = async () => db.prepare(`SELECT id FROM client_queries WHERE id = ? AND tenant_id = ?`)
+        .bind(requestId, tenantSlug).first<{ id: string }>();
+      let recorded = false;
+      if (phoneKey) {
+        try {
+          await db.prepare(`INSERT INTO client_queries (
+              id, client_name, client_email, subject, message, status, created_at, updated_at, tenant_id, client_phone, phone_key, session_id, kind
+            ) VALUES (?, ?, NULL, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+            .bind(requestId, "متصل مسجل — راجع سجل المكالمة", subject, redactPII(detailText),
+              nowIso, nowIso, tenantSlug, "[مشفر في سجل المكالمة]", phoneKey, sessionId, kind).run();
+          recorded = Boolean(await verifyRow());
+        } catch {
+          // Migration 025 not yet applied (columns absent): fall through to
+          // the base insert below. Absence of columns must never lose the
+          // authoritative request.
+          recorded = false;
+        }
+      }
+      if (!recorded) {
+        await db.prepare(`INSERT INTO client_queries (
+            id, client_name, client_email, subject, message, status, created_at, updated_at, tenant_id, client_phone
+          ) VALUES (?, ?, NULL, ?, ?, 'open', ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+          .bind(requestId, "متصل مسجل — راجع سجل المكالمة", subject, redactPII(detailText),
+            nowIso, nowIso, tenantSlug, "[مشفر في سجل المكالمة]").run();
+        recorded = Boolean(await verifyRow());
+      }
+      // Execution evidence: never report success without the durable row.
+      if (!recorded) return { ok: false, detail: "Request could not be durably recorded." };
 
       await upsertCrmContact(db, tenantSlug, callerPhone, {
         name: callerName,
