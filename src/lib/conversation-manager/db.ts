@@ -355,8 +355,9 @@ export async function executeTenantBusinessAction(opts: {
         email: slots.email ?? null,
         lastSummary: `حجز موعد يوم ${dateStr} الساعة ${timeStr}${selectedDoctor ? ` مع ${selectedDoctor}` : ""}`
       },contactEncKey!,sessionId);
-    } else if (action === "request_callback" || action === "create_ticket") {
-      const subject = action === "request_callback" ? "طلب معاودة اتصال" : "شكوى عميل";
+    } else if (action === "request_callback" || action === "create_ticket" || action === "record_business_request") {
+      const subject = action === "request_callback" ? "طلب معاودة اتصال" : action === "record_business_request" ? "طلب خدمة / فرصة بيع" : "شكوى عميل";
+      if (action === "record_business_request" && !slots.topic?.trim()) return {ok:false,detail:"Business request details required."};
       const detailText = cleanPromptLine(slots.topic || slots.issue || subject, 300);
 
       const updateResult = await db
@@ -466,7 +467,9 @@ export async function executeTenantBusinessAction(opts: {
         : `Appointment request saved for ${slots.date} at ${slots.time}; confirmation is pending.`
       : action === "request_callback"
         ? "Callback request registered."
-        : "Support ticket created.";
+        : action === "record_business_request"
+          ? "Business request saved in Mizan; follow-up is pending."
+          : "Support ticket created.";
 
   return { ok: true, detail: summaryDetail, ...(action === "book_appointment" ? { bookingConfirmed: providerConfirmed } : {}) };
 }
