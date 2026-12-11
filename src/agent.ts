@@ -1423,7 +1423,8 @@ export class MizanVoiceAgent extends Agent<Env> {
       actionStatus:this.cmSession.actionResult ? {recorded:this.cmSession.actionResult.ok,bookingConfirmed:this.cmSession.actionResult.bookingConfirmed===true} : null});
     const tools = this.sessionTools();
     const available = describeEnvironment(this.voiceEnvironment,tools);
-    const schemas = JSON.stringify(tools.map(tool=>({name:tool.name,description:tool.description,input:tool.input_schema})));
+    // The live protocol sends tool calls alone. Do not inject legacy descriptions that require scripted speech or personal slots.
+    const schemas = JSON.stringify(tools.map(tool=>({name:tool.name,input:tool.input_schema})));
     const intentCatalog = JSON.stringify(this.intents.map(({id,label,action,slots})=>({id,label,action,fields:slots.filter(slot=>!["name","phone","email"].includes(slot.name)).map(({name,label,required})=>({name,label,required}))})));
     const restrictions = this.cellularGateway
       ? "This is a telephone call. No private form is available; do not request personal contact details or claim an operation was performed."
