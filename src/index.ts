@@ -676,9 +676,9 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/client/sessions" && request.method === "GET") {
     const rows = await env.DB.prepare(
       `SELECT id, direction, call_status, selected_doctor, selected_slot,
-              booking_confirmed, started_at, ended_at
+              booking_confirmed, started_at, ended_at, intent_id, intent_resolved
        FROM call_sessions WHERE tenant_slug = ?
-       ORDER BY started_at DESC LIMIT 100`
+       ORDER BY started_at DESC, id DESC LIMIT 100`
     ).bind(slug).all();
     return json({ sessions: rows.results });
   }
@@ -711,6 +711,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
       session: { id: session.id, call_status: session.call_status,
         selected_doctor: session.selected_doctor, selected_slot: session.selected_slot,
         booking_confirmed: session.booking_confirmed, started_at: session.started_at,
+        direction:session.direction, intent_id:session.intent_id, intent_resolved:session.intent_resolved,
         ended_at: session.ended_at, ai_paused:session.ai_paused,escalation_target:session.escalation_target,
         evaluation_score:session.evaluation_score,evaluation_json:session.evaluation_json,
         caller_name: callerName, caller_phone: callerPhone, caller_email: privateContact?.email ?? null },

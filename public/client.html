@@ -214,7 +214,7 @@
           </table>
         </div>
         <div class="card" id="followups-panel">
-          <div class="ch"><div><h3>طلبات المتابعة من المكالمات</h3><p>طلبات الاتصال والشكاوى المسجلة من المساعد</p></div><button type="button" class="btn o" onclick="loadFollowups()">تحديث</button></div>
+          <div class="ch"><div><h3>طلبات الأعمال والمتابعة</h3><p>طلبات الخدمات وفرص البيع والشكاوى المسجلة فعليًا، وليست جمل المحادثة</p></div><button type="button" class="btn o" onclick="loadFollowups()">تحديث</button></div>
           <p class="sub" id="followup-feedback">جاري تحميل الطلبات...</p>
           <table><thead><tr><th>الموضوع</th><th>التفاصيل</th><th>التاريخ</th><th>حالة المتابعة</th></tr></thead><tbody id="followups-list"></tbody></table>
         </div>
@@ -222,15 +222,14 @@
 
       <!-- 3. CALLS -->
       <div id="page-calls" class="page" hidden>
-        <div class="hd"><div><h1>المكالمات</h1><p>آخر 100 مكالمة مسجلة وتفريغ المحادثات</p></div><button class="btn o" onclick="exportSessionsCSV()">تصدير السجل</button></div>
+        <div class="hd"><div><h1>المكالمات</h1><p>سجل الاتصالات — صف واحد لكل مكالمة، وتفاصيل الحوار عند الطلب</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn o" onclick="loadOverview()">تحديث السجل</button><button class="btn o" onclick="exportSessionsCSV()">تصدير السجل</button></div></div>
         <div class="g4">
           <div class="card"><div class="kl">مكالمات مسجلة</div><div class="kv" id="c-kpi-total">—</div></div>
           <div class="card"><div class="kl">متوسط المدة (المكالمات المكتملة)</div><div class="kv" id="c-kpi-duration">—</div></div>
           <div class="card"><div class="kl">نسبة المكالمات المكتملة</div><div class="kv" id="c-kpi-completed-rate">—</div></div>
           <div class="card"><div class="kl">مكالمات فائتة</div><div class="kv" id="c-kpi-missed">—</div></div>
         </div>
-        <div class="g2">
-          <div class="card">
+        <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px;flex-wrap:wrap">
               <div class="chips">
                 <button class="chip on" onclick="filterCalls('all', this)">الكل</button>
@@ -240,17 +239,23 @@
               </div>
               <div style="width:240px"><input type="search" id="call-search-input" oninput="renderFullCallsTable()" placeholder="ابحث بالموضوع أو الحالة"></div>
             </div>
-            <table>
-              <thead><tr><th>التاريخ والوقت</th><th>الموضوع / القسم</th><th>النتيجة</th><th>المدة</th><th>التفاصيل</th></tr></thead>
+            <p id="calls-load-status" class="sub" role="status">جاري التحميل…</p>
+            <div style="overflow-x:auto"><table>
+              <thead><tr><th>التاريخ والوقت</th><th>الاتجاه</th><th>موضوع الاتصال</th><th>حالة الاتصال</th><th>نتيجة العمل</th><th>المدة</th><th>التفاصيل</th></tr></thead>
               <tbody id="full-calls-table"></tbody>
-            </table>
-          </div>
-          <div class="card" id="call-detail-panel">
-            <h3>تفاصيل المكالمة</h3>
-            <p class="sub" id="cd-meta" dir="ltr" style="text-align:right">لا توجد مكالمة محددة</p>
-            <div style="display:flex;gap:8px;margin:16px 0"><span class="bd" id="cd-status"></span><span class="bd" id="cd-topic"></span></div>
-            <div id="cd-turns"></div>
-          </div>
+            </table></div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px">
+              <button type="button" class="btn o" id="calls-prev" onclick="changeCallPage(-1)">السابق</button>
+              <span class="sub" id="calls-page-label"></span>
+              <button type="button" class="btn o" id="calls-next" onclick="changeCallPage(1)">التالي</button>
+            </div>
+        </div>
+        <div class="card" id="call-detail-panel" hidden>
+          <div class="ch"><h3 tabindex="-1" id="cd-heading">تفاصيل الاتصال</h3><button type="button" class="btn o" onclick="closeCallDetail()">إغلاق</button></div>
+          <p class="sub" id="cd-meta"></p>
+          <div style="display:flex;gap:8px;margin:16px 0;flex-wrap:wrap"><span class="bd" id="cd-status"></span><span class="bd" id="cd-topic"></span></div>
+          <p id="cd-outcome"></p>
+          <details id="cd-transcript"><summary>تفاصيل الحوار المحمية</summary><div id="cd-turns" style="max-height:28rem;overflow:auto"></div></details>
         </div>
       </div>
 
@@ -527,6 +532,8 @@
 <script>
 let allSessions = [];
 let currentCallFilter = 'all';
+let callPage = 0, callLoadVersion = 0, callDetailVersion = 0;
+let callsAvailable = false;
 let knowledgeEntries = [];
 
 function showToast(msg) {
@@ -673,10 +680,18 @@ async function loadVoiceDevices() {
 }
 
 async function loadOverview() {
+  const version = ++callLoadVersion;
+  const feedback = document.getElementById('calls-load-status');
+  feedback.textContent = 'جاري تحديث سجل الاتصالات…';
   try {
     const [me, sessions, status] = await Promise.all([
       fetch('/api/client/auth/me', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({})),
-      fetch('/api/client/sessions', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({ sessions: [] })),
+      fetch('/api/client/sessions', { credentials: 'same-origin', cache:'no-store' }).then(async r => {
+        if (!r.ok) throw Error('Call list unavailable');
+        const data = await r.json();
+        if (!Array.isArray(data.sessions)) throw Error('Invalid call list');
+        return data;
+      }).catch(() => null),
       fetch('/api/client/assistant-status', { credentials: 'same-origin' }).then(r => r.json()).catch(() => ({})),
     ]);
     if (!me.user && me.error === 'Not authenticated') {
@@ -687,14 +702,21 @@ async function loadOverview() {
       document.getElementById('tenant-name').textContent = me.user.tenantSlug || 'بوابة المنشأة';
       document.getElementById('avatar').textContent = (me.user.email?.[0] || 'م').toUpperCase();
     }
-    allSessions = sessions.sessions || [];
+    if (version !== callLoadVersion) return;
+    callsAvailable = Boolean(sessions);
+    if (sessions) {
+      allSessions = [...new Map(sessions.sessions.filter(c=>safeId(c.id)).map(c=>[c.id,c])).values()];
+      feedback.textContent = 'آخر ' + allSessions.length + ' اتصال · تم التحديث ' + new Date().toLocaleTimeString('ar-EG');
+    } else {
+      feedback.textContent = 'تعذر تحديث السجل. البيانات السابقة، إن وجدت، ليست محدثة.';
+    }
     renderClientKPIs(status.calls);
     renderWeeklyCalls(status.daily_calls);
     renderClientCalls(allSessions);
     renderFullCallsTable();
     renderClientStatus(status);
     window.MizanProduct?.loadSetup(me.user, status);
-  } catch (err) { console.error(err); }
+  } catch (err) { if (version === callLoadVersion) feedback.textContent = 'تعذر تحديث السجل.'; console.error(err); }
 }
 
 function renderClientKPIs(counts) {
@@ -745,74 +767,97 @@ function renderCallOutcomeReports(counts) {
   }
 }
 
+function callTopic(c) {
+  return ({business_request:'طلب خدمة / فرصة بيع',callback_request:'طلب معاودة اتصال',complaint:'شكوى',book_appointment:'طلب موعد',inquiry:'استفسار'})[c.intent_id] || 'غير محدد';
+}
+function callState(c) {
+  return ({completed:'مكتملة',abandoned:'غير مكتملة',active:'جارية'})[c.call_status] || 'غير محدد';
+}
+function callOutcome(c) {
+  if (c.booking_confirmed === 1) return 'موعد مؤكد';
+  if (c.intent_resolved === 1 && ['business_request','callback_request','complaint','book_appointment'].includes(c.intent_id)) return 'إجراء مسجل';
+  return c.call_status === 'active' ? 'قيد المعالجة' : 'لا توجد نتيجة مؤكدة';
+}
+function callDuration(c) {
+  if (!Number.isFinite(c.started_at) || !Number.isFinite(c.ended_at)) return '—';
+  const seconds = Math.max(0,c.ended_at-c.started_at);
+  return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+}
+function callDirection(c) { return ({inbound:'وارد',outbound:'صادر'})[c.direction] || 'غير محدد'; }
+function callBadge(c) {
+  return '<span class="bd '+(c.call_status==='completed'?'ok':c.call_status==='abandoned'?'mi':'wip')+'">'+escapeHtml(callState(c))+'</span>';
+}
 function renderClientCalls(calls) {
   const tbody = document.getElementById('calls-table');
   if (!calls.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="sub">لا توجد مكالمات مسجلة حتى الآن.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="sub">'+(callsAvailable?'لا توجد مكالمات مسجلة.':'سجل المكالمات غير متاح.')+'</td></tr>';
     return;
   }
-  tbody.innerHTML = calls.slice(0, 6).map(c => {
-    const badge = c.call_status === 'completed' ? '<span class="bd ok">تم الرد</span>'
-      : c.call_status === 'abandoned' ? '<span class="bd mi">مكالمة فائتة</span>' : '<span class="bd wip">قيد المعالجة</span>';
-    const dur = c.ended_at ? `${Math.floor((c.ended_at - c.started_at) / 60)} د` : '—';
-    return `<tr>
-      <td>${new Date(c.started_at * 1000).toLocaleString('ar-EG')}</td>
-      <td>${escapeHtml(c.selected_doctor || 'استفسار وطلب خدمة')}</td>
-      <td>${badge}</td>
-      <td class="num">${dur}</td>
-      <td><button class="lk" onclick="showPage('calls');loadSessionDetail('${safeId(c.id)}')">عرض التفاصيل</button></td>
-    </tr>`;
-  }).join('');
+  tbody.innerHTML = calls.slice(0,6).map(c=>`<tr><td>${new Date(c.started_at*1000).toLocaleString('ar-EG')}</td><td>${escapeHtml(callTopic(c))}</td><td>${callBadge(c)}</td><td class="num" dir="ltr">${callDuration(c)}</td><td><button class="lk" onclick="showPage('calls');loadSessionDetail('${safeId(c.id)}')">عرض التفاصيل</button></td></tr>`).join('');
 }
-
 function filterCalls(status, btn) {
-  currentCallFilter = status;
+  currentCallFilter = status; callPage = 0;
   btn.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
-  btn.classList.add('on');
-  renderFullCallsTable();
+  btn.classList.add('on'); renderFullCallsTable();
 }
-
+function changeCallPage(delta) { callPage += delta; renderFullCallsTable(); }
 function renderFullCallsTable() {
   const tbody = document.getElementById('full-calls-table');
   const q = (document.getElementById('call-search-input')?.value || '').trim().toLowerCase();
   let list = allSessions;
-  if (currentCallFilter !== 'all') list = list.filter(c => c.call_status === currentCallFilter);
-  if (q) list = list.filter(c => (c.selected_doctor || '').toLowerCase().includes(q) || (c.id || '').toLowerCase().includes(q) || (c.call_status || '').toLowerCase().includes(q) || ({completed:'تم الرد',abandoned:'مكالمة فائتة',active:'قيد المعالجة'}[c.call_status] || '').includes(q));
-
+  if (currentCallFilter !== 'all') list = list.filter(c=>c.call_status===currentCallFilter);
+  if (q) list = list.filter(c=>[callTopic(c),callState(c),callOutcome(c),callDirection(c),c.id].some(v=>String(v).toLowerCase().includes(q)));
+  const pages = Math.max(1,Math.ceil(list.length/15)); callPage = Math.max(0,Math.min(callPage,pages-1));
+  document.getElementById('calls-prev').disabled = callPage===0;
+  document.getElementById('calls-next').disabled = callPage>=pages-1;
+  document.getElementById('calls-page-label').textContent = (callPage+1)+' / '+pages+' · '+list.length+' اتصال';
   if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="sub">لا توجد مكالمات تطابق البحث أو الفلتر.</td></tr>';
-    return;
+    tbody.innerHTML = '<tr><td colspan="7" class="sub">'+(callsAvailable?'لا توجد مكالمات تطابق البحث أو الفلتر.':'سجل المكالمات غير متاح.')+'</td></tr>'; return;
   }
-  tbody.innerHTML = list.map((c, idx) => {
-    const badge = c.call_status === 'completed' ? '<span class="bd ok">تم الرد</span>'
-      : c.call_status === 'abandoned' ? '<span class="bd mi">مكالمة فائتة</span>' : '<span class="bd wip">قيد المعالجة</span>';
-    const dur = c.ended_at ? `${Math.floor((c.ended_at - c.started_at) / 60)} د` : '—';
-    return `<tr class="${idx === 0 ? 'sel' : ''}">
-      <td>${new Date(c.started_at * 1000).toLocaleString('ar-EG')}</td>
-      <td>${escapeHtml(c.selected_doctor || 'استفسار عام')}</td>
-      <td>${badge}</td>
-      <td class="num">${dur}</td>
-      <td><button class="lk" onclick="loadSessionDetail('${safeId(c.id)}')">عرض الحوار</button></td>
-    </tr>`;
-  }).join('');
+  tbody.innerHTML = list.slice(callPage*15,(callPage+1)*15).map(c=>`<tr>
+    <td>${new Date(c.started_at*1000).toLocaleString('ar-EG')}</td><td>${callDirection(c)}</td>
+    <td>${escapeHtml(callTopic(c))}</td><td>${callBadge(c)}</td><td>${escapeHtml(callOutcome(c))}</td>
+    <td class="num" dir="ltr">${callDuration(c)}</td><td><button class="lk" onclick="loadSessionDetail('${safeId(c.id)}')">عرض السجل</button></td></tr>`).join('');
 }
-
+function closeCallDetail() { ++callDetailVersion; document.getElementById('call-detail-panel').hidden = true; document.getElementById('cd-turns').replaceChildren(); }
 async function loadSessionDetail(sessionId) {
+  if (!safeId(sessionId)) return;
+  const version=++callDetailVersion, panel=document.getElementById('call-detail-panel');
+  panel.hidden=false; document.getElementById('cd-transcript').open=false;
+  for(const id of ['cd-status','cd-topic','cd-outcome','cd-turns']) document.getElementById(id).textContent='';
+  document.getElementById('cd-meta').textContent='جاري تحميل التفاصيل…';
+  panel.scrollIntoView({block:'nearest'}); document.getElementById('cd-heading').focus({preventScroll:true});
   try {
-    const res = await fetch('/api/client/sessions/' + sessionId, { credentials: 'same-origin' });
-    if (!res.ok) return;
-    const data = await res.json();
-    const s = data.session || {};
-    const turns = data.turns || [];
-    document.getElementById('cd-turns').textContent = 'لا توجد تفاصيل محادثة متاحة.';
-    document.getElementById('cd-meta').textContent = (s.caller_phone || s.caller_name || sessionId) + ' — ' + (s.selected_slot || 'مسجل');
-    document.getElementById('cd-topic').textContent = s.selected_doctor || 'استفسار عام';
-    if (turns.length) {
-      document.getElementById('cd-turns').innerHTML = turns.map(t =>
-        `<div class="bub ${t.speaker === 'agent' ? 'a' : ''}"><small>${t.speaker === 'agent' ? 'المساعد الصوتي' : 'المتصل'}</small>${escapeHtml(t.transcript_redacted)}</div>`
-      ).join('');
+    const res=await fetch('/api/client/sessions/'+encodeURIComponent(sessionId),{credentials:'same-origin',cache:'no-store'});
+    if(!res.ok) throw Error('Unavailable');
+    const data=await res.json(); if(version!==callDetailVersion)return;
+    const s=data.session; if(!s||s.id!==sessionId)throw Error('Invalid session');
+    document.getElementById('cd-meta').textContent=[s.caller_name,s.caller_phone,new Date(s.started_at*1000).toLocaleString('ar-EG')].filter(Boolean).join(' · ');
+    document.getElementById('cd-status').textContent=callState(s);
+    document.getElementById('cd-topic').textContent=callTopic(s);
+    document.getElementById('cd-outcome').textContent=callOutcome(s);
+    const container=document.getElementById('cd-turns'), groups=new Map();
+    for(const t of Array.isArray(data.turns)?data.turns:[]) {
+      const key=JSON.stringify([t.turn_index,t.speaker]);
+      if(!groups.has(key))groups.set(key,new Set());
+      groups.get(key).add(String(t.transcript_redacted||''));
     }
-  } catch (e) {}
+    if(!groups.size)container.textContent='لا توجد تفاصيل محادثة متاحة.';
+    for(const [key,variants] of groups) {
+      const [index,speaker]=JSON.parse(key), bubble=document.createElement('div');
+      bubble.className='bub '+(speaker==='agent'?'a':'');
+      const label=document.createElement('small');label.textContent=(speaker==='agent'?'ميزان':'المتصل')+' · '+index;
+      bubble.append(label);
+      if(variants.size===1)bubble.append(document.createTextNode([...variants][0]));
+      else {
+        const detail=document.createElement('details'), summary=document.createElement('summary');
+        summary.textContent='نسخ مختلفة محفوظة لنفس الدور ('+variants.size+')';detail.append(summary);
+        for(const v of variants){const p=document.createElement('p');p.textContent=v;detail.append(p);}
+        bubble.append(detail);
+      }
+      container.append(bubble);
+    }
+  } catch { if(version===callDetailVersion)document.getElementById('cd-meta').textContent='تعذر تحميل تفاصيل الاتصال.'; }
 }
 
 let contacts = [];
@@ -1137,8 +1182,8 @@ function csvSafeCell(value) {
 
 function exportSessionsCSV() {
   if (!allSessions.length) { showToast('لا توجد مكالمات لتصديرها بعد'); return; }
-  const rows = [['Session ID', 'Topic/Department', 'Status', 'Slot', 'Booking Confirmed']];
-  allSessions.forEach(c => rows.push([c.id, c.selected_doctor || '', c.call_status || '', c.selected_slot || '', c.booking_confirmed === 1 ? 'yes' : 'no']));
+  const rows = [['معرف الاتصال','بداية الاتصال UTC','الاتجاه','الموضوع','حالة الاتصال','نتيجة العمل','المدة']];
+  allSessions.forEach(c => rows.push([c.id,new Date(c.started_at*1000).toISOString(),callDirection(c),callTopic(c),callState(c),callOutcome(c),callDuration(c)]));
   downloadCSV('mizan-sessions-report.csv', rows);
 }
 
