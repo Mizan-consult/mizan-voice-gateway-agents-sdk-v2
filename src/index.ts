@@ -23,6 +23,7 @@ import { getSessionUser, createSessionResponse, clearSessionCookie, canAccessTen
 import { ensureSupportSchema, listSupportMessages, addSupportMessage, ensureChatSchema, listChatMessages, addChatMessage, chatDailyCount, listSupportThreads, validateSupportBody, generateSupportReply } from "./lib/support";
 import { confirmOutbound, type OutboundEnv } from "./lib/owner-outbound";
 import { storedReportResponse } from "./lib/report-files";
+import { artifactsApi } from "./lib/artifacts/api";
 import { browserNodeApi, type BrowserNodeEnv } from "./lib/browser-node";
 import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask, acknowledgeOwnerTask } from "./lib/owner-tasks";
 import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
@@ -476,7 +477,9 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const slug = user.tenantSlug;
   const path = url.pathname;
   if (path === "/api/client/messenger-personal") return personalMessengerApi(request, env, user);
-  if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
+  if (user.role === "employee" && path !== "/api/client/support" && !path.startsWith("/api/client/artifacts")) return json({ error: "Forbidden" }, 403);
+  const artifactResponse = await artifactsApi(request, env, url, user, () => zohoMailer(env));
+  if (artifactResponse) return artifactResponse;
   if (path === "/api/client/glassbox" || path.startsWith("/api/client/glassbox/")) return glassboxApi(request,env,user,false);
   if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
   if (path === '/api/client/subscription' || path.startsWith('/api/client/subscription/')) {
