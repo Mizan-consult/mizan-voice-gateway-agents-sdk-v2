@@ -1,3 +1,4 @@
+import { processPersonalMessenger, receivePersonalMessenger } from '../messenger-personal';
 import { generateText } from 'ai';
 import { browserCampaignActive, campaignReply, customerCampaignContext, type BrowserNodeEnv } from '../browser-node';
 import { decryptPII, encryptPII, redactPII } from '../crypto';
@@ -15,12 +16,14 @@ export interface CustomerEnv extends ChannelProviderEnv, LlmEnv, BrowserNodeEnv 
   SESSION_SECRET: string;
   BACKGROUND_QUEUE: Queue<BackgroundMessage>;
   MIZAN_ACCOUNT_ORIGIN?: string;
+  MIZAN_MESSENGER_PERSONAL?: string;
 }
 
 export interface CustomerMessageJob {
   type: 'customer_message';
   tenantSlug: string;
   messageId: string;
+  personalMessenger?: true;
 }
 
 export interface ChannelRow {
@@ -120,6 +123,7 @@ export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'me
   const channel = await env.DB.prepare('SELECT * FROM customer_channels WHERE provider=? AND external_id=?')
     .bind(provider, incoming.assetId).first<ChannelRow>();
   if (!channel) return false;
+  if (provider === 'messenger' && await receivePersonalMessenger(env, channel, incoming)) return true;
   await receiveCustomerMessage(env, channel, incoming);
   return true;
 }
@@ -215,6 +219,7 @@ function enabledMessageScope(env: CustomerEnv, message: 'customer_messages' | 'm
 }
 
 export async function processCustomerMessage(env: CustomerEnv, job: CustomerMessageJob) {
+  if (job.personalMessenger) return processPersonalMessenger(env, job);
   if (!customerMessagingEnabled(env)) return;
   const attempt = crypto.randomUUID();
   const claim = await env.DB.prepare(`UPDATE customer_messages SET state='drafting',work_id=?,updated_at=unixepoch()

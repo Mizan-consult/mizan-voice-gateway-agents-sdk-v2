@@ -1,3 +1,4 @@
+import { personalMessengerApi, recoverPersonalMessenger } from './lib/messenger-personal';
 import { expireTtsClips } from './lib/glassbox-tts';
 import { glassboxApi } from './lib/glassbox';
 import { expireGlassboxEvents } from './lib/glassbox-events';
@@ -252,6 +253,7 @@ export default {
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
       ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), reconcileCommerce(env)] : []),
       recoverCustomerMessages(env),
+      recoverPersonalMessenger(env).catch(()=>console.warn("Personal Messenger recovery unavailable")),
       recoverCallJobs(env).catch(()=>console.error("voice_outbox_scan_failed")),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
     ]));
@@ -472,6 +474,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
 
   const slug = user.tenantSlug;
   const path = url.pathname;
+  if (path === "/api/client/messenger-personal") return personalMessengerApi(request, env, user);
   if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
   if (path === "/api/client/glassbox" || path.startsWith("/api/client/glassbox/")) return glassboxApi(request,env,user,false);
   if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
@@ -519,6 +522,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     const supportState = async () => ({
       messages: await listChatMessages(env.DB, slug, actor.conversationId),
       tasks: await listChatTasks(env, slug, actor).catch(() => null),
+      personalMessengerAvailable: env.MIZAN_MESSENGER_PERSONAL === "enabled" || env.MIZAN_MESSENGER_PERSONAL === "paused",
     });
     if (request.method === "GET" && url.searchParams.has("artifact")) {
       if (!await ownerTaskAllowed(env,slug,actor)) return json({error:"Forbidden"},403,{"Cache-Control":"no-store"});

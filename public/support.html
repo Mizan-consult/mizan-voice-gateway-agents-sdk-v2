@@ -34,7 +34,7 @@
 </head>
 <body>
 <div class="sp-wrap">
-  <div class="sp-head"><h1>مساعدك</h1><a href="/client">لوحة الحساب</a></div>
+  <div class="sp-head"><h1>مساعدك</h1><a id="personalMessenger" hidden href="/api/client/messenger-personal?view=page">الشات المتصل بماسنجر</a><a href="/client">لوحة الحساب</a></div>
   <div class="sp-log" id="log" role="log" aria-live="polite"><div class="sp-empty">لسه مفيش كلام.<br>اكتب اللي محتاجه.</div></div>
   <section class="sp-tasks" id="tasks" aria-label="حالة المهام الحالية" aria-live="polite" hidden></section>
   <section class="sp-task sp-proposal" id="proposal" hidden></section>
@@ -78,7 +78,7 @@
     if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));
     return article;
   }
-  function paintState(data){
+  function paintState(data){document.getElementById("personalMessenger").hidden=!data.personalMessengerAvailable;
     if(data.messages)lastMessages=data.messages;
     var list=Object.hasOwn(data,"tasks")?data.tasks:[];
     var signature=JSON.stringify([lastMessages,list]);if(signature===lastTasks)return;
