@@ -1,6 +1,7 @@
 import { personalMessengerApi, recoverPersonalMessenger } from './lib/messenger-personal';
 import { expireTtsClips } from './lib/glassbox-tts';
 import { glassboxApi } from './lib/glassbox';
+import { workspaceApi } from './lib/workspace';
 import { expireGlassboxEvents } from './lib/glassbox-events';
 import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
@@ -478,6 +479,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/client/messenger-personal") return personalMessengerApi(request, env, user);
   if (user.role === "employee" && path !== "/api/client/support") return json({ error: "Forbidden" }, 403);
   if (path === "/api/client/glassbox" || path.startsWith("/api/client/glassbox/")) return glassboxApi(request,env,user,false);
+  if (path === "/api/client/workspace" || path.startsWith("/api/client/workspace/")) return workspaceApi(request,env,user,url);
   if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
   if (path === '/api/client/subscription' || path.startsWith('/api/client/subscription/')) {
     return subscriptionApi(request, env, url, user);
