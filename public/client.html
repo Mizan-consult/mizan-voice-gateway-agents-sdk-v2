@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f6f9">
 <title>بوابة المنشأة — Mizan Voice AI</title>
 <link rel="stylesheet" href="/css/dashboard.css">
 <link rel="stylesheet" href="/css/workspace.css">
 </head>
 <body data-tour-context="client">
-<div id="toast" class="toast-banner">تم الحفظ بنجاح</div>
+<a class="ws-skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
+<div id="toast" class="toast-banner" role="status" aria-live="polite">تم الحفظ بنجاح</div>
 <div class="app">
   <aside class="sb client-sidebar">
     <a href="/" class="lg">
@@ -30,6 +32,10 @@
       <a class="nv" data-page="calls" href="#page-calls" onclick="showPage('calls', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg>
         المكالمات
+      </a>
+      <a class="nv" data-page="activity" href="#page-activity" onclick="showPage('activity', this); return false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 4 14 2.5-7h5"></path></svg>
+        سجل النشاط
       </a>
       <div class="nv-divider">المساعد والاشتراك</div>
       <a class="nv" data-page="knowledge" href="#page-knowledge" onclick="showPage('knowledge', this); return false">
@@ -106,7 +112,7 @@
       </div>
     </dialog>
 
-    <main class="ct">
+    <main class="ct" id="main-content" tabindex="-1">
       <!-- 1. OVERVIEW -->
       <div id="page-overview" class="page active">
         <div class="hd">
@@ -278,6 +284,37 @@
           <details id="cd-transcript"><summary>تفاصيل الحوار المحمية</summary><div id="cd-turns" style="max-height:28rem;overflow:auto"></div></details>
         </div>
       </div>
+
+      <!-- AGENT ACTIVITY (Glass Box JSON API) -->
+      <section id="page-activity" class="page" hidden aria-labelledby="activity-heading">
+        <div class="hd">
+          <div><h1 id="activity-heading" tabindex="-1">سجل النشاط</h1><p>عرض تفاعلي للأدلة المحفوظة: العمليات، الإيصالات، المحادثات والنواتج. لا يعرض تفكير النموذج.</p></div>
+          <div class="workspace-controls">
+            <button id="activity-refresh" type="button">تحديث</button>
+            <a class="btn o" href="/api/client/glassbox/workspace">العرض الكامل · Glass Box</a>
+          </div>
+        </div>
+        <div class="ws-toolbar">
+          <div class="ws-segmented" role="group" aria-label="نوع السجل" id="activity-kinds">
+            <button type="button" data-activity-kind="call" aria-pressed="true">المكالمات</button>
+            <button type="button" data-activity-kind="message" aria-pressed="false">الرسائل</button>
+            <button type="button" data-activity-kind="task" aria-pressed="false">المهام</button>
+            <button type="button" data-activity-kind="request" aria-pressed="false">الطلبات</button>
+          </div>
+          <form class="ws-search" id="activity-search" role="search">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+            <input id="activity-query" type="search" dir="ltr" autocomplete="off" maxlength="180" placeholder="معرّف السجل" aria-label="بحث بمعرّف السجل">
+            <button class="ws-btn" type="submit" data-variant="secondary" data-size="sm">بحث</button>
+          </form>
+        </div>
+        <p class="ws-help">البحث يعمل على معرّف السجل فقط (مثل <bdi class="ws-mono">call:…</bdi>)، وليس على نص المحادثة. كل بطاقة تعرض ما حُفظ فعلًا من الخادم لهذه المنشأة.</p>
+        <p id="activity-status" class="ws-meta" role="status" aria-live="polite"></p>
+        <div id="activity-alert"></div>
+        <div id="activity-list" class="ws-op-list"></div>
+        <div class="ws-cluster" style="justify-content:center">
+          <button id="activity-more" class="btn o" type="button" hidden>تحميل سجلات أقدم</button>
+        </div>
+      </section>
 
       <!-- 4. KNOWLEDGE BASE -->
       <div id="page-knowledge" class="page" hidden>
@@ -547,6 +584,7 @@
 <script src="/js/onboarding.js"></script>
 <script src="/js/product-portal.js"></script>
 <script src="/js/workspace.js"></script>
+<script src="/js/workspace-activity.js"></script>
 <script src="/js/search-ui.js"></script>
 <script src="/js/zoho-integrations.js"></script>
 <script>
@@ -589,9 +627,9 @@ function showPage(name, navEl, updateLocation = true) {
     heading?.focus({preventScroll:true});
   }
 
-  if (name === 'overview' || name === 'calls' || name === 'clients') loadOverview();
+  if (name === 'overview' || name === 'calls' || name === 'clients' || name === 'performance') loadOverview();
   if (name === 'clients') { loadContacts(); loadFollowups(); loadBusiness(); }
-  if (name === 'performance') loadOverview();
+  if (name === 'activity') window.MizanActivity?.load();
   if (name === 'analytics') window.MizanWorkspace?.loadAnalytics();
   if (name === 'billing') { loadBillingUsage(); window.MizanProduct?.loadSubscription(); }
   if (name === 'inbox') window.MizanProduct?.loadInbox();
@@ -616,7 +654,18 @@ function clearDeviceCredentials() {
 let deviceBusy = false;
 async function manageVoiceDevice(id, op) {
   if (deviceBusy) return;
-  if (id && !window.confirm(op === 'rotate' ? 'تجديد السر يلغي بيانات الربط القديمة. هل تريد المتابعة؟' : 'إلغاء ربط الجهاز يمنع مكالمات جديدة. هل تريد المتابعة؟')) return;
+  if (id) {
+    const confirmed = window.MizanUI?.confirm ? await window.MizanUI.confirm({
+      title: op === 'rotate' ? 'تجديد سر الجهاز' : 'إلغاء ربط الجهاز',
+      message: op === 'rotate'
+        ? 'السر الحالي هيتلغي، وأي تطبيق مربوط بالسر القديم مش هيقدر يعمل مكالمات جديدة.'
+        : 'إلغاء الربط يمنع مكالمات جديدة من الجهاز ده. تقدر تسجّل جهاز جديد بعد كده.',
+      confirmLabel: op === 'rotate' ? 'جدّد السر' : 'ألغِ الربط',
+      cancelLabel: 'رجوع',
+      tone: op === 'rotate' ? undefined : 'danger'
+    }) : window.confirm(op === 'rotate' ? 'تجديد السر يلغي بيانات الربط القديمة. هل تريد المتابعة؟' : 'إلغاء ربط الجهاز يمنع مكالمات جديدة. هل تريد المتابعة؟');
+    if (!confirmed) return;
+  }
   deviceBusy = true;
   clearDeviceCredentials();
   const status = document.getElementById('device-status');

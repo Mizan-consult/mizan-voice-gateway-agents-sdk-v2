@@ -2,164 +2,371 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0B2D4B">
-<title>مساعدك</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f9">
+<title>مساعدك — Mizan Workspace</title>
 <link rel="stylesheet" href="/css/site.css">
+<link rel="stylesheet" href="/css/workspace.css">
 <style>
-  .sp-wrap{max-width:44rem;margin:0 auto;padding:16px;min-height:100vh;display:flex;flex-direction:column;gap:12px}
-  .sp-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid rgba(0,0,0,.1);padding-bottom:10px}
-  .sp-head h1{font-size:1.15rem;margin:0}
-  .sp-head a{font-size:.85rem;opacity:.7;text-decoration:none}
-  .sp-log{flex:1;display:flex;flex-direction:column;gap:10px;padding:8px 0;overflow-y:auto}
-  .sp-msg{max-width:85%;padding:10px 14px;border-radius:14px;line-height:1.85;font-size:.95rem;white-space:pre-wrap;word-break:break-word}
-  .sp-msg.tenant{align-self:flex-start;background:#0B2D4B;color:#fff;border-bottom-right-radius:4px}
-  .sp-msg.mizan{align-self:flex-end;background:#EEF3F7;color:#0B2D4B;border-bottom-left-radius:4px}
-  .sp-empty{opacity:.6;font-size:.9rem;text-align:center;padding:24px 0;line-height:1.9}
-  .sp-form{display:flex;gap:8px;align-items:flex-end;border-top:1px solid rgba(0,0,0,.1);padding-top:12px}
-  .sp-form textarea{flex:1;resize:none;min-height:46px;max-height:140px;padding:12px;border-radius:12px;border:1px solid rgba(0,0,0,.18);font:inherit;font-size:.95rem}
-  .sp-form button{min-height:46px;padding:0 20px;border-radius:12px;border:0;background:#0B2D4B;color:#fff;font:inherit;font-size:.95rem;cursor:pointer}
-  .sp-form button[disabled]{opacity:.5;cursor:default}
-  .sp-tasks{display:flex;flex-direction:column;gap:8px}
-  .sp-tasks[hidden],.sp-proposal[hidden]{display:none}
-  .sp-task{margin:0;border:1px solid rgba(11,45,75,.22);border-radius:12px;padding:10px 14px;background:#fff}
-  .sp-task h2{font-size:.9rem;margin:0 0 5px}
-  .sp-task p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0;font-size:.9rem;line-height:1.7}
-  .sp-task small{display:block;overflow-wrap:anywhere;opacity:.7}
-  .sp-proposal button{min-height:42px;border:0;border-radius:10px;background:#0B2D4B;color:white;font:inherit;padding:8px 15px;cursor:pointer}
-  .sp-msg .sp-download,.sp-task .sp-download{margin-top:8px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;padding:5px 9px;font:inherit;font-size:.78rem;cursor:pointer}
-  .sp-report-table{overflow-x:auto;margin:8px 0}.sp-report-table table{border-collapse:collapse;width:100%;font-size:.85rem}.sp-report-table td,.sp-report-table th{border:1px solid rgba(11,45,75,.22);padding:6px;text-align:start}.sp-msg h3,.sp-task h3{margin:8px 0 4px;font-size:1rem}.sp-msg p{margin:4px 0;white-space:pre-wrap}
-  .sp-note{font-size:.8rem;opacity:.6;text-align:center;line-height:1.8}
+  body[data-workspace-surface="support"]{margin:0;min-height:100dvh;background:var(--ws-bg);color:var(--ws-ink);font-family:var(--ws-font);line-height:var(--ws-leading)}
+  .sp-shell{max-width:62rem;margin-inline:auto;padding:clamp(10px,2.5vw,22px);min-height:100dvh;display:flex;flex-direction:column;gap:12px}
+  .sp-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-block-end:10px;border-block-end:1px solid var(--ws-line)}
+  .sp-brand{display:flex;align-items:center;gap:10px;min-width:0}
+  .sp-brand-mark{display:grid;place-items:center;inline-size:38px;block-size:38px;border-radius:11px;background:linear-gradient(145deg,var(--ws-brand),var(--ws-accent));color:#fff;font-weight:800;font-size:18px;flex:none}
+  .sp-brand h1{margin:0;font-size:var(--ws-text-lg);line-height:1.3;color:var(--ws-ink)}
+  .sp-brand p{margin:0;color:var(--ws-muted);font-size:var(--ws-text-xs)}
+  .sp-head nav{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+  #connection-state[data-tone="ok"]{color:var(--ws-ok)}
+  #connection-state[data-tone="danger"]{color:var(--ws-danger)}
+  .sp-composer-footer [data-warn="true"]{color:var(--ws-warn);font-weight:700}
+  .sp-main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+  .sp-chat{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;background:var(--ws-panel);border:1px solid var(--ws-line);border-radius:var(--ws-radius-lg);padding:clamp(8px,1.6vw,14px);box-shadow:var(--ws-shadow-1)}
+  .sp-log{flex:1;min-height:min(52vh,26rem);max-height:calc(100dvh - 21rem);overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px;scroll-behavior:smooth;overscroll-behavior:contain}
+  .sp-msg{max-width:min(88%,46rem);padding:10px 13px;border-radius:var(--ws-radius-md);border:1px solid var(--ws-line);background:var(--ws-panel-3);color:var(--ws-ink-2);line-height:1.8;font-size:var(--ws-text-md);overflow-wrap:anywhere}
+  .sp-msg.tenant{align-self:flex-start;background:var(--ws-brand);color:#fff;border-color:var(--ws-brand);border-start-start-radius:var(--ws-radius-xs)}
+  .sp-msg.mizan{align-self:flex-end;background:var(--ws-panel);border-start-end-radius:var(--ws-radius-xs)}
+  .sp-msg .sp-msg-meta{display:flex;align-items:center;gap:8px;font-size:var(--ws-text-2xs);font-weight:700;margin-block-end:4px;opacity:.75}
+  .sp-msg.tenant .sp-msg-meta{color:#d9f2f5}
+  .sp-msg.mizan .sp-msg-meta{color:var(--ws-accent-soft-ink)}
+  .sp-msg p{margin:4px 0;white-space:pre-wrap}
+  .sp-msg h3{margin:8px 0 4px;font-size:var(--ws-text-md);color:inherit}
+  .sp-task.sp-msg{align-self:stretch;max-width:100%;border-start-end-radius:var(--ws-radius-md);background:var(--ws-panel);border:1px solid var(--ws-line);border-inline-start:3px solid var(--ws-neutral);border-radius:var(--ws-radius-md);padding:12px 14px}
+  .sp-task[data-state="running"],.sp-task[data-state="publishing"]{border-inline-start-color:var(--ws-info)}
+  .sp-task[data-state="review"],.sp-task[data-state="blocked"],.sp-task[data-state="check_delivery"]{border-inline-start-color:var(--ws-warn)}
+  .sp-task[data-state="approved"],.sp-task[data-state="published"]{border-inline-start-color:var(--ws-ok)}
+  .sp-task[data-state="failed"]{border-inline-start-color:var(--ws-danger)}
+  .sp-task-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+  .sp-task h2{margin:0;font-size:var(--ws-text-md);color:var(--ws-ink)}
+  .sp-task-meta{margin:4px 0;color:var(--ws-muted);font-size:var(--ws-text-2xs);display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center}
+  .sp-task-failure{margin:8px 0;padding:8px 10px;border-radius:var(--ws-radius-sm);background:var(--ws-danger-soft);color:var(--ws-danger);font-size:var(--ws-text-xs);font-weight:600}
+  .sp-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-block-start:8px}
+  .sp-download{margin:0;border:1px solid var(--ws-line-strong);border-radius:var(--ws-radius-xs);background:var(--ws-panel);color:var(--ws-ink-2);padding:5px 10px;font:600 var(--ws-text-2xs) var(--ws-font);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:4px;min-height:30px}
+  .sp-download:hover{border-color:var(--ws-accent);color:var(--ws-accent-soft-ink);background:var(--ws-accent-soft)}
+  .sp-download:disabled{opacity:.55;cursor:not-allowed}
+  .sp-report-table{overflow-x:auto;margin:8px 0;border:1px solid var(--ws-line);border-radius:var(--ws-radius-sm)}
+  .sp-report-table table{border-collapse:collapse;width:100%;font-size:var(--ws-text-xs)}
+  .sp-report-table td,.sp-report-table th{border:1px solid var(--ws-line);padding:6px 8px;text-align:start}
+  .sp-report-table th{background:var(--ws-panel-3);color:var(--ws-muted)}
+  .sp-empty{display:grid;justify-items:center;gap:8px;margin:auto;padding:32px 16px;text-align:center;color:var(--ws-muted);line-height:1.9;font-size:var(--ws-text-sm);max-width:34rem}
+  .sp-empty strong{color:var(--ws-ink);font-size:var(--ws-text-md)}
+  .sp-empty .ws-empty-icon{margin-block-end:2px}
+  .sp-proposal{border:1px solid color-mix(in srgb,var(--ws-gold) 34%,var(--ws-line));border-inline-start:4px solid var(--ws-gold);border-radius:var(--ws-radius-md);background:var(--ws-gold-soft);padding:12px 14px;display:grid;gap:8px}
+  .sp-proposal[hidden],.sp-tasks[hidden]{display:none!important}
+  .sp-proposal h2{margin:0;font-size:var(--ws-text-md);color:var(--ws-ink)}
+  .sp-proposal blockquote{margin:0;padding:8px 12px;border-inline-start:3px solid var(--ws-line-strong);background:var(--ws-panel);border-radius:var(--ws-radius-sm);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--ws-text-sm)}
+  .sp-proposal .ws-kv-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
+  .sp-tasks{display:grid;gap:8px}
+  .sp-note{font-size:var(--ws-text-2xs);opacity:.8;text-align:center;line-height:1.8;margin:0;color:var(--ws-muted)}
+  .sp-composer{display:grid;gap:6px;border:1px solid var(--ws-line);border-radius:var(--ws-radius-md);background:var(--ws-panel);padding:8px}
+  .sp-composer:focus-within{border-color:var(--ws-accent);box-shadow:var(--ws-focus)}
+  .sp-composer textarea{border:0!important;box-shadow:none!important;background:transparent!important;min-height:44px;max-height:11rem;resize:none;padding:6px 8px!important}
+  .sp-composer-footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;justify-content:space-between;color:var(--ws-muted);font-size:var(--ws-text-2xs)}
+  .sp-composer-footer .sp-hint{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+  .sp-jump{position:static;align-self:center;margin-block-start:-4px}
+  @media(max-width:640px){
+    .sp-log{max-height:calc(100dvh - 19rem);min-height:40vh}
+    .sp-msg{max-width:94%}
+    .sp-head nav .ws-btn{padding:5px 8px}
+  }
+  @media(prefers-reduced-motion:reduce){.sp-log{scroll-behavior:auto}}
 </style>
 </head>
-<body>
-<div class="sp-wrap">
-  <div class="sp-head"><h1>مساعدك</h1><a id="personalMessenger" hidden href="/api/client/messenger-personal?view=page">الشات المتصل بماسنجر</a><a href="/client">لوحة الحساب</a></div>
-  <div class="sp-log" id="log" role="log" aria-live="polite"><div class="sp-empty">لسه مفيش كلام.<br>اكتب اللي محتاجه.</div></div>
-  <section class="sp-tasks" id="tasks" aria-label="حالة المهام الحالية" aria-live="polite" hidden></section>
-  <section class="sp-task sp-proposal" id="proposal" hidden></section>
-  <form class="sp-form" id="form">
-    <textarea id="body" maxlength="2000" aria-label="رسالتك" placeholder="اكتب رسالتك" required></textarea>
-    <button id="send" type="submit">ابعت</button>
-  </form>
-  <p class="sp-note">ده مساعدك إنت. راجع المسودات قبل استخدامها. ابعد عن كتابة بيانات العملاء الخاصة في الشات.</p>
+<body data-workspace-surface="support">
+<div class="sp-shell">
+  <header class="sp-head">
+    <div class="sp-brand">
+      <span class="sp-brand-mark" aria-hidden="true">م</span>
+      <div>
+        <h1>مساعدك</h1>
+        <p id="connection-state" role="status" aria-live="polite">جاري الاتصال…</p>
+      </div>
+    </div>
+    <nav aria-label="روابط سريعة">
+      <a class="ws-btn" data-variant="ghost" data-size="sm" href="/client">لوحة الحساب</a>
+      <a class="ws-btn" data-variant="ghost" data-size="sm" href="/client#page-activity">سجل النشاط</a>
+      <a id="personalMessenger" class="ws-btn" data-variant="ghost" data-size="sm" hidden href="/api/client/messenger-personal?view=page">الشات المتصل بماسنجر</a>
+    </nav>
+  </header>
+
+  <main class="sp-main">
+    <section class="sp-chat" aria-label="محادثة المساعد">
+      <div class="sp-log" id="log" role="log" aria-live="polite" aria-relevant="additions text" tabindex="0">
+        <div class="sp-empty"><strong>لسه مفيش كلام</strong><span>اكتب اللي محتاجه وابعت. المساعد بيقدر يجهّز تقارير، يقترح مهام، ويجهّز مسودات — والتنفيذ بيحتاج تأكيدك.</span></div>
+      </div>
+      <button id="jump-latest" class="ws-jump sp-jump" type="button" hidden>رسائل جديدة ↓</button>
+      <section class="sp-tasks" id="tasks" aria-label="حالة المهام الحالية" aria-live="polite" hidden></section>
+      <section class="sp-proposal" id="proposal" role="region" aria-label="طلب موافقة" hidden></section>
+      <p id="composer-error" class="ws-alert" role="alert" hidden></p>
+      <form class="sp-composer" id="form">
+        <label class="ws-sr-only" for="body">رسالتك</label>
+        <textarea id="body" maxlength="2000" placeholder="اكتب رسالتك لميزان…" required></textarea>
+        <div class="sp-composer-footer">
+          <span class="sp-hint"><span class="ws-kbd">Enter</span> إرسال <span class="ws-kbd">Shift+Enter</span> سطر جديد</span>
+          <span id="char-count" aria-hidden="true">0 / 2000</span>
+          <button class="ws-btn" id="send" type="submit" data-variant="primary">ابعت</button>
+        </div>
+      </form>
+      <p class="sp-note">ده مساعدك إنت. راجع المسودات قبل استخدامها. ابعد عن كتابة بيانات العملاء الخاصة في الشات.</p>
+    </section>
+  </main>
 </div>
+<script src="/js/workspace.js"></script>
 <script>
 (function(){
-  var log=document.getElementById("log"),form=document.getElementById("form"),body=document.getElementById("body"),send=document.getElementById("send");
-  var tasks=document.getElementById("tasks"),proposal=document.getElementById("proposal");
-  var lastId=-1,busy=false,lastTasks="",requestVersion=0,loading=false,lastMessages=[];
-  function download(text,filename){var u=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));var a=document.createElement("a");a.href=u;a.download=filename;a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000)}
-  function downloadButton(parent,text,name){var b=node("button","تنزيل النص");b.type="button";b.className="sp-download";b.addEventListener("click",function(){download(text,name)});parent.append(b)}
-  function reportFile(parent,kind,id){var a=node("a","تنزيل تقرير منسق");a.className="sp-download";a.style.display="inline-block";a.style.textDecoration="none";a.href="/api/client/support?artifact="+encodeURIComponent(kind)+"&id="+encodeURIComponent(id);a.download="mizan-report.html";parent.append(a)}
+  'use strict';
+  var log=document.getElementById('log'),form=document.getElementById('form'),body=document.getElementById('body'),send=document.getElementById('send');
+  var tasks=document.getElementById('tasks'),proposal=document.getElementById('proposal');
+  var jump=document.getElementById('jump-latest'),connection=document.getElementById('connection-state');
+  var composerError=document.getElementById('composer-error'),counter=document.getElementById('char-count');
+  var lastId=-1,busy=false,lastSignature='',requestVersion=0,loading=false,lastMessages=[],stick=true,unseen=0,composing=false,firstLoad=true;
+  var MAX=2000;
+  var dateFmt=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'});
+  var timeFmt=new Intl.DateTimeFormat('ar-EG',{timeStyle:'short'});
+  var channelLabels={telegram:'تليجرام',messenger:'ماسنجر',whatsapp:'واتساب'};
+  var taskTones={queued:'neutral',running:'info',review:'warn',approved:'ok',rejected:'neutral',failed:'danger',blocked:'warn',publishing:'info',check_delivery:'warn',published:'ok'};
+
+  function node(tag,text,cls){var el=document.createElement(tag);if(text!==undefined&&text!==null)el.textContent=String(text);if(cls)el.className=cls;return el}
+  function bdi(text,cls){var el=node('bdi',text,cls||'ws-mono');el.dir='auto';return el}
+  function badge(text,tone){var el=node('span',text,'ws-badge');el.dataset.tone=tone||'neutral';return el}
+  function dateTime(value){if(value===undefined||value===null)return 'غير متاح';var d=new Date(Number(value)*1000);return Number.isFinite(d.getTime())?dateFmt.format(d):'غير متاح'}
+  function timeShort(value){var d=new Date(Number(value)*1000);return Number.isFinite(d.getTime())?timeFmt.format(d):''}
+  function setConnection(text,tone){connection.textContent=text;if(tone)connection.dataset.tone=tone;else delete connection.dataset.tone}
+  function setComposerError(message,tone){composerError.textContent=message||'';composerError.hidden=!message;composerError.dataset.tone=tone||'danger'}
+  function isNearBottom(){return log.scrollHeight-log.scrollTop-log.clientHeight<120}
+  function scrollToLatest(smooth){if(smooth)log.scrollTo({top:log.scrollHeight,behavior:'smooth'});else log.scrollTop=log.scrollHeight;stick=true;unseen=0;jump.hidden=true}
+  function updateJump(){jump.hidden=!unseen;if(unseen)jump.textContent='رسائل جديدة ('+new Intl.NumberFormat('ar-EG').format(unseen)+') ↓'}
+  function updateCounter(){var n=body.value.length;counter.textContent=new Intl.NumberFormat('ar-EG').format(n)+' / 2000';counter.dataset.warn=String(n>=MAX*.9)}
+  function autoGrow(){body.style.height='auto';body.style.height=Math.min(body.scrollHeight,176)+'px'}
+
+  function download(text,filename){var u=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));var a=document.createElement('a');a.href=u;a.download=filename;a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000)}
+  function downloadButton(parent,text,name){var b=node('button','تنزيل النص','sp-download');b.type='button';b.addEventListener('click',function(){download(text,name)});parent.append(b);return b}
+  function reportFile(parent,kind,id){var a=node('a','تنزيل تقرير منسق','sp-download');a.href='/api/client/support?artifact='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id);a.download='mizan-report.html';parent.append(a);return a}
   function reportText(parent,text){
     var lines=String(text).split(/\r?\n/);for(var i=0;i<lines.length;i++){
       var line=lines[i];if(!line.trim())continue;
-      if(/^#{1,4} +/.test(line)){parent.append(node("h3",line.replace(/^#{1,4} +/,"")));continue}
-      var cells=function(s){return s.trim().replace(/^\||\|$/g,"").split("|").map(function(c){return c.trim()})};
-      if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])&&cells(line).length>1&&cells(line).length===cells(lines[i+1]).length&&cells(lines[i+1]).every(function(c){return /^:?-{3,}:?$/.test(c)})){
-        var wrap=document.createElement("div"),table=document.createElement("table"),tr=document.createElement("tr");wrap.className="sp-report-table";cells(line).forEach(function(c){tr.append(node("th",c))});table.append(tr);var n=cells(line).length;i++;
-        while(i+1<lines.length&&lines[i+1].includes("|")&&cells(lines[i+1]).length===n){tr=document.createElement("tr");cells(lines[++i]).forEach(function(c){tr.append(node("td",c))});table.append(tr)}wrap.append(table);parent.append(wrap);continue;
+      if(/^#{1,4} +/.test(line)){parent.append(node('h3',line.replace(/^#{1,4} +/,'')));continue}
+      var cells=function(s){return s.trim().replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim()})};
+      if(line.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])&&cells(line).length>1&&cells(line).length===cells(lines[i+1]).length&&cells(lines[i+1]).every(function(c){return /^:?-{3,}:?$/.test(c)})){
+        var wrap=node('div',null,'sp-report-table'),table=document.createElement('table'),tr=document.createElement('tr');cells(line).forEach(function(c){tr.append(node('th',c))});table.append(tr);var n=cells(line).length;i++;
+        while(i+1<lines.length&&lines[i+1].includes('|')&&cells(lines[i+1]).length===n){tr=document.createElement('tr');cells(lines[++i]).forEach(function(c){tr.append(node('td',c))});table.append(tr)}wrap.append(table);parent.append(wrap);continue;
       }
-      if(line.includes(" · ")){var rows=[line.split(" · ")],j=i;while(j+1<lines.length&&lines[j+1].split(" · ").length===rows[0].length&&lines[j+1].includes(" · "))rows.push(lines[++j].split(" · "));if(rows.length>1){var box=document.createElement("div"),grid=document.createElement("table");box.className="sp-report-table";rows.forEach(function(row){var tr=document.createElement("tr");row.forEach(function(c){tr.append(node("td",c))});grid.append(tr)});box.append(grid);parent.append(box);i=j;continue}}
-      parent.append(node("p",line));
+      if(line.includes(' · ')){var rows=[line.split(' · ')],j=i;while(j+1<lines.length&&lines[j+1].split(' · ').length===rows[0].length&&lines[j+1].includes(' · '))rows.push(lines[++j].split(' · '));if(rows.length>1){var box=node('div',null,'sp-report-table'),grid=document.createElement('table');rows.forEach(function(row){var tr2=document.createElement('tr');row.forEach(function(c){tr2.append(node('td',c))});grid.append(tr2)});box.append(grid);parent.append(box);i=j;continue}}
+      parent.append(node('p',line));
     }
   }
-  function node(tag,text){var el=document.createElement(tag);el.textContent=text;return el}
+
   function taskCard(task){
-    var article=document.createElement("article");article.className="sp-task sp-msg mizan";
-    article.append(node("h2",task.label+" — "+task.stateLabel));
-    article.append(node("small","معرّف المهمة: "+task.id));
-    if(task.failure_code)article.append(node("p","سبب الحالة: "+task.failureLabel+" ("+task.failure_code+")"));
-    if(task.result){reportText(article,task.result);downloadButton(article,task.result,"mizan-task-"+task.id+".txt");reportFile(article,"task",task.id);
-      if(task.acknowledged)article.append(node("small","تم تأكيد استلامك للنتيجة"));
-      else{var ack=node("button","تأكيد الاستلام");ack.type="button";ack.className="sp-download";ack.addEventListener("click",function(){if(busy||ack.disabled)return;ack.disabled=true;fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:{action:"acknowledge",id:task.id}})}).then(function(r){if(!r.ok)throw Error("receipt");return r.json()}).then(function(){lastTasks="";load()}).catch(function(){ack.disabled=false;article.append(node("small","تعذر تأكيد الاستلام. حاول مرة أخرى."))})});article.append(ack)}
+    var article=node('article',null,'sp-task sp-msg mizan');article.dataset.state=String(task.state||'');
+    var head=node('div',null,'sp-task-head');
+    var title=node('h2',task.label+' — '+(task.stateLabel||task.state));title.id='task-title-'+task.id;
+    article.setAttribute('aria-labelledby',title.id);
+    var tone=task.state==='published'?(task.delivery_id?'ok':'warn'):(taskTones[task.state]||'neutral');
+    head.append(title,badge(task.delivery_id?'تم التسليم':(task.stateLabel||task.state),tone));
+    article.append(head);
+    var meta=node('p',null,'sp-task-meta');
+    meta.append(node('span','معرّف المهمة '),bdi(task.id));
+    if(task.created_at)meta.append(node('span','· أُنشئت '+dateTime(task.created_at)));
+    if(task.touched)meta.append(node('span','· آخر تحديث '+dateTime(task.touched)));
+    article.append(meta);
+    if(task.failure_code){var failure=node('p','سبب الحالة: '+(task.failureLabel||task.failure_code)+' ('+task.failure_code+')','sp-task-failure');failure.setAttribute('role','alert');article.append(failure)}
+    if(task.result){
+      reportText(article,task.result);
+      var actions=node('div',null,'sp-actions');
+      downloadButton(actions,task.result,'mizan-task-'+task.id+'.txt');
+      reportFile(actions,'task',task.id);
+      if(task.acknowledged){actions.append(node('span','تم تأكيد استلامك للنتيجة','ws-meta'))}
+      else{
+        var ack=node('button','تأكيد الاستلام','sp-download');ack.type='button';
+        ack.addEventListener('click',function(){
+          if(busy||ack.disabled)return;ack.disabled=true;
+          fetch('/api/client/support',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:{action:'acknowledge',id:task.id}})})
+            .then(function(r){if(!r.ok)throw Error('receipt');return r.json()})
+            .then(function(){lastSignature='';load()})
+            .catch(function(){ack.disabled=false;actions.append(node('span','تعذر تأكيد الاستلام. حاول مرة أخرى.','ws-error-text'))});
+        });
+        actions.append(ack);
+      }
+      article.append(actions);
     }
-    if(task.delivery_id)article.append(node("small","إيصال مسجل: "+task.delivery_id));
+    if(task.delivery_id){var receipt=node('p',null,'ws-meta');receipt.append(node('span','إيصال مسجل: '),bdi(task.delivery_id));article.append(receipt)}
+    if(task.state==='failed'&&!task.delivery_id&&['execution_failed','execution_timeout','empty_result'].indexOf(task.failure_code)>=0){
+      var retry=node('button','إعادة المحاولة','sp-download');retry.type='button';
+      retry.addEventListener('click',function(){
+        if(busy)return;retry.disabled=true;
+        submit({task:{action:'retry',id:task.id}}).then(function(ok){if(!ok)retry.disabled=false});
+      });
+      var retryRow=node('div',null,'sp-actions');retryRow.append(retry);article.append(retryRow);
+    }
     return article;
   }
-  function paintState(data){document.getElementById("personalMessenger").hidden=!data.personalMessengerAvailable;
+
+  function messageView(message){
+    var bubble=node('div',null,'sp-msg '+(message.role==='tenant'?'tenant':'mizan'));
+    bubble.dataset.role=message.role;
+    var meta=node('div',null,'sp-msg-meta');
+    meta.append(node('span',message.role==='tenant'?'أنت':'ميزان'));
+    if(message.createdAt)meta.append(node('time',timeShort(message.createdAt)));
+    bubble.append(meta);
+    if(message.role==='tenant'){
+      var text=node('p',message.body);text.dir='auto';bubble.append(text);
+    }else{
+      reportText(bubble,message.body);
+      if(String(message.body).startsWith('## ')){
+        var actions=node('div',null,'sp-actions');
+        downloadButton(actions,message.body,'mizan-report-'+message.id+'.txt');
+        reportFile(actions,'message',message.id);
+        bubble.append(actions);
+      }
+    }
+    return bubble;
+  }
+
+  function emptyState(){
+    var box=node('div',null,'sp-empty');
+    var icon=node('div',null,'ws-empty-icon');icon.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5z"></path></svg>';
+    box.append(icon,node('strong','لسه مفيش كلام'),node('span','اكتب اللي محتاجه وابعت. المساعد بيقدر يجهّز تقارير، يقترح مهام، ويجهّز مسودات — والتنفيذ بيحتاج تأكيدك.'));
+    return box;
+  }
+
+  function paintState(data){
+    if(data.personalMessengerAvailable!==undefined)document.getElementById('personalMessenger').hidden=!data.personalMessengerAvailable;
     if(data.messages)lastMessages=data.messages;
-    var list=Object.hasOwn(data,"tasks")?data.tasks:[];
-    var signature=JSON.stringify([lastMessages,list]);if(signature===lastTasks)return;
-    lastTasks=signature;
-    var nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;
+    var list=Object.hasOwn(data,'tasks')?data.tasks:[];
+    var signature=JSON.stringify([lastMessages,list]);
+    if(signature===lastSignature)return;
+    lastSignature=signature;
+    var nearBottom=stick||isNearBottom();
+    var previousLastId=lastId;
     log.replaceChildren();tasks.replaceChildren();tasks.hidden=true;
-    var pending=Array.isArray(list)?list.slice().sort(function(a,b){return a.created_at-b.created_at||a.id.localeCompare(b.id)}):[];
+    var pending=Array.isArray(list)?list.slice().sort(function(a,b){return a.created_at-b.created_at||String(a.id).localeCompare(String(b.id))}):[];
     // Match a stored creation/status receipt when available; legacy tasks stay
     // at their original chronological position, never at the end of every turn.
     var anchors=new Map();
-    pending.forEach(function(task){var m=lastMessages.find(function(m){return m.role==="mizan"&&m.body.startsWith(task.label+" — ")&&m.body.includes(task.id)});if(m)anchors.set(task.id,m.id)});
-    lastMessages.forEach(function(m){
-      pending=pending.filter(function(task){if(anchors.has(task.id)||task.created_at>=m.createdAt)return true;log.append(taskCard(task));return false});
-      var anchored=pending.filter(function(task){return anchors.get(task.id)===m.id});
-      if(anchored.length){anchored.forEach(function(task){log.append(taskCard(task))});pending=pending.filter(function(task){return !anchored.includes(task)});return}
-      if(m.role==="tenant"&&m.body.startsWith("[task-received] "))return;
-      var div=document.createElement("div");div.className="sp-msg "+(m.role==="tenant"?"tenant":"mizan");
-      if(m.role==="tenant")div.textContent=m.body;else{reportText(div,m.body);if(m.body.startsWith("## ")){downloadButton(div,m.body,"mizan-report-"+m.id+".txt");reportFile(div,"message",m.id)}}
-      log.append(div);
+    pending.forEach(function(task){var m=lastMessages.find(function(msg){return msg.role==='mizan'&&String(msg.body).startsWith(task.label+' — ')&&String(msg.body).includes(task.id)});if(m)anchors.set(task.id,m.id)});
+    lastMessages.forEach(function(message){
+      pending=pending.filter(function(task){
+        if(anchors.has(task.id)||task.created_at>=message.createdAt)return true;
+        log.append(taskCard(task));
+        return false;
+      });
+      var anchored=pending.filter(function(task){return anchors.get(task.id)===message.id});
+      if(anchored.length){anchored.forEach(function(task){log.append(taskCard(task))});pending=pending.filter(function(task){return anchored.indexOf(task)<0});return}
+      if(message.role==='tenant'&&String(message.body).startsWith('[task-received] '))return;
+      log.append(messageView(message));
     });
     pending.forEach(function(task){log.append(taskCard(task))});
-    if(list===null){tasks.hidden=false;tasks.append(node("p","تعذر التحقق من حالة المهام الآن."))}
-    if(!lastMessages.length&&!pending.length)log.append(node("p","لسه مفيش كلام. اكتب اللي محتاجه."));
-    if(nearBottom||lastId!==lastMessages.at(-1)?.id)log.scrollTop=log.scrollHeight;
-    lastId=lastMessages.at(-1)?.id??-1;
+    if(list===null){tasks.hidden=false;tasks.append(node('p','تعذر التحقق من حالة المهام الآن.','ws-alert'))}
+    if(!lastMessages.length&&!pending.length)log.append(emptyState());
+    if(lastMessages.length>=100)log.prepend(node('p','تُعرض آخر ١٠٠ رسالة فقط؛ الأقدم غير متاح من هذه الصفحة.','ws-meta'));
+    lastId=lastMessages.at(-1)?lastMessages.at(-1).id:-1;
+    if(nearBottom||(firstLoad&&lastId!==-1)){scrollToLatest(false)}
+    else if(lastId!==previousLastId){unseen++;updateJump()}
+    firstLoad=false;
   }
+
   function showProposal(task,messenger,outbound){
-    proposal.replaceChildren();proposal.hidden=!task&&!messenger&&!outbound;
+    proposal.replaceChildren();
+    proposal.hidden=!task&&!messenger&&!outbound;
+    if(proposal.hidden)return;
+    var head=node('div',null,'ws-between');
+    head.append(node('h2','موافقة مطلوبة'),badge('بانتظار تأكيدك','gold'));
+    proposal.append(head);
+    var dismiss=node('button','تجاهل الآن','ws-btn');dismiss.type='button';dismiss.dataset.variant='ghost';dismiss.dataset.size='sm';
+    dismiss.addEventListener('click',function(){proposal.replaceChildren();proposal.hidden=true});
     if(outbound){
-      proposal.append(node("p","رسالة جديدة عبر "+outbound.channel+" إلى "+outbound.recipientLabel));
-      if(outbound.subject)proposal.append(node("p",outbound.subject));
-      proposal.append(node("p",outbound.text));
-      var confirm=node("button","إرسال الرسالة");confirm.type="button";confirm.addEventListener("click",function(){if(!busy)submit({outbound:{id:outbound.id}})});proposal.append(confirm);return;
+      proposal.append(node('p','رسالة جديدة عبر '+(channelLabels[outbound.channel]||outbound.channel)+' إلى '+(outbound.recipientLabel||'المستلم')+'.','ws-small'));
+      if(outbound.subject)proposal.append(node('p',outbound.subject,'ws-strong'));
+      proposal.append(node('blockquote',outbound.text));
+      proposal.append(node('p','لن تُرسل الرسالة إلا بعد الضغط. الإرسال نهائي ولا يمكن التراجع عنه.','ws-help'));
+      var confirm=node('button','أرسل الرسالة','ws-btn');confirm.type='button';confirm.dataset.variant='primary';
+      confirm.addEventListener('click',function(){if(!busy)submit({outbound:{id:outbound.id}})});
+      var row=node('div',null,'ws-cluster');row.append(confirm,dismiss);proposal.append(row);
+      return;
     }
     if(messenger){
-      proposal.append(node("p","رد Messenger المقترح: "+messenger.text));
-      proposal.append(node("small","معرّف الرسالة: "+messenger.id));
-      var approve=node("button","تأكيد إرسال الرد");approve.type="button";
-      approve.addEventListener("click",function(){
-        if(busy||approve.disabled)return;approve.disabled=true;
-        fetch("/api/client/inbox/"+encodeURIComponent(messenger.id),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reply",text:messenger.text})})
-          .then(function(r){return r.json().then(function(d){if(!r.ok)throw Error("reply_unverified");return d})})
-          .then(function(d){proposal.replaceChildren();proposal.append(node("p",d.state==="accepted"?"مزود Messenger قبل الرد. لا يعني أنه قُرئ.":"نتيجة الإرسال غير مؤكدة؛ راجع صندوق الرسائل قبل إعادة المحاولة."));})
-          .catch(function(){proposal.append(node("p","تعذر تأكيد الإرسال؛ راجع حالة الرسالة في صندوق الرسائل قبل إعادة المحاولة."))});
-      });proposal.append(approve);return;
+      proposal.append(node('p','رد Messenger المقترح:','ws-small'));
+      proposal.append(node('blockquote',messenger.text));
+      var meta=node('p',null,'ws-meta');meta.append(node('span','معرّف الرسالة '),bdi(messenger.id));proposal.append(meta);
+      proposal.append(node('p','الرد يُرسل عبر Messenger بعد التأكيد؛ القبول من المزود لا يعني أن العميل قرأه.','ws-help'));
+      var approve=node('button','أرسل الرد عبر Messenger','ws-btn');approve.type='button';approve.dataset.variant='primary';
+      approve.addEventListener('click',function(){
+        if(busy||approve.disabled)return;approve.disabled=true;approve.setAttribute('aria-busy','true');
+        fetch('/api/client/inbox/'+encodeURIComponent(messenger.id),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reply',text:messenger.text})})
+          .then(function(r){return r.json().then(function(d){if(!r.ok)throw Error('reply_unverified');return d})})
+          .then(function(d){
+            proposal.replaceChildren(node('p',d.state==='accepted'?'مزود Messenger قبل الرد. لا يعني أنه قُرئ.':'نتيجة الإرسال غير مؤكدة؛ راجع صندوق الرسائل قبل إعادة المحاولة.','ws-small'));
+          })
+          .catch(function(){approve.disabled=false;approve.removeAttribute('aria-busy');setComposerError('تعذر تأكيد الإرسال؛ راجع حالة الرسالة في صندوق الرسائل قبل إعادة المحاولة.','danger')});
+      });
+      var messengerRow=node('div',null,'ws-cluster');messengerRow.append(approve,dismiss);proposal.append(messengerRow);
+      return;
     }
     if(!task)return;
-    proposal.append(node("p",task.action==="start"?"المطلوب: "+task.brief:"إعادة محاولة المهمة: "+task.id));
-    var button=node("button",task.action==="start"?"ابدأ المهمة":"أكد إعادة المحاولة");
-    button.type="button";button.addEventListener("click",function(){if(!busy)submit({task:task})});
-    proposal.append(button);
+    if(task.action==='start'){
+      proposal.append(node('p','مهمة مقترحة جاهزة للتنفيذ بعد موافقتك.','ws-small'));
+      var facts=node('dl',null,'ws-kv-grid');
+      var skillRow=document.createElement('div');skillRow.append(node('dt','المهارة'),node('dd',task.skill,'ws-mono'));facts.append(skillRow);
+      var briefRow=document.createElement('div');briefRow.append(node('dt','المطلوب'),node('dd',task.brief));facts.append(briefRow);
+      proposal.append(facts);
+    }else{
+      proposal.append(node('p','إعادة محاولة المهمة التالية:','ws-small'));
+      var idRow=node('p',null,'ws-meta');idRow.append(node('span','المعرّف '),bdi(task.id));proposal.append(idRow);
+    }
+    var start=node('button',task.action==='start'?'ابدأ المهمة':'أكد إعادة المحاولة','ws-btn');start.type='button';start.dataset.variant='primary';
+    start.addEventListener('click',function(){if(!busy)submit({task:task})});
+    var taskRow=node('div',null,'ws-cluster');taskRow.append(start,dismiss);proposal.append(taskRow);
   }
+
   function load(){
     if(busy||loading)return;
     loading=true;var version=++requestVersion;
-    fetch("/api/client/support",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-      if(r.status===401){paintState({messages:[],tasks:[]});showProposal(null);location.href="/login.html";return null}
-      if(!r.ok){if(version===requestVersion){paintState({messages:[],tasks:[]});log.textContent="تعذر فتح المحادثة";lastTasks="";showProposal(null)}return null}
+    fetch('/api/client/support',{credentials:'same-origin',cache:'no-store'}).then(function(r){
+      if(r.status===401){showProposal(null);location.href='/login.html';return null}
+      if(!r.ok){if(version===requestVersion){setConnection('تعذر التحديث ('+r.status+') — إعادة المحاولة تلقائيًا','danger');if(!log.querySelector('.sp-msg')&&!log.querySelector('.sp-task'))log.replaceChildren(node('p','تعذر فتح المحادثة. تحقق من الصلاحية أو الاتصال.','ws-alert'))}return null}
       return r.json()
-    }).then(function(d){if(d&&version===requestVersion)paintState(d)}).catch(function(){}).finally(function(){loading=false});
+    }).then(function(d){
+      if(!d||version!==requestVersion)return;
+      paintState(d);
+      setConnection('متصل · آخر تحديث '+timeFmt.format(new Date()),'ok');
+    }).catch(function(){
+      if(version===requestVersion)setConnection('تعذر التحديث — إعادة المحاولة تلقائيًا','danger');
+    }).finally(function(){loading=false});
   }
+
   function submit(payload){
-    if(busy)return;
-    busy=true;requestVersion++;send.disabled=true;send.textContent="...";
-    var button=proposal.querySelector("button");if(button)button.disabled=true;
-    fetch("/api/client/support",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
+    if(busy)return Promise.resolve(false);
+    busy=true;requestVersion++;
+    send.disabled=true;send.setAttribute('aria-busy','true');send.textContent='...';
+    var confirmButtons=proposal.querySelectorAll('button');confirmButtons.forEach(function(b){b.disabled=true});
+    setComposerError('');
+    return fetch('/api/client/support',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
       .then(function(r){return r.json().then(function(d){return {status:r.status,d:d}})})
       .then(function(res){
-        if(res.d&&res.d.messages){body.value="";paintState(res.d);showProposal(res.d.taskProposal,res.d.messengerProposal,res.d.outboundProposal)}
-        else if(res.d&&res.d.error){log.append(node("div",res.d.error))}
+        if(res.d&&res.d.messages){if(payload.body!==undefined){body.value='';autoGrow();updateCounter()}paintState(res.d);showProposal(res.d.taskProposal,res.d.messengerProposal,res.d.outboundProposal);return true}
+        if(res.d&&res.d.error){setComposerError(String(res.d.error),res.status===429?'warn':'danger');return false}
+        setComposerError('تعذر إرسال الطلب. حاول تاني.','danger');return false;
       })
-      .catch(function(){log.append(node("div","تعذر إرسال الطلب. حاول تاني."))})
-      .then(function(){busy=false;send.disabled=false;send.textContent="ابعت";if(button)button.disabled=false});
+      .catch(function(){setComposerError('تعذر إرسال الطلب. تحقق من الاتصال وحاول تاني.','danger');return false})
+      .finally(function(){busy=false;send.disabled=false;send.removeAttribute('aria-busy');send.textContent='ابعت';confirmButtons.forEach(function(b){b.disabled=false});body.focus()});
   }
-  form.addEventListener("submit",function(e){
-    e.preventDefault();
+
+  form.addEventListener('submit',function(event){
+    event.preventDefault();
     var text=body.value.trim();
     if(text&&!busy)submit({body:text});
   });
+  body.addEventListener('input',function(){autoGrow();updateCounter()});
+  body.addEventListener('keydown',function(event){
+    if(event.key==='Enter'&&!event.shiftKey&&!composing&&!event.isComposing){event.preventDefault();form.requestSubmit()}
+  });
+  body.addEventListener('compositionstart',function(){composing=true});
+  body.addEventListener('compositionend',function(){composing=false});
+  log.addEventListener('scroll',function(){stick=isNearBottom();if(stick){unseen=0;jump.hidden=true}});
+  jump.addEventListener('click',function(){scrollToLatest(true);body.focus({preventScroll:true})});
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)load()});
+  autoGrow();updateCounter();
   load();
-  setInterval(load,5000);
+  setInterval(function(){if(!document.hidden)load()},5000);
 })();
 </script>
 </body>

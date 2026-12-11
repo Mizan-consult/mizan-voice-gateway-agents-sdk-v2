@@ -544,3 +544,20 @@ body[data-tour-context="call"] #privacy-notice:not([open]){background:transparen
 body[data-tour-context="call"] .call-controls .mute-button,body[data-tour-context="call"] #open-contact{border-radius:10px}
 @media(max-width:520px){body[data-tour-context="call"]{background:#171b24}body[data-tour-context="call"] .vp{border-radius:0;border:0;box-shadow:none;max-width:100%;min-height:100svh}body[data-tour-context="call"] .av{margin-top:14px}}
 @media(prefers-reduced-motion:reduce){body[data-tour-context="call"] .call-action{transition:none}}
+
+/* Call page polish. Visual only: call flow, state classes and handlers are unchanged. */
+.vp h1 { text-wrap: balance; }
+.privacy-disclosure { line-height: 1.85; }
+.mute-button[aria-pressed="true"] {
+  background: rgba(230, 162, 60, .25);
+  color: #FFD584;
+  border-color: var(--mz-warning);
+}
+.call-controls .mute-button, #open-contact { min-block-size: 44px; }
+@media (hover: none) and (pointer: coarse) {
+  .vp .call-action { min-block-size: 60px; }
+  .call-controls .mute-button, #open-contact { min-block-size: 48px; }
+}
+@media (max-width: 520px) {
+  .vp { padding-block-end: max(20px, env(safe-area-inset-bottom)); }
+}

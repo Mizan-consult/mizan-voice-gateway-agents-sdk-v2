@@ -106,10 +106,15 @@
       const form = event.currentTarget;
       const button = form.querySelector('button[type=submit]');
       busy = true;
-      button.disabled = true;
+      form.setAttribute('aria-busy', 'true');
+      if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
       try { await callback(form); }
       catch (error) { say(error.message); }
-      finally { busy = false; button.disabled = false; }
+      finally {
+        busy = false;
+        form.removeAttribute('aria-busy');
+        if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
+      }
     });
   }
 
@@ -164,9 +169,10 @@
   el('account-verify')?.addEventListener('click', async event => {
     const button = event.currentTarget;
     button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
     try { await api('/api/public/signup/verify', {code}); await refresh(); }
     catch (error) { say(error.message); }
-    finally { button.disabled = false; }
+    finally { button.disabled = false; button.removeAttribute('aria-busy'); }
   });
   el('account-refresh')?.addEventListener('click', () => refresh());
   start();
