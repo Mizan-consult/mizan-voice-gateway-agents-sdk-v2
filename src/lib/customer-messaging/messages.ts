@@ -225,6 +225,14 @@ async function submitReply(env: CustomerEnv, row: InboxRow, text: string, attemp
       AND EXISTS(SELECT 1 FROM customer_messages m WHERE m.id=? AND m.tenant_slug=customer_threads.tenant_slug
         AND m.channel_id=customer_threads.channel_id AND m.thread_id=customer_threads.id AND m.work_id=? AND m.state=?)`)
       .bind(row.tenant_slug, row.thread_id, row.channel_id, result.state, row.id, attempt, result.state),
+    // After a human-approved reply is accepted and nothing is left pending,
+    // resume automatic replies instead of leaving the thread manual forever.
+    ...(automatic ? [] : [env.DB.prepare(`UPDATE customer_threads SET manual=0,updated_at=unixepoch()
+      WHERE tenant_slug=? AND id=? AND manual=1
+      AND NOT EXISTS(SELECT 1 FROM customer_messages m WHERE m.thread_id=customer_threads.id
+        AND m.tenant_slug=customer_threads.tenant_slug
+        AND m.state IN ('review','uncertain','sending','drafting'))`)
+      .bind(row.tenant_slug, row.thread_id)]),
   ]);
   return result.state;
 }
@@ -262,16 +270,12 @@ export async function processCustomerMessage(env: CustomerEnv, job: CustomerMess
   } catch (error) {
     if (!(error instanceof InputError)) throw error;
   }
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE customer_messages SET state='review',updated_at=unixepoch()
-      WHERE id=? AND tenant_slug=? AND state='drafting' AND work_id=?`)
-      .bind(item.id, item.tenant_slug, attempt),
-    env.DB.prepare(`UPDATE customer_threads SET manual=1,updated_at=unixepoch()
-      WHERE id=? AND tenant_slug=? AND channel_id=? AND EXISTS(SELECT 1 FROM customer_messages m
-        WHERE m.id=? AND m.tenant_slug=customer_threads.tenant_slug AND m.channel_id=customer_threads.channel_id
-        AND m.thread_id=customer_threads.id AND m.work_id=? AND m.state='review')`)
-      .bind(item.thread_id, item.tenant_slug, item.channel_id, item.id, attempt),
-  ]);
+  // A model-side fallback is not a human takeover. The message waits in review
+  // but the thread stays eligible for automatic replies; only an uncertain
+  // external send or an explicit manual action pauses a thread.
+  await env.DB.prepare(`UPDATE customer_messages SET state='review',updated_at=unixepoch()
+    WHERE id=? AND tenant_slug=? AND state='drafting' AND work_id=?`)
+    .bind(item.id, item.tenant_slug, attempt).run();
 }
 
 export async function recoverCustomerMessages(env: CustomerEnv) {
