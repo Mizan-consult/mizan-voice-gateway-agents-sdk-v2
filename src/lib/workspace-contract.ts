@@ -99,6 +99,21 @@ export function workspaceReceipt(kind: WorkspaceReceiptKind, id: string, source:
  */
 export const WORKSPACE_ID_PATTERN = /^[a-z_]{2,20}:[A-Za-z0-9_.:-]{1,160}$/u;
 
+/**
+ * Cross-workstream references. `id` on the execution itself is the join key:
+ * Glass Box sets the same value as `execution_id` and artifacts set it as
+ * `links.execution_id`. Only provable references are filled; null/[] means the
+ * link is not known, never that it does not exist.
+ */
+export interface WorkspaceLinks {
+  /** The delegated parent task, from company_tasks.parent_id. */
+  parent_execution_id: string | null;
+  /** Glass Box trace id (trc_...) when a trace is recorded. */
+  trace_id: string | null;
+  /** mizan.artifact-reference v1 ids for deliverables of this execution. */
+  artifact_ids: string[];
+}
+
 export function workspaceId(kind: WorkspaceKind, sourceId: string): string {
   const id = `${kind}:${sourceId}`;
   if (!WORKSPACE_ID_PATTERN.test(id)) throw new Error("Workspace id is invalid");
@@ -111,6 +126,12 @@ export function parseWorkspaceId(value: string): { kind: WorkspaceKind; sourceId
   const kind = value.slice(0, separator) as WorkspaceKind;
   if (!WORKSPACE_KINDS.includes(kind)) return null;
   return { kind, sourceId: value.slice(separator + 1) };
+}
+
+/** A provable task link; an unparsable source value is reported as unknown, never guessed. */
+export function taskWorkspaceLink(sourceId: string | null | undefined): string | null {
+  const value = String(sourceId ?? "").trim();
+  return value && WORKSPACE_ID_PATTERN.test(`task:${value}`) ? `task:${value}` : null;
 }
 
 export type WorkspaceNextAction = "none" | "review" | "reconcile" | "follow_up";
@@ -134,6 +155,7 @@ export interface WorkspaceExecution {
   created_at: number | null;
   updated_at: number | null;
   next_action: WorkspaceNextAction;
+  links: WorkspaceLinks;
   extensions: Record<string, unknown>;
 }
 
@@ -151,6 +173,7 @@ interface ExecutionInput {
   createdAt?: number | null;
   updatedAt?: number | null;
   nextAction?: WorkspaceNextAction;
+  links?: Partial<WorkspaceLinks>;
   extensions?: Record<string, unknown>;
 }
 
@@ -173,6 +196,11 @@ function execution(input: ExecutionInput): WorkspaceExecution {
     created_at: time(input.createdAt),
     updated_at: time(input.updatedAt),
     next_action: input.nextAction ?? "none",
+    links: {
+      parent_execution_id: input.links?.parent_execution_id ?? null,
+      trace_id: input.links?.trace_id ?? null,
+      artifact_ids: input.links?.artifact_ids ?? [],
+    },
     extensions: input.extensions ?? {},
   };
 }
@@ -232,6 +260,7 @@ export interface TaskExecutionRow {
   delivery_id: string | null;
   created_at: number;
   touched: number;
+  parent_id?: string | null;
 }
 
 /** company_tasks: a delegated task and its publication/delivery state. */
@@ -271,6 +300,7 @@ export function mapTaskExecution(row: TaskExecutionRow): WorkspaceExecution {
     tenantScope: row.tenant_slug, kind: "task", sourceId: row.id, nativeStatus: row.state,
     statusSource: "company_tasks.state", status, semantics, receipt,
     createdAt: row.created_at, updatedAt: row.touched, nextAction: next,
+    links: { parent_execution_id: taskWorkspaceLink(row.parent_id) },
   });
 }
 
@@ -494,6 +524,16 @@ export const WORKSPACE_CONTRACT_DESCRIPTOR = {
     order: "updated_at desc, workspace id desc", limit: WORKSPACE_PAGE_LIMIT,
   },
   extensions: { reserved_fields: ["extensions"], unknown_fields: "ignore" },
+  links: {
+    join_key: "execution.id",
+    fields: ["parent_execution_id", "trace_id", "artifact_ids"],
+    producers: {
+      parent_execution_id: "company_tasks.parent_id (subagent delegation)",
+      trace_id: "Glass Box trace id, when recorded",
+      artifact_ids: "mizan.artifact-reference v1 ids, when a deliverable exists",
+    },
+    unknown: "null or [] means not linked, never that the link does not exist",
+  },
   statuses: WORKSPACE_STATUSES.map(status => ({ status, semantics: WORKSPACE_STATUS_SEMANTICS[status] })),
   receipt_kinds: WORKSPACE_RECEIPT_KINDS,
   event_types: WORKSPACE_EVENT_TYPES,
@@ -504,5 +544,6 @@ export const WORKSPACE_CONTRACT_DESCRIPTOR = {
     "native_status is always the untouched source value; status is a documented projection.",
     "tenant_scope is always the signed session tenant; no request can override it.",
     "Absence from a partial list is not proof of absence; read source_status and sources.",
+    "execution.id is the same value Glass Box reports as execution_id and artifacts report as links.execution_id.",
   ],
 } as const;

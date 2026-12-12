@@ -81,7 +81,7 @@ const MESSAGE_BASE = `SELECT m.tenant_slug,m.id,m.state,m.receipt_id,m.received_
   JOIN customer_threads th ON th.id = m.thread_id AND th.tenant_slug = m.tenant_slug
   JOIN customer_channels ch ON ch.id = m.channel_id AND ch.tenant_slug = m.tenant_slug
   WHERE m.tenant_slug = ?`;
-const TASK_BASE = `SELECT c.tenant_slug,c.id,c.state,c.delivery_id,c.created_at,c.touched
+const TASK_BASE = `SELECT c.tenant_slug,c.id,c.state,c.delivery_id,c.created_at,c.touched,c.parent_id
   FROM company_tasks c WHERE c.tenant_slug = ?`;
 const REQUEST_BASE = `SELECT q.tenant_id,q.id,q.status,unixepoch(q.created_at) AS created_at,
   COALESCE(unixepoch(q.updated_at),unixepoch(q.created_at),0) AS updated_at`;

@@ -62,8 +62,8 @@ INSERT INTO customer_messages(id,tenant_slug,channel_id,channel_revision,thread_
  ('m2','alpha','ch-a','ra','th-a','e2','x',101,'accepted',NULL,106),
  ('m3','alpha','ch-a','ra','th-a','e3','x',102,'review',NULL,110),
  ('m4','beta','ch-b','rb','th-b','e4','x',103,'accepted','r-b',111);
-INSERT INTO company_tasks(id,tenant_slug,role,brief,state,created_at,touched,delivery_id) VALUES
- ('t1','alpha','content','b','queued',50,50,NULL),('t2','alpha','content','b','published',55,70,'d-1'),('t3','beta','content','b','queued',56,80,NULL);
+INSERT INTO company_tasks(id,tenant_slug,role,brief,state,created_at,touched,delivery_id,parent_id) VALUES
+ ('t1','alpha','content','b','queued',50,50,NULL,NULL),('t2','alpha','content','b','published',55,70,'d-1','t1'),('t3','beta','content','b','queued',56,80,NULL,NULL);
 UPDATE company_tasks SET state='running',touched=55 WHERE id='t1';
 UPDATE company_tasks SET state='review',touched=60 WHERE id='t1';
 INSERT INTO client_queries(id,client_name,subject,message,status,created_at,updated_at,tenant_id,phone_key,session_id) VALUES
@@ -112,6 +112,13 @@ assert.equal(contract.mapOwnerActionExecution({tenant_slug:'a',id:'o',service:'c
 assert.equal(contract.mapBookingExecution({tenant_slug:'a',idempotency_key:'k',session_id:'s',status:'pending',external_id:null,created_at:1}).status, 'uncertain');
 assert.equal(contract.mapTaskAuditEvent('t', {seq: 7, state: 'running', actor: null, at: 5}).event_id, 'audit:7');
 assert.equal(contract.mapTaskAuditEvent('t', {seq: 7, state: 'running', actor: null, at: 5}).type, 'execution.running');
+// Cross-workstream links: only provable references are filled.
+const childTask = contract.mapTaskExecution({tenant_slug:'alpha',id:'child',state:'running',delivery_id:null,created_at:1,touched:2,parent_id:'t1'});
+assert.equal(childTask.links.parent_execution_id, 'task:t1');
+assert.equal(contract.mapTaskExecution({tenant_slug:'alpha',id:'root',state:'running',delivery_id:null,created_at:1,touched:2}).links.parent_execution_id, null);
+assert.deepEqual(contract.mapMessageExecution({tenant_slug:'alpha',id:'m',state:'queued',receipt_id:null,received_at:1,updated_at:2,thread_id:'th'}).links,
+  {parent_execution_id: null, trace_id: null, artifact_ids: []});
+assert.equal(contract.WORKSPACE_CONTRACT_DESCRIPTOR.links.join_key, 'execution.id');
 
 // --- Summary and contract endpoints --------------------------------------
 const summary = await call('/api/client/workspace');
@@ -151,6 +158,8 @@ assert.equal(byId['message:m3'].status, 'awaiting_approval');
 assert.equal(byId['task:t1'].status, 'awaiting_approval');
 assert.equal(byId['task:t2'].status, 'succeeded');
 assert.equal(byId['task:t2'].receipt.kind, 'delivery_receipt');
+assert.equal(byId['task:t2'].links.parent_execution_id, 'task:t1');
+assert.equal(byId['task:t1'].links.parent_execution_id, null);
 assert.equal(byId['request:q1'].status, 'queued');
 assert.equal(byId['request:q1'].interaction.id, 'call-a');
 assert.equal(byId['request:q1'].customer_linked, true);
