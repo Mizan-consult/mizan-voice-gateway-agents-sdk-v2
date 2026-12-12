@@ -35,7 +35,10 @@ assert.deepEqual(await autoReplyAllowed({...env, MESSENGER_TENANT_DAILY_LIMIT: '
   {ok: true});
 
 // A missing quota table fails closed instead of allowing unbounded model use.
-const {d1: bare} = memoryDb();
+// migration-029 now creates it on fresh installs, so simulate a database that
+// has not applied it yet.
+const {db: bareDb, d1: bare} = memoryDb();
+bareDb.exec('DROP TABLE voice_chat_messages');
 bare.prepare(`INSERT INTO tenants(slug,name,status) VALUES('alpha','Alpha','active')`).bind().run();
 assert.deepEqual(await autoReplyAllowed({DB: bare, CONTACT_ENC_KEY: 'a'.repeat(64)}, 'alpha', conversation)
   .catch(() => ({ok: false, reason: 'check_unavailable'})), {ok: false, reason: 'check_unavailable'});
