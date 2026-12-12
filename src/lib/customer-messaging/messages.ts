@@ -2,6 +2,7 @@ import { processPersonalMessenger, receivePersonalMessenger } from '../messenger
 import { generateText } from 'ai';
 import { browserCampaignActive, campaignReply, customerCampaignContext, type BrowserNodeEnv } from '../browser-node';
 import { decryptPII, encryptPII, redactPII } from '../crypto';
+import { tenantEntitled } from '../entitlements';
 import { createLlmModel, type LlmEnv } from '../llm-model';
 import { InputError } from '../request-validation';
 import { IDEMPOTENCY_KEY, idempotentAttempt } from '../idempotency';
@@ -254,6 +255,12 @@ export async function processCustomerMessage(env: CustomerEnv, job: CustomerMess
   if (!claim.meta.changes) return;
   const item = await loadMessage(env.DB, job.tenantSlug, job.messageId);
   if (!item) return;
+  if (!await tenantEntitled(env.DB, job.tenantSlug)) {
+    await env.DB.prepare(`UPDATE customer_messages SET state='review',updated_at=unixepoch()
+      WHERE id=? AND tenant_slug=? AND state='drafting' AND work_id=?`)
+      .bind(item.id, item.tenant_slug, attempt).run();
+    return;
+  }
 
   try {
     if (!item.manual && item.received_at > Date.now() / 1000 - MAX_AGE) {

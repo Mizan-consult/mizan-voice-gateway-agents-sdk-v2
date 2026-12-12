@@ -51,7 +51,7 @@ export function normalizeEmail(value: unknown) {
   return value.trim().toLowerCase();
 }
 
-async function consumeRate(env: AccountEnv, purpose: string, ip: string, identity: string) {
+export async function consumeAccountRate(env: AccountEnv, purpose: string, ip: string, identity: string) {
   const now = Math.floor(Date.now() / 1000);
   const limits = [['ip', ip, 20], ['identity', identity, 4]] as const;
   const queries = await Promise.all(limits.map(async ([type, value, limit]) => {
@@ -74,7 +74,7 @@ export async function sendAccountLink(
   const origin = accountOrigin(env);
   if (!origin || !accountMailerConfigured(env)) throw new InputError('إرسال روابط الحساب غير متاح حاليًا.', 503);
   const email = normalizeEmail(body.email);
-  await consumeRate(env, purpose, request.headers.get('CF-Connecting-IP') ?? 'unknown', email);
+  await consumeAccountRate(env, purpose, request.headers.get('CF-Connecting-IP') ?? 'unknown', email);
   const user = await env.DB.prepare('SELECT id FROM portal_users WHERE email=?').bind(email).first<{ id: string }>();
   if ((purpose === 'signup' && user) || (purpose === 'reset' && !user)) return accountJson({ accepted: true }, 202);
 

@@ -1,6 +1,7 @@
 import { decryptPII, encryptPII } from './crypto';
 import { ensureChannelSchema, addChannelMessage, generateChannelReply } from './channel-chat';
 import type { IncomingMessage } from './customer-messaging/providers';
+import { tenantEntitled } from './entitlements';
 import { InputError, readRequestBytes } from './request-validation';
 
 interface MessengerEnv {
@@ -121,6 +122,10 @@ async function autoReply(env: MessengerEnv, pageId: string, sender: string, text
   const row: any = await env.DB.prepare('SELECT tenant_slug,token_enc FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL').bind(pageId).first();
   if (!row || !row.token_enc) return;
   const slug = String(row.tenant_slug);
+  if (!await tenantEntitled(env.DB, slug)) {
+    console.log('mizan-messenger:ignored', { reason: 'entitlement_required' });
+    return;
+  }
 
   await ensureChannelSchema(env.DB);
   const channelSender = JSON.stringify([pageId, sender]);
