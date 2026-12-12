@@ -4,6 +4,7 @@ import { InputError, readJsonBody } from '../request-validation';
 import { accountJson } from '../subscriptions/accounts';
 import { customerChannelStatus, customerInboxEnabled, tenantSubscriptionAccess } from './access';
 import { privateVoiceKey, UUID } from '../voice-access';
+import { timingSafeEqual } from '../secure-compare';
 import { channelById, customerInbox, manageCustomerMessage, receiveCustomerMessage, type CustomerEnv } from './messages';
 import {
   attachBot, attachMeta, botIdentity, CUSTOMER_PROVIDERS, enabledChannel,
@@ -127,7 +128,7 @@ export async function customerTelegramWebhook(request: Request, env: CustomerEnv
   if (!channel || channel.provider !== 'telegram') return accountJson({ error: 'Channel not available' }, 404);
   if (channel.state !== 'connected') return accountJson({ received: true });
   const token = request.headers.get('X-Telegram-Bot-Api-Secret-Token') ?? '';
-  if (!token || token.length > 256 || await privateVoiceKey(env.SESSION_SECRET, 'telegram-callback:' + token) !== channel.webhook_hash) {
+  if (!token || token.length > 256 || !timingSafeEqual(await privateVoiceKey(env.SESSION_SECRET, 'telegram-callback:' + token), channel.webhook_hash ?? '')) {
     return accountJson({ error: 'Invalid channel notification' }, 403);
   }
   try {

@@ -16,7 +16,7 @@ export interface FleetBindings extends WhatsAppSettings {
  COMPANY_CODE?:Namespace<{mcpAgentPrompt(input:{text:string}):Promise<{response:string}>}>;
 }
 interface CompanyEnv extends FleetBindings, TracingEnv {
- ENVIRONMENT?:string; DB:D1Database; AI:Ai; PRIMARY_LLM:string; CONTACT_ENC_KEY:string; META_GRAPH_VERSION?:string;
+ ENVIRONMENT?:string; DB:D1Database; AI:Ai; PRIMARY_LLM:string; CONTACT_ENC_KEY:string; SESSION_SECRET:string; META_GRAPH_VERSION?:string;
 }
 const manualNames=['ai-pilled-company-playbook.md','ai-native-company-operating-system.md','make-waves-26-glass-box-makeos.md','projects/now.md','decisions.md','brand-style.md'];
 export const roles = {

@@ -3,15 +3,19 @@ import { ensureChannelSchema, addChannelMessage, generateChannelReply } from './
 import type { IncomingMessage } from './customer-messaging/providers';
 import { tenantEntitled } from './entitlements';
 import { InputError, readRequestBytes } from './request-validation';
+import { privateVoiceKey } from './voice-access';
 
 interface MessengerEnv {
   DB: D1Database;
   CONTACT_ENC_KEY: string;
+  SESSION_SECRET: string;
   META_APP_SECRET?: string;
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?: string;
   AI?: any;
   PRIMARY_LLM?: string;
+  MESSENGER_CONVERSATION_DAILY_LIMIT?: string;
+  MESSENGER_TENANT_DAILY_LIMIT?: string;
 }
 interface MetaEvent {
   sender?: {id?: string};
@@ -121,6 +125,32 @@ export async function sendMessengerReply(env: MessengerEnv, slug: string, actor:
 }
 
 // The assistant answers on the Page. Reply only: it never books or confirms.
+// Tenant authorization and per-tenant/per-conversation daily reply quotas are
+// checked before any model call, so a legacy Page route cannot be used as an
+// unbounded LLM proxy. Only sanitized reason codes are logged.
+function messengerLimit(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 10000 ? parsed : fallback;
+}
+export async function autoReplyAllowed(env: MessengerEnv, slug: string, conversation: string):
+  Promise<{ok: true} | {ok: false; reason: string}> {
+  const tenant = await env.DB.prepare('SELECT status FROM tenants WHERE slug=?').bind(slug).first<{status: string}>();
+  if (!tenant || tenant.status === 'suspended') return {ok: false, reason: 'tenant_unavailable'};
+  const counts = await env.DB.prepare(`SELECT
+    (SELECT COUNT(*) FROM voice_chat_messages WHERE tenant_slug=? AND conversation_id=? AND channel='messenger' AND role='mizan' AND created_at>unixepoch()-86400) AS conversation,
+    (SELECT COUNT(*) FROM voice_chat_messages WHERE tenant_slug=? AND channel='messenger' AND role='mizan' AND created_at>unixepoch()-86400) AS tenant`)
+    .bind(slug, conversation, slug).first<{conversation: number; tenant: number}>();
+  if ((counts?.conversation ?? 0) >= messengerLimit(env.MESSENGER_CONVERSATION_DAILY_LIMIT, 20)) return {ok: false, reason: 'conversation_quota'};
+  if ((counts?.tenant ?? 0) >= messengerLimit(env.MESSENGER_TENANT_DAILY_LIMIT, 100)) return {ok: false, reason: 'tenant_quota'};
+  return {ok: true};
+}
+
+// Conversation identity is a keyed pseudonym, not the raw PSID: the stored
+// history and the model context never need the provider identifier.
+export function messengerPeerKey(env: {SESSION_SECRET: string}, pageId: string, sender: string) {
+  return privateVoiceKey(env.SESSION_SECRET, JSON.stringify(['company-messenger-peer', pageId, sender])).then(key => 'peer:' + key);
+}
+
 async function autoReply(env: MessengerEnv, pageId: string, sender: string, text: string) {
   const version = env.META_GRAPH_VERSION;
   if (!version || !/^v\d{1,2}\.\d$/.test(version)) {
@@ -136,9 +166,15 @@ async function autoReply(env: MessengerEnv, pageId: string, sender: string, text
   }
 
   await ensureChannelSchema(env.DB);
-  const channelSender = JSON.stringify([pageId, sender]);
+  const channelSender = await messengerPeerKey(env, pageId, sender);
+  const legacySender = JSON.stringify([pageId, sender]);
+  const allowed = await autoReplyAllowed(env, slug, channelSender).catch(() => ({ok: false as const, reason: 'check_unavailable'}));
+  if (!allowed.ok) {
+    console.warn('mizan-messenger:auto-reply-skipped', {reason: allowed.reason});
+    return;
+  }
   await addChannelMessage(env.DB, 'messenger', channelSender, slug, 'customer', text.slice(0, 2000));
-  const reply = await generateChannelReply(env, slug, 'messenger', channelSender);
+  const reply = await generateChannelReply(env, slug, 'messenger', channelSender, legacySender);
   if (!reply) return;
 
   const token = await decryptPII(row.token_enc, env);

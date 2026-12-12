@@ -27,7 +27,7 @@ import { storedReportResponse } from "./lib/report-files";
 import { artifactsApi } from "./lib/artifacts/api";
 import { browserNodeApi, type BrowserNodeEnv } from "./lib/browser-node";
 import { listChatTasks, ownerTaskAllowed, startOwnerTask, retryOwnerTask, formatOwnerTask, acknowledgeOwnerTask } from "./lib/owner-tasks";
-import { ensureTelegramSchema, telegramSecretOk, parseTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
+import { ensureTelegramSchema, telegramSecretOk, readTelegramUpdate, tenantForChat, telegramOperator, linkChat, sendTelegramMessage, setTelegramWebhook } from "./lib/telegram";
 import { encryptPII, decryptPII, redactPII } from "./lib/crypto";
 import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
 import { parseSearchInput, searchClientData, searchAdminData } from "./lib/search";
@@ -60,6 +60,7 @@ import { UUID, privateVoiceKey, reserveVoiceCall, readCallTicket, verifyEndTicke
 import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants, reviewDeviceCallback } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
+import { cleanupMessageRetention } from "./lib/retention";
 
 import {messengerWebhook} from './lib/messenger';
 import {whatsappWebhook} from './lib/whatsapp';
@@ -94,6 +95,9 @@ interface Env extends BrowserNodeEnv, OutboundEnv, AnalyticsEnv, FleetBindings, 
   OPENROUTER_BASE_URL?: string;
   ENVIRONMENT: string;
   VOICE_DEVICE_TENANTS?: string;
+  MESSAGE_RETENTION_DAYS?: string;
+  MESSENGER_CONVERSATION_DAILY_LIMIT?: string;
+  MESSENGER_TENANT_DAILY_LIMIT?: string;
 }
 
 const tenantLearningRoute = new RegExp(`^/api/client/learning${learningReviewKeyPath}$`, 'u');
@@ -249,6 +253,7 @@ export default {
       cleanupVoiceCalls(env.DB).then(()=>runOperationsCron(env,_event.cron === '0 6 * * 1')),
       expireGlassboxEvents(env.DB).catch(()=>console.warn("Glass Box event retention unavailable")),
       expireTtsClips(env).catch(()=>console.warn("TTS output retention unavailable")),
+      cleanupMessageRetention(env).then(r=>{if(Object.values(r.deleted).some(Boolean))console.log("message retention cleanup", r.deleted)}).catch(()=>console.warn("Message retention cleanup unavailable")),
       cleanupVoiceDevices(env.DB),
       expirePilots(env),
       recoverLearningObservations(env, messages => env.BACKGROUND_QUEUE.sendBatch(messages)).catch(() => {
@@ -1406,10 +1411,10 @@ function safeLogoUrl(raw: string | null | undefined, base: string): string | nul
 async function handleTelegramWebhook(request: Request, env: any): Promise<Response> {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   if (!telegramSecretOk(request, env)) return new Response("Unauthorized", { status: 401 });
-  let body: any = null;
-  try { body = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+  let update: Awaited<ReturnType<typeof readTelegramUpdate>>;
+  try { update = await readTelegramUpdate(request); }
+  catch (error) { return new Response(null, { status: error instanceof InputError ? error.status : 400 }); }
 
-  const update = parseTelegramUpdate(body);
   if (!update?.privateSender) return new Response("ok", { status: 200 });
 
   await ensureTelegramSchema(env.DB);
