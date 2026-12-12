@@ -1,6 +1,7 @@
 import { hashPassword, type SessionUser } from '../auth';
 import { decryptPII, encryptPII } from '../crypto';
 import type { Mailer } from '../mail/types';
+import { registerAccount, verifyRegistration } from '../registration';
 import { InputError } from '../request-validation';
 import {
   accountJson, accountMailerConfigured, accountOrigin, enrollmentEmail, newPassword, normalizeEmail,
@@ -142,6 +143,12 @@ export async function publicAccountApi(request: Request, env: CommerceEnv, url: 
     if (!accountOrigin(env)) throw new InputError('التسجيل غير متاح حاليًا.', 503);
     const email = await enrollmentEmail(env, request);
     return checkoutResponse(env, await checkoutByEmail(env.DB, email), !!signupOffer(env, url.origin));
+  }
+  if (path === '/api/public/register' || path === '/api/public/register/verify') {
+    if (request.method !== 'POST') throw new InputError('طريقة الطلب غير مدعومة. (Method not allowed.)', 405);
+    if (accountOrigin(env) !== url.origin) throw new InputError('خدمة الحساب غير متاحة على هذا الرابط. (Account service unavailable on this origin.)', 503);
+    const body = await request.json<Record<string, unknown>>();
+    return path.endsWith('/verify') ? verifyRegistration(env, body) : registerAccount(env, request, body, mailer());
   }
   if (!path.startsWith('/api/public/signup') && !path.startsWith('/api/public/password-reset')) return null;
   if (request.method !== 'POST') throw new InputError('طريقة الطلب غير مدعومة.', 405);
