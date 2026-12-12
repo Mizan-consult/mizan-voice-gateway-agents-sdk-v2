@@ -285,35 +285,77 @@
         </div>
       </div>
 
-      <!-- AGENT ACTIVITY (Glass Box JSON API) -->
+      <!-- AGENT ACTIVITY: workspace executions + Glass Box execution evidence -->
       <section id="page-activity" class="page" hidden aria-labelledby="activity-heading">
         <div class="hd">
-          <div><h1 id="activity-heading" tabindex="-1">سجل النشاط</h1><p>عرض تفاعلي للأدلة المحفوظة: العمليات، الإيصالات، المحادثات والنواتج. لا يعرض تفكير النموذج.</p></div>
+          <div><h1 id="activity-heading" tabindex="-1">سجل النشاط</h1><p>مساحتان منفصلتان: تنفيذات مساحة العمل (الحالة الموثقة) وأدلة Glass Box (ما جرى فعليًا). لا يُعرض تفكير النموذج ولا نصوص المحادثات.</p></div>
           <div class="workspace-controls">
-            <button id="activity-refresh" type="button">تحديث</button>
-            <a class="btn o" href="/api/client/glassbox/workspace">العرض الكامل · Glass Box</a>
+            <a class="btn o" href="/api/client/glassbox/executions/workspace">لوحة Glass Box الكاملة</a>
           </div>
         </div>
-        <div class="ws-toolbar">
-          <div class="ws-segmented" role="group" aria-label="نوع السجل" id="activity-kinds">
-            <button type="button" data-activity-kind="call" aria-pressed="true">المكالمات</button>
-            <button type="button" data-activity-kind="message" aria-pressed="false">الرسائل</button>
-            <button type="button" data-activity-kind="task" aria-pressed="false">المهام</button>
-            <button type="button" data-activity-kind="request" aria-pressed="false">الطلبات</button>
+
+        <section id="workspace-executions" class="ws-exec-slot" aria-labelledby="workspace-executions-heading">
+          <div class="ws-exec-head">
+            <div>
+              <h2 id="workspace-executions-heading">تنفيذات مساحة العمل</h2>
+              <p class="ws-help">عقد <bdi class="ws-mono">mizan.workspace.v1</bdi> · الحالة المعروضة هي إسقاط موثق من المصدر، والإيصال لا يعني وصول النتيجة للعميل.</p>
+            </div>
+            <button id="workspace-executions-refresh" class="ws-btn" type="button" data-variant="secondary" data-size="sm">تحديث</button>
           </div>
-          <form class="ws-search" id="activity-search" role="search">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-            <input id="activity-query" type="search" dir="ltr" autocomplete="off" maxlength="180" placeholder="معرّف السجل" aria-label="بحث بمعرّف السجل">
-            <button class="ws-btn" type="submit" data-variant="secondary" data-size="sm">بحث</button>
-          </form>
-        </div>
-        <p class="ws-help">البحث يعمل على معرّف السجل فقط (مثل <bdi class="ws-mono">call:…</bdi>)، وليس على نص المحادثة. كل بطاقة تعرض ما حُفظ فعلًا من الخادم لهذه المنشأة.</p>
-        <p id="activity-status" class="ws-meta" role="status" aria-live="polite"></p>
-        <div id="activity-alert"></div>
-        <div id="activity-list" class="ws-op-list"></div>
-        <div class="ws-cluster" style="justify-content:center">
-          <button id="activity-more" class="btn o" type="button" hidden>تحميل سجلات أقدم</button>
-        </div>
+          <div class="ws-toolbar">
+            <div class="ws-segmented" role="group" aria-label="تصفية تنفيذات مساحة العمل" id="workspace-executions-kinds">
+              <button type="button" data-workspace-kind="" aria-pressed="true">الكل</button>
+              <button type="button" data-workspace-kind="message" aria-pressed="false">الرسائل</button>
+              <button type="button" data-workspace-kind="task" aria-pressed="false">المهام</button>
+              <button type="button" data-workspace-kind="request" aria-pressed="false">الطلبات</button>
+              <button type="button" data-workspace-kind="booking" aria-pressed="false">الحجوزات</button>
+              <button type="button" data-workspace-kind="owner_action" aria-pressed="false">إجراءات المالك</button>
+            </div>
+            <form class="ws-search" id="workspace-executions-search" role="search">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+              <input id="workspace-executions-query" type="search" dir="ltr" autocomplete="off" maxlength="180" placeholder="task:…" aria-label="فتح تنفيذ بمعرّفه">
+              <button class="ws-btn" type="submit" data-variant="secondary" data-size="sm">فتح</button>
+            </form>
+          </div>
+          <p id="workspace-executions-status" class="ws-meta" role="status" aria-live="polite"></p>
+          <div id="workspace-executions-sources" class="ws-cluster" aria-label="حالة مصادر التنفيذات"></div>
+          <div id="workspace-executions-alert"></div>
+          <div id="workspace-executions-list" class="ws-op-list"></div>
+          <div class="ws-cluster" style="justify-content:center">
+            <button id="workspace-executions-more" class="btn o" type="button" hidden>تحميل تنفيذات أقدم</button>
+          </div>
+        </section>
+
+        <section id="glassbox-executions" class="ws-exec-slot" aria-labelledby="glassbox-executions-heading">
+          <div class="ws-exec-head">
+            <div>
+              <h2 id="glassbox-executions-heading">أدلة Glass Box</h2>
+              <p class="ws-help">عقد <bdi class="ws-mono">glassbox.execution.v1</bdi> · أحداث تنفيذ منقّحة فقط: بلا تفكير نموذج أو أوامر أو وسائط أدوات أو بيانات اعتماد.</p>
+            </div>
+            <button id="glassbox-executions-refresh" class="ws-btn" type="button" data-variant="secondary" data-size="sm">تحديث</button>
+          </div>
+          <div class="ws-toolbar">
+            <div class="ws-segmented" role="group" aria-label="تصفية أدلة Glass Box" id="glassbox-executions-kinds">
+              <button type="button" data-glassbox-kind="all" aria-pressed="true">الكل</button>
+              <button type="button" data-glassbox-kind="tool" aria-pressed="false">الأدوات</button>
+              <button type="button" data-glassbox-kind="task" aria-pressed="false">المهام</button>
+              <button type="button" data-glassbox-kind="queue" aria-pressed="false">الطابور</button>
+              <button type="button" data-glassbox-kind="subagent" aria-pressed="false">الوكلاء الفرعيون</button>
+            </div>
+            <form class="ws-search" id="glassbox-executions-search" role="search">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+              <input id="glassbox-executions-query" type="search" dir="ltr" autocomplete="off" maxlength="180" placeholder="evt_… أو trc_…" aria-label="بحث بمعرّف الحدث أو التتبع">
+              <button class="ws-btn" type="submit" data-variant="secondary" data-size="sm">بحث</button>
+            </form>
+          </div>
+          <p id="glassbox-executions-status" class="ws-meta" role="status" aria-live="polite"></p>
+          <div id="glassbox-executions-sources" class="ws-cluster" aria-label="حالة مصادر Glass Box"></div>
+          <div id="glassbox-executions-alert"></div>
+          <div id="glassbox-executions-list" class="ws-op-list"></div>
+          <div class="ws-cluster" style="justify-content:center">
+            <button id="glassbox-executions-more" class="btn o" type="button" hidden>تحميل أحداث أقدم</button>
+          </div>
+        </section>
       </section>
 
       <!-- 4. KNOWLEDGE BASE -->
@@ -584,7 +626,7 @@
 <script src="/js/onboarding.js"></script>
 <script src="/js/product-portal.js"></script>
 <script src="/js/workspace.js"></script>
-<script src="/js/workspace-activity.js"></script>
+<script src="/js/workspace-executions.js"></script>
 <script src="/js/search-ui.js"></script>
 <script src="/js/zoho-integrations.js"></script>
 <script>
@@ -629,7 +671,7 @@ function showPage(name, navEl, updateLocation = true) {
 
   if (name === 'overview' || name === 'calls' || name === 'clients' || name === 'performance') loadOverview();
   if (name === 'clients') { loadContacts(); loadFollowups(); loadBusiness(); }
-  if (name === 'activity') window.MizanActivity?.load();
+  if (name === 'activity') window.MizanExecutions?.load();
   if (name === 'analytics') window.MizanWorkspace?.loadAnalytics();
   if (name === 'billing') { loadBillingUsage(); window.MizanProduct?.loadSubscription(); }
   if (name === 'inbox') window.MizanProduct?.loadInbox();

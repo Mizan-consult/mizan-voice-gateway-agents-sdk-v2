@@ -2,8 +2,9 @@
 
 Design tokens, shared primitives and extension slots for the authenticated workspace.
 Implemented without a build step: `public/css/workspace.css`, `public/js/workspace.js`
-(shared runtime) and `public/js/workspace-activity.js` (Glass Box activity view).
-All of them are mirrored into the Worker by `npm run assets:sync`.
+(shared runtime) and `public/js/workspace-executions.js` (workspace executions,
+Glass Box execution evidence and artifacts). All of them are mirrored into the
+Worker by `npm run assets:sync`.
 
 ## Principles
 
@@ -46,7 +47,8 @@ mapped onto these tokens for client/admin pages, so older markup follows the the
   for destructive or irreversible actions; never auto-confirm.
 
 `window.MizanWorkspace` keeps `loadAnalytics()` and `closeMenu()`.
-`window.MizanActivity` exposes `load()` (idempotent first load) and `reload()`.
+`window.MizanExecutions` exposes `load()` (idempotent first load of both slots)
+and `reload()`.
 
 ## Components
 
@@ -65,47 +67,98 @@ mapped onto these tokens for client/admin pages, so older markup follows the the
 | Feedback | `.ws-alert[data-tone]`, `.ws-empty`, `.ws-skeleton`, `.ws-progress` |
 | Controls | `.ws-btn[data-variant=primary|secondary|ghost|danger][data-size=sm|icon]`, `.ws-segmented`, `.ws-chip`, `.ws-toolbar`, `.ws-search` |
 
-## Glass Box data contract consumed by the activity view
+## Activity page: two linked execution slots
 
-Existing authenticated endpoints, unchanged:
+`public/js/workspace-executions.js` renders two independent slots in
+`public/client.html`. They never merge into one list, and neither depends on the
+legacy Glass Box Operation list. Legacy call/task detail panels may keep using
+`/api/client/glassbox?...`.
 
-- `GET /api/client/glassbox?kind=call|message|task|request[&before=<unix seconds>][&q=<opaque id>]`
-  → `{tenant_scope, source_status:"available", operations:[Operation], truncated}`;
-  a failed source returns `503 {source_status:"unavailable", operations:null}`.
-- `GET /api/client/glassbox?kind=<kind>&id=<record id>` → detail with
-  `operations`, `availability`, `owner_action_attempts`, `conversation`,
-  `events`, `milestones`, `deliverable`, `tts_output_clips`, `mobile_gateway`,
-  `duration_seconds`, `duration_basis`, `interaction_status`, `tenant_scope`.
+### `workspace-executions` slot - `mizan.workspace.v1`
 
-`Operation = {operation_id, interaction_id, category, objective, state,
-timestamp, outcome_code, receipt_ref, next_action}`.
+- `GET /api/client/workspace/executions?kind=&before=&limit=` →
+  `{contract, tenant_scope, generated_at, source_status, sources, executions[], next_before}`.
+  `source_status` is `available | partial | unavailable`; an unavailable source is
+  shown as unavailable, never as zero. `sources` reports each kind.
+- `GET /api/client/workspace/executions/<kind>:<source id>` →
+  `{contract, tenant_scope, generated_at, execution, events, events_status}`.
+  `events_status` is `available | truncated | not_retained | unavailable`;
+  `not_retained` means no history is stored, not that nothing happened.
+- `execution` fields rendered: `id`, `kind`, `status`, `native_status`,
+  `status_source`, `status_semantics`, `receipt`, `interaction`,
+  `customer_linked`, `created_at`, `updated_at`, `next_action`, `links`,
+  `extensions`. `status` is the documented projection and the UI's source of
+  truth; `native_status` is shown untouched beside it.
+- A receipt proves only what its `kind`, `source` and `meaning` state. A
+  provider receipt is not recipient delivery, and a missing receipt is shown as
+  missing rather than inferred from an approval.
+- Pagination is keyset through the server's `next_before` cursor
+  (`<updated_at>.<execution id>`), not a client-computed timestamp.
 
-Presentation rules:
+### `glassbox-executions` slot - `glassbox.execution.v1`
 
-- `state` and `outcome_code` are mapped to Arabic labels; unknown codes are shown
-  verbatim (never hidden). Add new codes to `STATE_LABELS` / `OUTCOME_LABELS` in
-  `workspace-activity.js` when the backend introduces them.
-- `receipt_ref` is shown only as proof for that operation; its absence is stated
-  as "لا يوجد إثبات تسليم". An approval is never rendered as delivery.
-- `availability` values are shown with their caveats (partial, current key only,
-  metadata only, not configured, …). Unknown values are shown raw.
-- Pagination uses an inclusive `before` cursor plus client-side dedupe. If a page
-  returns no new rows (ties on the same second), the UI stops and says so instead
-  of looping.
+- `GET /api/client/glassbox/executions?exec_kind=all|tool|task|queue|subagent&id=&before=`
+  → `{schema_version, tenant_scope, generated_at, source_status, events[], truncated}`.
+  The endpoint accepts `exec_kind`, `id` (exact event or trace id) and `before`
+  (epoch seconds); it does not take a `limit`.
+- Rendered fields: `event_id`, `trace_id`, `parent_event_id`, `execution_id`,
+  `product`, `kind`, `operation`, `status`, `outcome_code`, `recovery`,
+  `occurred_at`, `evidence`, `attempt`, `provider`, `result_refs`,
+  `artifact_ids`, `redactions`.
+- `source_status` is shown per kind (`available | partial | unavailable`).
+  Unavailable is not an empty history. `truncated` enables the `before`
+  (epoch seconds) cursor.
+- The slot shows execution evidence only. It never requests or displays private
+  reasoning, prompts, tool arguments, credentials or raw provider payloads, and
+  the API does not return them.
+
+### Join keys across the three contracts
+
+- `execution.id` (`mizan.workspace.v1`) = `event.execution_id`
+  (`glassbox.execution.v1`) = `artifact.links.execution_id`
+  (`mizan.artifact-reference` v1).
+- Opening a workspace execution loads matching Glass Box events
+  (`event.execution_id === execution.id`) and matching artifacts
+  (`artifact.links.execution_id === execution.id`, plus
+  `execution.links.artifact_ids` and `event.artifact_ids`).
+- `trace_id` and `parent_execution_id` group related work; an absent value
+  means "not linked", never "unrelated".
+
+### Artifacts - `mizan.artifact-reference` v1
+
+- `GET /api/client/artifacts?limit=&before=` →
+  `{contract, version, tenant_scope, artifacts[], truncated, sources}`;
+  `sources` is `{tasks, messages}` with `available | not_authorized | unavailable`.
+- `GET /api/client/artifacts/<id>` → `{artifact, links}`;
+  `GET …/card` returns the standalone card fragment; `GET …/preview` returns
+  inline sandboxed HTML; `GET …/content` downloads the file;
+  `POST …/deliver` accepts `{channel:"email", to, subject?}`.
+- The card fragment is fetched as text and placed in `<iframe sandbox>` with no
+  `allow-scripts` and no `allow-same-origin`. Previews use the same empty
+  sandbox against `/preview`; artifact HTML is never injected into the app
+  origin.
+- Download is a parent-origin link to the authenticated `/content` route.
+  Email delivery is a real form that POSTs to `/deliver` and reports provider
+  acceptance separately from recipient delivery. Controls that cannot work are
+  rendered as explicit unavailability text, never as dead buttons.
+- Unknown ids, other tenants' ids and guessed ids all read as the same
+  "unavailable" state (the API returns 404 for all of them).
 
 ## Extension slots for the other workstreams
 
-- **Glass Box**: new operation categories, states and availability codes render
-  without HTML changes; add label entries for Arabic copy. The activity view is
-  read-only and has no approval controls, because the Glass Box API is read-only.
+- **Glass Box**: new status, recovery, evidence and source-state codes render
+  without HTML changes; add Arabic label entries in `workspace-executions.js`.
+  The execution slots are read-only and have no approval controls, because the
+  Glass Box API is read-only.
 - **Confirmations**: use `MizanUI.confirm` for irreversible actions and render
   server-provided approval state (for example `pending_approval`,
   `awaiting_confirmation`, `expired`) as badges or task cards. Do not add a
   confirm button unless a real endpoint performs the action.
-- **Artifacts**: render artifact text in `.ws-artifact-preview` (text only).
-  Rich previews must be allowlisted renderers keyed by `kind`; never inject
-  artifact HTML into the origin. Download links must point at an authenticated,
-  tenant-scoped endpoint.
+- **Artifacts**: metadata is rendered from the reference; the card fragment and
+  the preview are isolated in `<iframe sandbox>` without `allow-scripts` or
+  `allow-same-origin`, and artifact HTML is never injected into the origin.
+  Download links point at the authenticated, tenant-scoped `/content` route and
+  email delivery only exists when the reference says it is supported.
 - **Streaming**: the support conversation polls (5s) and states that. If a
   streaming endpoint is added, render partial text in `.ws-turn` with an explicit
   "streaming" indicator and reconcile with the stored message; do not fake token
@@ -126,6 +179,6 @@ Presentation rules:
 
 - No server push or SSE; no live token streaming in the workspace chat.
 - No approval action from the Glass Box record view.
-- No rich artifact rendering (HTML/PDF/image preview) yet; text artifacts and
-  authorized downloads only.
+- No PDF, image or audio rendering inside the artifact card; HTML artifacts
+  render only through the sandboxed `/preview` frame, never in the app origin.
 - No client-side call recording or caller microphone storage.
