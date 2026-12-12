@@ -1,4 +1,5 @@
-/* Mizan Workspace: authenticated, role-specific presentation of the actual Analytics API. */
+/* Mizan Workspace: authenticated, role-specific presentation of the actual Analytics API.
+   Also hosts the small shared UI runtime (theme, drawer, toast, confirm dialog). */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
@@ -22,19 +23,133 @@ const common=[['النشاط والأداء',['calls','completion_rate','avg_dur
 const groups=role==='admin'?[['الإيرادات والاشتراكات',['mrr','arr','revenue','active_subscriptions']],['نمو العملاء والاحتفاظ',['acquired_customers','customer_growth','retention','churn']],['النماذج والبنية التحتية',['observed_tokens','observed_model_cost','voice_metric_events','llm_errors']],['اقتصاديات التشغيل — الأيام المكتملة فقط',['cost_per_tenant','cost_per_call','cost_per_minute','margin']],['العمليات المؤكدة',['calls','completion_rate','avg_duration','first_audio_latency','bookings','crm_exports','leads','tickets','invoices']]]:[['تواصل العملاء',['calls','messages','conversations','customers']],['الطلبات والنتائج',['requests','follow_ups','bookings','leads','tickets','crm_exports','accepted_replies','invoices']],['أداء المساعد',['completion_rate','avg_duration','first_audio_latency','llm_errors']],['استهلاك دورة الاشتراك الحالية',['voice_committed','voice_remaining','messages_used','messages_remaining']]];
 const unitFor={mrr:'EGP_piasters',arr:'EGP_piasters',revenue:'EGP_piasters',retention:'ratio',churn:'ratio',customer_growth:'ratio',completion_rate:'ratio',margin:'ratio',avg_duration:'seconds',first_audio_latency:'ms',voice_committed:'seconds',voice_remaining:'seconds',observed_model_cost:'USD',cost_per_tenant:'EGP_piasters',cost_per_call:'EGP_piasters',cost_per_minute:'EGP_piasters'};
 const scopeNotes={mrr:'لقطة حالية للاشتراكات المتجددة تلقائيًا',arr:'تقدير سنوي مبني على MRR الحالي',active_subscriptions:'لقطة حالية للاشتراكات المدفوعة',voice_committed:'يشمل المحجوز والمستهلك في دورة الاشتراك الحالية',observed_model_cost:'تكلفة مرصودة للنموذج فقط؛ ليست إجمالي التكلفة',voice_metric_events:'عدد أحداث مقدّر؛ ليس عدد المكالمات',cost_per_tenant:'إجمالي تكلفة الأيام المكتملة ÷ المنشآت المتصلة',cost_per_call:'يشمل التكاليف المشتركة المسوّاة',cost_per_minute:'يتطلب اكتمال التكاليف ومدد المكالمات',margin:'صافي التحصيل ناقص التكاليف المسوّاة للأيام المكتملة',customers:'جهات الاتصال ذات آخر اتصال خلال الفترة',completion_rate:'من المكالمات المنتهية، لا يعني نجاح طلب تجاري'};
-function applyTheme(theme){document.body.dataset.workspaceTheme=theme;const b=$('workspace-theme');if(b){b.setAttribute('aria-pressed',String(theme==='dark'));b.textContent=theme==='dark'?'☀':'☾';}}
-let stored;try{stored=localStorage.getItem('mizan-workspace-theme');}catch{}
-applyTheme(stored==='dark'||stored==='light'?stored:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
-$('workspace-theme')?.addEventListener('click',()=>{const theme=document.body.dataset.workspaceTheme==='dark'?'light':'dark';applyTheme(theme);try{localStorage.setItem('mizan-workspace-theme',theme);}catch{}});
-const sidebar=document.querySelector('.sb'),toggle=$('client-menu')||$('workspace-menu'),overlay=$('workspace-overlay');
+
+/* ---------------------------------------------------------------------------
+   Theme
+   ------------------------------------------------------------------------- */
+const THEME_KEY='mizan-workspace-theme';
+const readTheme=()=>{try{const value=localStorage.getItem(THEME_KEY);return value==='dark'||value==='light'?value:null;}catch{return null;}};
+const systemPrefersDark=matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(theme){
+  const dark=theme==='dark';
+  document.body.dataset.workspaceTheme=dark?'dark':'light';
+  document.documentElement.style.colorScheme=dark?'dark':'light';
+  const control=$('workspace-theme');
+  if(control){
+    control.setAttribute('aria-pressed',String(dark));
+    control.setAttribute('aria-label',dark?'التبديل إلى المظهر الفاتح':'التبديل إلى المظهر الداكن');
+    control.setAttribute('title',dark?'مظهر فاتح':'مظهر داكن');
+    control.textContent=dark?'☀':'☾';
+  }
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.setAttribute('content',dark?'#0a1520':'#f4f6f9');
+}
+applyTheme(readTheme()||(systemPrefersDark.matches?'dark':'light'));
+$('workspace-theme')?.addEventListener('click',()=>{
+  const theme=document.body.dataset.workspaceTheme==='dark'?'light':'dark';
+  applyTheme(theme);
+  try{localStorage.setItem(THEME_KEY,theme);}catch{}
+});
+systemPrefersDark.addEventListener('change',event=>{if(!readTheme())applyTheme(event.matches?'dark':'light');});
+
+/* ---------------------------------------------------------------------------
+   Mobile navigation drawer
+   ------------------------------------------------------------------------- */
+const sidebar=document.querySelector('.sb'),toggle=$('client-menu')||$('workspace-menu'),overlay=$('workspace-overlay'),main=document.querySelector('.mn');
 const mobile=matchMedia('(max-width:820px)');
-function menu(open,restoreFocus=false){if(!sidebar||!toggle||!overlay)return;open=mobile.matches&&open;sidebar.classList.toggle('workspace-open',open);toggle.setAttribute('aria-expanded',String(open));sidebar.querySelector('.nvs')?.classList.toggle('open',open);overlay.hidden=!open;sidebar.inert=mobile.matches&&!open;if(open)sidebar.querySelector('.nv')?.focus();else if(restoreFocus)toggle.focus();}
+const focusables=root=>[...root.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(node=>node.getClientRects().length);
+function menu(open,restoreFocus=false){
+  if(!sidebar||!toggle||!overlay)return;
+  const isOpen=Boolean(open&&mobile.matches);
+  sidebar.classList.toggle('workspace-open',isOpen);
+  toggle.setAttribute('aria-expanded',String(isOpen));
+  sidebar.querySelector('.nvs')?.classList.toggle('open',isOpen);
+  overlay.hidden=!isOpen;
+  sidebar.inert=mobile.matches&&!isOpen;
+  if(main)main.inert=isOpen;
+  if(isOpen){const first=focusables(sidebar)[0];first?.focus();}
+  else if(restoreFocus)toggle.focus();
+}
 toggle?.addEventListener('click',()=>menu(!sidebar.classList.contains('workspace-open')));
 overlay?.addEventListener('click',()=>menu(false,true));
-sidebar?.addEventListener('click',e=>{if(e.target.closest('a')&&mobile.matches)menu(false);});
+sidebar?.addEventListener('click',event=>{if(event.target.closest('a')&&mobile.matches)menu(false);});
 mobile.addEventListener('change',()=>menu(false));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sidebar?.classList.contains('workspace-open'))menu(false,true);});
+document.addEventListener('keydown',event=>{
+  if(!sidebar?.classList.contains('workspace-open'))return;
+  if(event.key==='Escape'){event.preventDefault();menu(false,true);return;}
+  if(event.key!=='Tab')return;
+  const items=focusables(sidebar);
+  if(!items.length)return;
+  const first=items[0],last=items.at(-1);
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+});
 menu(false);
+
+/* ---------------------------------------------------------------------------
+   Shared UI runtime: toast + confirm dialog
+   ------------------------------------------------------------------------- */
+let toastRegion=null;
+function toast(message,{tone='neutral',timeout=4200}={}){
+  if(!toastRegion){
+    toastRegion=el('div','ws-toast-region');
+    toastRegion.setAttribute('role','status');
+    toastRegion.setAttribute('aria-live','polite');
+    document.body.append(toastRegion);
+  }
+  while(toastRegion.childElementCount>=3)toastRegion.firstElementChild.remove();
+  const item=el('div','ws-toast',message);
+  if(tone!=='neutral')item.dataset.tone=tone;
+  toastRegion.append(item);
+  const dismiss=()=>{
+    clearTimeout(timer);
+    if(!item.isConnected)return;
+    item.dataset.leaving='true';
+    setTimeout(()=>item.remove(),200);
+  };
+  const timer=setTimeout(dismiss,timeout);
+  item.addEventListener('click',dismiss);
+  return {dismiss};
+}
+let activeConfirm=null;
+function confirmDialog(options={}){
+  const opts=typeof options==='string'?{message:options}:options;
+  if(activeConfirm){try{activeConfirm.dialog.close('cancel');}catch{}}
+  const dialog=el('dialog','ws-dialog');
+  const titleId='mizan-confirm-title';
+  dialog.setAttribute('aria-labelledby',titleId);
+  const form=el('form');
+  form.method='dialog';
+  const title=el('h2',null,opts.title||'تأكيد الإجراء');
+  title.id=titleId;
+  const message=el('p',null,opts.message||'');
+  const actions=el('div','ws-dialog-actions');
+  const cancel=el('button',null,opts.cancelLabel||'إلغاء');
+  cancel.type='submit';cancel.value='cancel';cancel.className='ws-btn';cancel.dataset.variant='secondary';
+  const proceed=el('button',null,opts.confirmLabel||'تأكيد');
+  proceed.type='submit';proceed.value='confirm';proceed.className='ws-btn';
+  if(opts.tone==='danger')proceed.dataset.variant='danger';else proceed.dataset.variant='primary';
+  actions.append(cancel,proceed);
+  form.append(title,message,actions);
+  dialog.append(form);
+  document.body.append(dialog);
+  return new Promise(resolve=>{
+    const entry={dialog,resolve};
+    activeConfirm=entry;
+    dialog.addEventListener('close',()=>{
+      dialog.remove();
+      if(activeConfirm===entry)activeConfirm=null;
+      resolve(dialog.returnValue==='confirm');
+    },{once:true});
+    dialog.showModal();
+    proceed.focus();
+  });
+}
+window.MizanUI={toast,confirm:confirmDialog};
+
+/* ---------------------------------------------------------------------------
+   Analytics
+   ------------------------------------------------------------------------- */
 function empty(container,message){container.replaceChildren(el('p','workspace-empty',message));}
 function cards(data){const root=$('workspace-metrics');root.replaceChildren();for(const [title,keys] of groups){root.append(el('h2','workspace-section-title',title));const grid=el('div','workspace-analytics-grid');for(const key of keys){const raw=data?.metrics?.[key],valid=raw&&finite(raw.value)&&raw.status!=='unavailable';const card=el('div','workspace-metric');card.dataset.status=valid?(raw.status||'confirmed'):'unavailable';card.append(el('small',null,labels[key]),el('strong',null,format(valid?raw.value:null,raw?.unit||unitFor[key])));const note=valid?(raw.status==='estimated'?'تقديري':'مؤكد'):'غير متاح';card.append(el('small','workspace-unit',note+(scopeNotes[key]?' · '+scopeNotes[key]:'')));grid.append(card);}root.append(grid);}}
 const svg=(tag,attrs={})=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
@@ -67,11 +182,11 @@ function render(data,status){cards(data);chart($('workspace-trend'),data?.series
  if(role==='admin'){chart($('workspace-revenue'),data?.series?.revenue,'EGP_piasters',data?.sources?.cash_days,parseInt(period));bars($('workspace-plans'),data?.breakdowns?.active_by_plan);bars($('workspace-models'),data?.breakdowns?.model_generations);bars($('workspace-channels'),data?.breakdowns?.channel_states);bars($('workspace-zoho'),data?.breakdowns?.zoho_pending);}
  sources(data);$('workspace-analytics-status').textContent=status;}
 async function request(path,signal){const r=await fetch(path,{credentials:'same-origin',cache:'no-store',signal});if(r.status===401){location.replace('/login');throw Error('unauthorized');}if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}return r.json();}
-async function loadAnalytics(){const run=++generation;controller?.abort();controller=new AbortController();const signal=controller.signal;$('workspace-analytics-status').textContent='جاري تحميل التحليلات…';$('workspace-analytics').setAttribute('aria-busy','true');for(const id of ['workspace-metrics','workspace-trend','workspace-breakdown','workspace-sources','workspace-revenue','workspace-plans','workspace-models','workspace-channels','workspace-zoho'])$(id)?.replaceChildren();
+async function loadAnalytics(){const run=++generation;controller?.abort();controller=new AbortController();const signal=controller.signal;const status=$('workspace-analytics-status');if(status)status.textContent='جاري تحميل التحليلات…';$('workspace-analytics')?.setAttribute('aria-busy','true');for(const id of ['workspace-metrics','workspace-trend','workspace-breakdown','workspace-sources','workspace-revenue','workspace-plans','workspace-models','workspace-channels','workspace-zoho'])$(id)?.replaceChildren();
  try{const data=await request('/api/'+role+'/analytics?period='+period,signal);if(run!==generation)return;if(data?.period!==period||!data.metrics||typeof data.metrics!=='object'||Array.isArray(data.metrics))throw Error('Invalid analytics contract');render(data,'آخر تحديث: '+date(data.generated_at)+' · الفترة المختارة تنتهي الآن؛ المقاييس الحالية موضحة على بطاقاتها.');}
  catch(e){if(run!==generation||signal.aborted)return;if(role==='client'&&period==='7d'&&[404,405,501,503].includes(e.status)){try{const s=await request('/api/client/assistant-status',signal);if(run!==generation)return;const rows=Array.isArray(s.daily_calls)?s.daily_calls.filter(r=>typeof r.day==='string'&&finite(r.count)&&r.count>=0):null;if(rows){const now=new Date(),map=new Map(rows.map(r=>[r.day,r.count]));const calls=Array.from({length:7},(_,i)=>{const day=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-6+i)).toISOString().slice(0,10);return{day,value:map.get(day)??0};});render({metrics:{calls:{value:calls.reduce((n,p)=>n+p.value,0),unit:'count',status:'confirmed'}},series:{calls},sources:{calls:{available:true,latest_at:null}}},'عرض جزئي: آخر ٧ أيام تقويمية UTC من سجل المكالمات الحالي. باقي التحليلات غير متاحة.');return;}}catch{}}
  render(null,e.status===403?'لا تملك صلاحية الاطلاع على هذه التحليلات.':'تعذر تحميل التحليلات؛ حاول التحديث.');}
- finally{if(run===generation)$('workspace-analytics').setAttribute('aria-busy','false');}}
+ finally{if(run===generation)$('workspace-analytics')?.setAttribute('aria-busy','false');}}
 $('workspace-refresh')?.addEventListener('click',loadAnalytics);
 document.querySelectorAll('[data-analytics-period]').forEach(b=>b.addEventListener('click',()=>{if(!['7d','30d','90d'].includes(b.dataset.analyticsPeriod))return;period=b.dataset.analyticsPeriod;document.querySelectorAll('[data-analytics-period]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));loadAnalytics();}));
 window.MizanWorkspace={loadAnalytics,closeMenu:()=>menu(false)};
