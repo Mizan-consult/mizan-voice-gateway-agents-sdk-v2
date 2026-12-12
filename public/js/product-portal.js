@@ -250,6 +250,32 @@
     } catch (error) { status.textContent = error.message; }
   }
 
+  async function loadXPay() {
+    const status = el('xpay-status');
+    if (!status) return;
+    try {
+      const value = await request('/api/client/subscription/xpay');
+      el('xpay-renew').hidden = !value.available;
+      if (!value.available) {
+        status.textContent = 'الدفع المباشر عبر XPay غير متاح حاليًا.';
+        el('xpay-invoice-list').replaceChildren();
+        return;
+      }
+      status.textContent = !value.paidUntil ? 'ابدأ اشتراكك الأول عبر XPay.'
+        : value.paidUntil * 1000 > Date.now() ? 'الاشتراك المدفوع نشط حتى ' + date.format(value.paidUntil * 1000) + '.'
+        : 'انتهت الفترة المدفوعة. جدد للاستمرار في الخدمة.';
+      if (value.plan) el('xpay-renew').textContent = 'تجديد الاشتراك — ' + money(value.plan.price) + ' كل 30 يومًا';
+      const invoiceStates = {pending:'في انتظار الدفع', paid:'مدفوعة', failed:'تعذّرت', expired:'منتهية'};
+      el('xpay-invoice-list').replaceChildren(...value.invoices.map(invoice => {
+        const item = node('li');
+        item.append(node('strong', money(invoice.amount_piasters)),
+          node('span', 'الفترة حتى ' + date.format(invoice.period_end * 1000)),
+          node('span', invoiceStates[invoice.status] || invoice.status));
+        return item;
+      }));
+    } catch (error) { status.textContent = error.message; }
+  }
+
   async function loadSetup(user, status) {
     if (!user || el('page-overview').hidden) return;
     el('setup-knowledge').textContent = typeof status.knowledge_count === 'number'
@@ -276,6 +302,12 @@
   el('inbox-clear-thread').addEventListener('click', () => { thread = ''; loadInbox(); });
   el('channels-refresh').addEventListener('click', loadChannels);
   el('subscription-refresh').addEventListener('click', loadSubscription);
+  el('xpay-refresh').addEventListener('click', loadXPay);
+  el('xpay-renew').addEventListener('click', () => busy(el('xpay-renew'), async () => {
+    const response = await request('/api/client/subscription/xpay/checkout', {});
+    const url = new URL(response.checkoutUrl);
+    if (url.protocol === 'https:' && url.hostname === 'checkout.xpay.app') location.assign(url.href);
+  }, el('xpay-status')));
   el('subscription-cancel').addEventListener('click', () => el('subscription-cancel-dialog').showModal());
   el('subscription-confirm-cancel').addEventListener('click', event => {
     el('subscription-cancel-dialog').close();
@@ -300,5 +332,5 @@
       }
     }, el('subscription-status'));
   });
-  window.MizanProduct = {loadInbox, loadChannels, loadSetup, loadSubscription};
+  window.MizanProduct = {loadInbox, loadChannels, loadSetup, loadSubscription, loadXPay};
 })();

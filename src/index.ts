@@ -50,6 +50,7 @@ import { cleanAccountLinks } from './lib/subscriptions/accounts';
 import { cleanRegistrations } from './lib/registration';
 import { paymobWebhook, publicAccountApi, subscriptionApi, type CommerceEnv } from './lib/subscriptions/api';
 import { reconcileCommerce } from './lib/subscriptions/ledger';
+import { runXPayRenewals, xpayWebhook } from './lib/subscriptions/xpay';
 import { customerMessagingApi, customerTelegramWebhook } from './lib/customer-messaging/api';
 import { processCustomerMessage, receiveMetaCustomerMessage, recoverCustomerMessages, type CustomerEnv } from './lib/customer-messaging/messages';
 import { enabledChannel } from './lib/customer-messaging/providers';
@@ -121,6 +122,9 @@ const corsHeaders = {
   "Access-Control-Allow-Credentials": "true",
 };
 
+const accountMailer = (env: Env) => env.ENVIRONMENT === 'production' && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === 'zoho_api'
+  ? createZohoMailApiMailer(env, fetch, true) : zohoMailer(env);
+
 // ---------------------------------------------------------------------------
 // Main Entry Point
 // ---------------------------------------------------------------------------
@@ -133,6 +137,7 @@ export default {
 
     const paymentHook = url.pathname.match(/^\/webhooks\/paymob\/(sandbox|live)\/(transaction|subscription)$/u);
     if (paymentHook) return paymobWebhook(request, env, paymentHook[1] === 'live' ? 'live' : 'sandbox', paymentHook[2]);
+    if (url.pathname === '/webhooks/xpay') return xpayWebhook(request, env);
 
     const customerTelegram = url.pathname.match(/^\/webhooks\/customer\/telegram\/([^/]+)$/u);
     if (customerTelegram) return customerTelegramWebhook(request, env, customerTelegram[1]);
@@ -261,7 +266,8 @@ export default {
         console.error("Could not recover pending learning observations");
       }),
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
-      ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), cleanRegistrations(env.DB), reconcileCommerce(env)] : []),
+      ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), cleanRegistrations(env.DB), reconcileCommerce(env),
+        runXPayRenewals(env, accountMailer(env))] : []),
       recoverCustomerMessages(env).catch(() => console.error("customer_message_recovery_failed")),
       recoverMetaOutbound(env.DB).catch(() => console.warn("Meta outbound recovery unavailable")),
       recoverPersonalMessenger(env).catch(()=>console.warn("Personal Messenger recovery unavailable")),
@@ -389,8 +395,7 @@ async function handleApi(
     if (path === "/api/public/quote-requests" && request.method === "POST") {
       return json(await submitQuote(await request.json<Record<string,unknown>>(),request.headers.get("CF-Connecting-IP") || "unknown",env),202);
     }
-    const accountResponse = await publicAccountApi(request, env, url, () => env.ENVIRONMENT === 'production' && env.MIZAN_ACCOUNT_MAIL_TRANSPORT === 'zoho_api'
-      ? createZohoMailApiMailer(env,fetch,true) : zohoMailer(env));
+    const accountResponse = await publicAccountApi(request, env, url, () => accountMailer(env));
     if (accountResponse) return accountResponse;
     // Portal auth
     if (path === "/api/client/auth/login" && request.method === "POST")

@@ -12,15 +12,11 @@ import {
   type Checkout, type LedgerEnv,
 } from './ledger';
 import { CHECKOUT_SECONDS, Paymob, PaymobError, paymobConfig, paymobNotification, type PaymentMode } from './paymob';
+import { xpayPortalApi, type XPayEnv } from './xpay';
 
-export interface CommerceEnv extends LedgerEnv {
-  CONTACT_ENC_KEY: string;
+export interface CommerceEnv extends LedgerEnv, XPayEnv {
   MIZAN_SIGNUP_MODE?: string;
   MIZAN_SIGNUP_TEST_EMAIL?: string;
-  MIZAN_PLAN_AMOUNT_PIASTERS?: string;
-  MIZAN_PLAN_VOICE_MINUTES?: string;
-  MIZAN_PLAN_MESSAGES?: string;
-  MIZAN_PLAN_CONCURRENT_CALLS?: string;
 }
 
 const TERMS_VERSION = '2026-12-self-service';
@@ -184,6 +180,8 @@ export async function subscriptionApi(request: Request, env: CommerceEnv, url: U
     throw new InputError('خدمة الاشتراكات غير متاحة.', 503);
   }
   const member = await billingMember(env, user);
+  const xpayResponse = await xpayPortalApi(request, env, url, tenant);
+  if (xpayResponse) return xpayResponse;
   const subscription = await subscriptionForTenant(env.DB, tenant);
   const now = Math.floor(Date.now() / 1000);
   if (url.pathname === '/api/client/subscription' && request.method === 'GET') {
