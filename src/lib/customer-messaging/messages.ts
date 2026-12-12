@@ -81,9 +81,15 @@ function loadMessage(db: D1Database, tenant: string, id: string) {
 
 export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelRow, incoming: IncomingMessage) {
   const now = Math.floor(Date.now() / 1000);
-  if (!enabledChannel(env, channel.provider) || channel.state !== 'connected' || incoming.assetId !== channel.external_id ||
-      !incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
-      incoming.receivedAt > now + 60 || incoming.receivedAt <= now - MAX_AGE) return;
+  if (!enabledChannel(env, channel.provider) || channel.state !== 'connected' || incoming.assetId !== channel.external_id) {
+    console.log('mizan-customer-message:ignored', {reason: 'channel_unavailable'});
+    return;
+  }
+  if (!incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
+      incoming.receivedAt > now + 60 || incoming.receivedAt <= now - MAX_AGE) {
+    console.log('mizan-customer-message:ignored', {reason: 'invalid_or_expired'});
+    return;
+  }
   const id = crypto.randomUUID();
   const thread = await privateVoiceKey(env.SESSION_SECRET,
     JSON.stringify(['customer-thread', channel.id, channel.external_id, incoming.sender]));
@@ -117,7 +123,7 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
     try {
       await env.BACKGROUND_QUEUE.send({ type: 'customer_message', tenantSlug: channel.tenant_slug, messageId: id });
     } catch { console.warn('Customer message awaits queue recovery'); }
-  }
+  } else console.log('mizan-customer-message:ignored', {reason: 'dedupe_quota_or_entitlement'});
 }
 
 export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp', incoming: IncomingMessage) {
@@ -382,7 +388,22 @@ export async function manageCustomerMessage(env: CustomerEnv, tenant: string, id
   if (body.action === 'manual' || body.action === 'resume') {
     await env.DB.prepare('UPDATE customer_threads SET manual=?,updated_at=unixepoch() WHERE id=? AND tenant_slug=?')
       .bind(body.action === 'manual' ? 1 : 0, message.thread_id, tenant).run();
-    return { manual: body.action === 'manual' };
+    if (body.action === 'manual') return { manual: true };
+    // Resuming means the owner wants automatic replies again: requeue the
+    // messages that were parked for review while the thread was manual.
+    const pending = await env.DB.prepare(`SELECT id FROM customer_messages
+      WHERE tenant_slug=? AND thread_id=? AND state='review' AND received_at>unixepoch()-?
+      ORDER BY received_at LIMIT 50`).bind(tenant, message.thread_id, MAX_AGE).all<{id:string}>();
+    if (!pending.results.length) return { manual: false, requeued: 0 };
+    await env.DB.batch(pending.results.map(row => env.DB.prepare(`UPDATE customer_messages
+      SET state='queued',work_id=NULL,updated_at=unixepoch()
+      WHERE id=? AND tenant_slug=? AND state='review'`).bind(row.id, tenant)));
+    try {
+      await env.BACKGROUND_QUEUE.sendBatch(pending.results.map(row => ({
+        body: { type: 'customer_message', tenantSlug: tenant, messageId: row.id },
+      })));
+    } catch { console.warn('Resumed messages await queue recovery'); }
+    return { manual: false, requeued: pending.results.length };
   }
   throw new InputError('إجراء الرسالة غير مدعوم.');
 }

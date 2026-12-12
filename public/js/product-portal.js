@@ -137,6 +137,9 @@
       const result = await request('/api/client/inbox/' + message.id, {action, text});
       await loadInbox();
       if (action === 'reply') el('inbox-status').textContent = messageStates[result.state] || '';
+      else if (action === 'resume') el('inbox-status').textContent = result.requeued
+        ? 'تم استئناف الرد التلقائي وإعادة جدولة ' + result.requeued + ' رسالة للمعالجة.'
+        : 'تم استئناف الرد التلقائي.';
     }, el('inbox-status'));
   }
 
