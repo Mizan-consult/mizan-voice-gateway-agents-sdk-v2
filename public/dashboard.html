@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f6f9">
 <title>لوحة المدير العام — Mizan Voice AI</title>
 <link rel="stylesheet" href="/css/dashboard.css">
 <link rel="stylesheet" href="/css/workspace.css">
 </head>
 <body data-tour-context="admin">
-<div id="toast" class="toast-banner">تم الحفظ بنجاح</div>
+<a class="ws-skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
+<div id="toast" class="toast-banner" role="status" aria-live="polite">تم الحفظ بنجاح</div>
 <div class="app">
   <aside class="sb client-sidebar" id="sidebar">
     <a href="/" class="lg">
@@ -46,6 +48,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>
         معاينة بوابة العميل
       </a>
+      <a class="nv" href="/api/admin/glassbox/workspace">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2.5-7 4 14 2.5-7h5"></path></svg>
+        سجل عمل ميزان · Glass Box
+      </a>
     </nav>
     <div class="sbf">
       <b>لوحة المدير العام</b>
@@ -69,7 +75,7 @@
       <div class="us"><div class="av" id="avatar">م</div><div><b>مدير النظام</b><span>Super Admin</span></div></div>
     </header>
 
-    <main class="ct">
+    <main class="ct" id="main-content" tabindex="-1">
       <div id="page-quotes" class="page" hidden><div class="hd"><div><h1>طلبات عروض الأسعار المجانية</h1><p>بيانات التواصل متاحة للمدير العام فقط.</p></div><button id="refresh-quotes" class="btn" type="button">تحديث</button></div><label for="quote-status-filter">الحالة</label><select id="quote-status-filter"><option value="">كل الحالات</option><option value="new">جديد</option><option value="contacting">جارٍ التواصل</option><option value="closed">مغلق</option></select><p id="quotes-status" role="status"></p><div style="overflow-x:auto"><table><thead><tr><th>التاريخ</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>المنشأة</th><th>الخدمة</th><th>الطلب</th><th>الحالة</th></tr></thead><tbody id="quote-requests-body"></tbody></table></div></div>
       <section id="page-analytics" class="page" hidden>
         <div class="hd"><div><h1 tabindex="-1">تحليلات ميزان</h1><p>الإيرادات والنمو وتكلفة التشغيل ومصادر البيانات.</p></div><div class="workspace-controls"><div class="workspace-period" role="group" aria-label="فترة التحليلات"><button type="button" data-analytics-period="7d" aria-pressed="true">٧ أيام</button><button type="button" data-analytics-period="30d" aria-pressed="false">٣٠ يومًا</button><button type="button" data-analytics-period="90d" aria-pressed="false">٩٠ يومًا</button></div><button id="workspace-refresh" type="button">تحديث</button></div></div>

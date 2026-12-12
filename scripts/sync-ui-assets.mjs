@@ -38,6 +38,7 @@ const mappings = [
   ['/css/dashboard.css', 'public/css/dashboard.css', 'text/css; charset=utf-8'],
   ['/css/workspace.css', 'public/css/workspace.css', 'text/css; charset=utf-8'],
   ['/js/workspace.js', 'public/js/workspace.js', 'application/javascript; charset=utf-8'],
+  ['/js/workspace-executions.js', 'public/js/workspace-executions.js', 'application/javascript; charset=utf-8'],
   ['/css/voice.css', 'public/css/voice.css', 'text/css; charset=utf-8'],
   ['/css/call-button.css', 'public/css/call-button.css', 'text/css; charset=utf-8'],
   ['/js/onboarding.js', 'public/js/onboarding.js', 'application/javascript; charset=utf-8'],

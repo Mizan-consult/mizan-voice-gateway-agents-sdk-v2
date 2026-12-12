@@ -83,12 +83,20 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
   await db.prepare('INSERT INTO company_settings(tenant_slug,scheduled) VALUES(?,?) ON CONFLICT(tenant_slug) DO UPDATE SET scheduled=excluded.scheduled').bind(slug,Number(body.enabled)).run();
   return reply({ok:true});
  }
- if(action==='create' && typeof body.role==='string' && (Object.hasOwn(roles,body.role)||isBusinessSkill(body.role)) && typeof body.brief==='string' && body.brief.trim() && body.brief.length<=2000){
-  if(!roleAvailable(env,body.role))return reply({error:'الدور ده محتاج تهيئة منفّذ المهام أولًا'},503);
-  const id=crypto.randomUUID();
-  await db.prepare('INSERT INTO company_tasks(id,tenant_slug,role,brief) VALUES(?,?,?,?)').bind(id,slug,body.role,redactPII(body.brief.trim())).run();
-  return reply({id},201);
- }
+  if(action==='create' && typeof body.role==='string' && (Object.hasOwn(roles,body.role)||isBusinessSkill(body.role)) && typeof body.brief==='string' && body.brief.trim() && body.brief.length<=2000){
+   if(!roleAvailable(env,body.role))return reply({error:'الدور ده محتاج تهيئة منفّذ المهام أولًا'},503);
+   const parentId=body.parent_id===undefined||body.parent_id===null?null:body.parent_id;
+   if(parentId!==null&&(typeof parentId!=='string'||!/^[A-Za-z0-9_.:-]{1,128}$/u.test(parentId)))return reply({error:'راجع معرّف المهمة الأب'},400);
+   if(parentId!==null){
+    const parent=await db.prepare('SELECT id FROM company_tasks WHERE id=? AND tenant_slug=?').bind(parentId,slug).first();
+    if(!parent)return reply({error:'المهمة الأب غير موجودة في هذه المنشأة'},404);
+    const child=await db.prepare('SELECT id FROM company_tasks WHERE parent_id=? LIMIT 1').bind(parentId).first();
+    if(child)return reply({error:'المهمة الأب عندها مهمة فرعية واحدة بالفعل؛ السلسلة الحالية تدعم ابنًا واحدًا.'},409);
+   }
+   const id=crypto.randomUUID();
+   await db.prepare('INSERT INTO company_tasks(id,tenant_slug,role,brief,parent_id) VALUES(?,?,?,?,?)').bind(id,slug,body.role,redactPII(body.brief.trim()),parentId).run();
+   return reply({id,parent_id:parentId},201);
+  }
  if(action==='disconnect'){
   await db.prepare('UPDATE company_settings SET page_id=NULL,page_name=NULL,token_enc=NULL WHERE tenant_slug=?').bind(slug).run();
   return reply({ok:true});
