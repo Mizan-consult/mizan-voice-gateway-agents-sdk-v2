@@ -32,22 +32,24 @@ await d1.batch([
     .bind(PAGE, await privateKey(SECRET, JSON.stringify(['personal-messenger-peer', 'v1', PAGE, SENDER])), now() + 600),
 ]);
 const incoming = {assetId: PAGE, eventId: 'mid-1', sender: SENDER, text: 'رسالة خاصة', receivedAt: now()};
+// main returns a boolean; the pending PR #147 returns an intake disposition.
+const delivered = value => value === true || value === 'accepted' || value === 'duplicate' || value === 'rejected';
 const count = table => d1.prepare(`SELECT COUNT(*) AS n FROM ${table}`).bind().first().then(row => row.n);
 
 // Missing personal configuration: the linked sender's message must not reach the company inbox.
-assert.equal(await receiveMetaCustomerMessage(env(), 'messenger', incoming), true);
+assert.equal(delivered(await receiveMetaCustomerMessage(env(), 'messenger', incoming)), true);
 assert.equal(await count('customer_messages'), 0, 'personal message leaked into company inbox');
 assert.equal(await count('personal_messenger_turns'), 0);
 
 // Paused personal routing also fails closed (no company storage, no personal storage).
-assert.equal(await receiveMetaCustomerMessage(env({MIZAN_MESSENGER_PERSONAL: 'paused'}), 'messenger',
-  {...incoming, eventId: 'mid-2'}), true);
+assert.equal(delivered(await receiveMetaCustomerMessage(env({MIZAN_MESSENGER_PERSONAL: 'paused'}), 'messenger',
+  {...incoming, eventId: 'mid-2'})), true);
 assert.equal(await count('customer_messages'), 0);
 assert.equal(await count('personal_messenger_turns'), 0);
 
 // A sender with no personal binding keeps using the normal company inbox.
-assert.equal(await receiveMetaCustomerMessage(env(), 'messenger',
-  {...incoming, eventId: 'mid-3', sender: '999888777'}), true);
+assert.equal(delivered(await receiveMetaCustomerMessage(env(), 'messenger',
+  {...incoming, eventId: 'mid-3', sender: '999888777'})), true);
 assert.equal(await count('customer_messages'), 1);
 
 // Personal history is scoped to the member's own tenant and user.
