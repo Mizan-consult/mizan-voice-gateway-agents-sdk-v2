@@ -34,6 +34,7 @@ reported as fixed redaction labels, never copied.
 | `event_id` | `evt_<32 hex>` | SHA-256 of schema version + source identity + state revision. Stable across reads. |
 | `trace_id` | `trc_<32 hex>` | SHA-256 of the interaction/root identity. Groups related events. |
 | `parent_event_id` | `evt_…` or null | Parent task event when the parent row is in the same page. Never guessed. |
+| `execution_id` | `<kind>:<source id>` or null | Join key with `mizan.workspace.v1` `execution.id`. Derived from the authoritative source: task/subagent → `task:<company_tasks.id>`, tool → `owner_action:<owner_business_actions.id>`. Null when no workspace record exists; never guessed. |
 | `tenant_scope` | tenant slug | Always the signed session's tenant. Never a query/body override. |
 | `customer_scope` | opaque ID or null | Interaction/conversation/session ID only. Never a name or phone. |
 | `product` | `voice` or `company` | Source runtime. |
@@ -47,6 +48,7 @@ reported as fixed redaction labels, never copied.
 | `attempt` | integer or null | Queue recovery attempts when the source records them. |
 | `provider` | receipt or null | `{provider, receipt_id, state}` from an authoritative receipt row. |
 | `result_refs` | string array (max 8) | Verified external references only (provider receipt IDs). |
+| `artifact_ids` | string array (max 8) | `mizan.artifact-reference` v1 ids linked to this execution. Empty unless a real deliverable was recorded. |
 | `redactions` | fixed labels | What the sanitizer removed from untrusted input. |
 
 ## Status semantics
@@ -113,7 +115,7 @@ sources still return. Unavailable is not zero.
 - `GET .../executions/workspace` renders the self-contained panel.
 
 Query parameters: `exec_kind` (`all`, `tool`, `task`, `queue`, `subagent`),
-`id` (exact event or trace ID), `before` (epoch seconds), `tenant` (admin
+`id` (exact event, trace or execution ID), `before` (epoch seconds), `tenant` (admin
 selector only, must equal the session tenant).
 
 The tenant is always `SessionUser.tenantSlug` from the signed `__Host-`
@@ -156,6 +158,15 @@ Rules for the slot:
    provider payloads.
 5. The panel in `src/lib/glassbox-execution-panel.ts` is self-contained and can
    be replaced without editing the Glass Box workspace shell.
+
+## Cross-workstream identity
+
+- A workspace execution is identified by `execution.id` in `mizan.workspace.v1`.
+- Glass Box reports the same value as `execution_id`; artifacts report it as
+  `links.execution_id`, so the three contracts join on one stable key.
+- `trace_id` groups related events. `parent_event_id` points only at a parent
+  event present in the same page; an absent parent is null, not guessed.
+- Artifact ids are `art1_<sha256>` from `mizan.artifact-reference` v1.
 
 ## Versioning
 

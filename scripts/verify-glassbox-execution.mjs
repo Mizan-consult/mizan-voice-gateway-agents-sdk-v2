@@ -95,6 +95,7 @@ async function main() {
   const valid = {
     schema_version: mod.EXECUTION_SCHEMA_VERSION,
     event_id: "evt_" + "a".repeat(32), trace_id: "trc_" + "b".repeat(32), parent_event_id: null,
+    execution_id: "task:abc", artifact_ids: ["art1_" + "c".repeat(64)],
     tenant_scope: "tenant-a", customer_scope: "sess-1", product: "voice", kind: "tool",
     operation: "tool.crm.sync", status: "succeeded", outcome_code: "receipt_confirmed",
     recovery: "not_applicable", occurred_at: "2026-12-11T10:00:00.000Z", evidence: "complete",
@@ -110,6 +111,9 @@ async function main() {
   check("invalid tenant scope rejected", mod.sanitizeExecutionEvent({ ...valid, tenant_scope: "tenant b" }) === null);
   check("unknown status rejected", mod.sanitizeExecutionEvent({ ...valid, status: "done" }) === null);
   check("free-text operation rejected", mod.sanitizeExecutionEvent({ ...valid, operation: "call the customer now" }) === null);
+  check("cross-contract links survive", clean && clean.execution_id === "task:abc" && clean.artifact_ids.length === 1, JSON.stringify(clean));
+  check("malformed execution id rejected", mod.sanitizeExecutionEvent({ ...valid, execution_id: "not a workspace id" }) === null);
+  check("malformed artifact id rejected", mod.sanitizeExecutionEvent({ ...valid, artifact_ids: ["art1_short"] }) === null);
 
   console.log("== tracing: third-party attribute boundary ==");
   const kept = trace.sanitizeTraceAttributes({
@@ -150,7 +154,7 @@ async function main() {
   console.log("== status, receipt and recovery semantics ==");
   const events = evidenceA.events;
   const taskOk = events.find(e => e.operation === "task.execute.content" && e.status === "succeeded");
-  check("published task with delivery is succeeded + accepted receipt", taskOk && taskOk.provider?.state === "accepted" && taskOk.result_refs.includes("POST-1"), JSON.stringify(taskOk));
+  check("published task with delivery is succeeded + accepted receipt", taskOk && taskOk.provider?.state === "accepted" && taskOk.result_refs.includes("POST-1") && taskOk.execution_id === "task:task-ok", JSON.stringify(taskOk));
   const unverified = events.find(e => e.operation === "task.execute.content" && e.outcome_code === "delivery_unverified");
   check("published task without delivery is unknown/manual review", unverified && unverified.status === "unknown" && unverified.recovery === "manual_review", JSON.stringify(unverified));
   const timeout = events.find(e => e.operation === "task.execute.build");
@@ -158,7 +162,7 @@ async function main() {
   const blocked = events.find(e => e.operation === "task.execute.hiring-egypt");
   check("unconfigured executor is blocked/terminal", blocked && blocked.status === "blocked" && blocked.recovery === "terminal", JSON.stringify(blocked));
   const child = events.find(e => e.kind === "subagent" && e.operation.startsWith("subagent.execute."));
-  check("child task is a subagent event with parent trace", child && child.operation === "subagent.execute.spec" && child.trace_id === taskOk?.trace_id, JSON.stringify(child));
+  check("child task is a subagent event with parent trace", child && child.operation === "subagent.execute.spec" && child.trace_id === taskOk?.trace_id && child.execution_id === "task:task-child", JSON.stringify(child));
   const queueDone = events.find(e => e.operation === "queue.background.end_session" && e.status === "succeeded");
   check("processed queue job is succeeded", !!queueDone);
   const queueRetry = events.find(e => e.operation === "queue.background.record_turn");
@@ -166,7 +170,7 @@ async function main() {
   const queueExhausted = events.find(e => e.operation === "queue.background.record_usage");
   check("exhausted queue job is failed/manual review", queueExhausted && queueExhausted.status === "failed" && queueExhausted.recovery === "manual_review", JSON.stringify(queueExhausted));
   const toolOk = events.find(e => e.operation === "tool.crm.sync" && e.status === "succeeded");
-  check("confirmed tool action with matching receipt is succeeded", toolOk && toolOk.provider?.receipt_id === "ZOHO-1" && toolOk.result_refs.includes("ZOHO-1"), JSON.stringify(toolOk));
+  check("confirmed tool action with matching receipt is succeeded", toolOk && toolOk.provider?.receipt_id === "ZOHO-1" && toolOk.result_refs.includes("ZOHO-1") && toolOk.execution_id === "owner_action:act-ok", JSON.stringify(toolOk));
   const mismatch = events.find(e => e.operation === "tool.desk.sync");
   check("confirmed action without matching receipt is manual review", mismatch && mismatch.status === "unknown" && mismatch.outcome_code === "receipt_mismatch" && mismatch.recovery === "manual_review", JSON.stringify(mismatch));
   const expired = events.find(e => e.operation === "tool.crm.sync" && e.outcome_code === "approval_expired");
@@ -188,6 +192,8 @@ async function main() {
   check("kind filter returns queue only", filtered && filtered.events.length > 0 && filtered.events.every(e => e.kind === "queue"));
   const byTrace = await mod.executionEvidence({ DB }, userA, false, null, { id: taskOk.trace_id, limit: 100 });
   check("trace id filter returns the related events", byTrace && byTrace.events.length >= 2 && byTrace.events.every(e => e.trace_id === taskOk.trace_id));
+  const byExecution = await mod.executionEvidence({ DB }, userA, false, null, { id: taskOk.execution_id, limit: 100 });
+  check("execution id filter returns the workspace-linked events", byExecution && byExecution.events.length >= 1 && byExecution.events.every(e => e.execution_id === taskOk.execution_id));
 
   console.log("== Glass Box HTTP routing ==");
   const glass = await loadModule("src/lib/glassbox.ts", "glassbox");

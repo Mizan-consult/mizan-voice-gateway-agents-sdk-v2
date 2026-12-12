@@ -52,7 +52,8 @@ function eventCard(event: ExecutionEvent): string {
     + '<p>' + esc(statusLabels[event.status]) + ' · ' + esc(outcomeLabels[event.outcome_code] ?? event.outcome_code)
     + ' · الاسترداد: ' + esc(recoveryLabels[event.recovery]) + '</p>'
     + provider + refs + attempt
-    + '<small>' + esc(date(event.occurred_at)) + ' · ' + esc(event.event_id) + ' · أثر: ' + esc(event.trace_id) + '</small></li>';
+    + '<small>' + esc(date(event.occurred_at)) + ' · ' + esc(event.event_id) + ' · أثر: ' + esc(event.trace_id)
+    + (event.execution_id ? ' · تنفيذ: ' + esc(event.execution_id) : '') + '</small></li>';
 }
 
 export function executionPanel(result: ExecutionEvidence, options: { admin: boolean; tenant: string; kind: string; id: string | null; before: number }): string {

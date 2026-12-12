@@ -43,6 +43,8 @@ export interface ExecutionEvent {
   event_id: string;
   trace_id: string;
   parent_event_id: string | null;
+  /** Join key with mizan.workspace.v1 `execution.id`; null when no workspace record exists. */
+  execution_id: string | null;
   tenant_scope: string;
   customer_scope: string | null;
   product: string;
@@ -56,6 +58,8 @@ export interface ExecutionEvent {
   attempt: number | null;
   provider: ProviderReceipt | null;
   result_refs: string[];
+  /** mizan.artifact-reference v1 ids linked to this execution; never invented. */
+  artifact_ids: string[];
   redactions: string[];
 }
 
@@ -110,12 +114,14 @@ const CODE = /^[a-z][a-z0-9_.-]{0,63}$/;
 const PRODUCT = /^[a-z][a-z0-9_-]{0,31}$/;
 const PROVIDER = /^[a-z][a-z0-9_]{0,31}$/;
 const RECEIPT_ID = /^[A-Za-z0-9_.:-]{1,180}$/;
+const WORKSPACE_ID = /^[a-z_]{2,20}:[A-Za-z0-9_.:-]{1,160}$/;
+const ARTIFACT_ID = /^art1_[a-f0-9]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 
 const FIELD_ALLOWLIST = new Set([
-  'schema_version', 'event_id', 'trace_id', 'parent_event_id', 'tenant_scope', 'customer_scope',
+  'schema_version', 'event_id', 'trace_id', 'parent_event_id', 'execution_id', 'tenant_scope', 'customer_scope',
   'product', 'kind', 'operation', 'status', 'outcome_code', 'recovery', 'occurred_at', 'evidence',
-  'attempt', 'provider', 'result_refs', 'redactions',
+  'attempt', 'provider', 'result_refs', 'artifact_ids', 'redactions',
 ]);
 
 // Keys that must never survive normalization. Only the fixed label is kept.
@@ -184,6 +190,10 @@ export function sanitizeExecutionEvent(raw: unknown): ExecutionEvent | null {
     ? null
     : typeof value.parent_event_id === 'string' && EVENT_ID.test(value.parent_event_id) ? value.parent_event_id : undefined;
   if (parent === undefined) return null;
+  const executionId = value.execution_id === undefined || value.execution_id === null
+    ? null
+    : typeof value.execution_id === 'string' && WORKSPACE_ID.test(value.execution_id) ? value.execution_id : undefined;
+  if (executionId === undefined) return null;
   const customer = value.customer_scope === undefined || value.customer_scope === null ? null : opaque(value.customer_scope);
   if (value.customer_scope !== undefined && value.customer_scope !== null && customer === null) return null;
   const attempt = value.attempt === undefined || value.attempt === null
@@ -209,12 +219,21 @@ export function sanitizeExecutionEvent(raw: unknown): ExecutionEvent | null {
       refs.push(ref);
     }
   }
+  const artifactIds: string[] = [];
+  if (value.artifact_ids !== undefined && value.artifact_ids !== null) {
+    if (!Array.isArray(value.artifact_ids) || value.artifact_ids.length > 8) return null;
+    for (const id of value.artifact_ids) {
+      if (typeof id !== 'string' || !ARTIFACT_ID.test(id)) return null;
+      artifactIds.push(id);
+    }
+  }
 
   return {
     schema_version: EXECUTION_SCHEMA_VERSION,
     event_id: eventId,
     trace_id: traceId,
     parent_event_id: parent,
+    execution_id: executionId,
     tenant_scope: tenant,
     customer_scope: customer,
     product,
@@ -228,6 +247,7 @@ export function sanitizeExecutionEvent(raw: unknown): ExecutionEvent | null {
     attempt,
     provider,
     result_refs: refs,
+    artifact_ids: artifactIds,
     redactions: [...redactions].sort(),
   };
 }
@@ -315,6 +335,7 @@ async function taskEvents(db: D1Database, tenant: string, before: number, limit:
       event_id: eventId,
       trace_id: trace,
       parent_event_id: parentEvent,
+      execution_id: 'task:' + String(row.id),
       tenant_scope: tenant,
       customer_scope: null,
       product: 'company',
@@ -328,6 +349,7 @@ async function taskEvents(db: D1Database, tenant: string, before: number, limit:
       attempt: null,
       provider: receipt ? { provider: 'meta_graph', receipt_id: receipt, state: 'accepted' } : null,
       result_refs: receipt ? [receipt] : [],
+      artifact_ids: [],
       redactions: [],
     });
   }
@@ -345,6 +367,7 @@ async function taskEvents(db: D1Database, tenant: string, before: number, limit:
       event_id: await stableId('evt', 'task-lifecycle', tenant, String(row.seq), String(row.task_id)),
       trace_id: trace,
       parent_event_id: null,
+      execution_id: 'task:' + String(row.task_id),
       tenant_scope: tenant,
       customer_scope: null,
       product: 'company',
@@ -358,6 +381,7 @@ async function taskEvents(db: D1Database, tenant: string, before: number, limit:
       attempt: null,
       provider: null,
       result_refs: [],
+      artifact_ids: [],
       redactions: [],
     });
   }
@@ -381,6 +405,7 @@ async function queueEvents(db: D1Database, tenant: string, before: number, limit
       event_id: await stableId('evt', 'queue', tenant, String(row.event_id)),
       trace_id: await stableId('trc', 'queue', tenant, String(row.session_id)),
       parent_event_id: null,
+      execution_id: null,
       tenant_scope: tenant,
       customer_scope: opaque(row.session_id),
       product: 'voice',
@@ -394,6 +419,7 @@ async function queueEvents(db: D1Database, tenant: string, before: number, limit
       attempt: attempts,
       provider: null,
       result_refs: [],
+      artifact_ids: [],
       redactions: [],
     });
   }
@@ -439,6 +465,7 @@ async function toolEvents(db: D1Database, tenant: string, before: number, limit:
       event_id: await stableId('evt', 'tool', tenant, String(row.id), String(row.state), String(row.updated_at)),
       trace_id: await stableId('trc', 'tool', tenant, String(row.session_id)),
       parent_event_id: null,
+      execution_id: 'owner_action:' + String(row.id),
       tenant_scope: tenant,
       customer_scope: opaque(row.conversation_id),
       product: 'voice',
@@ -456,6 +483,7 @@ async function toolEvents(db: D1Database, tenant: string, before: number, limit:
           ? { provider: 'zoho_' + String(row.service), receipt_id: null, state: state.receipt }
           : null,
       result_refs: receipt ? [receipt] : [],
+      artifact_ids: [],
       redactions: [],
     });
   }
@@ -471,6 +499,7 @@ async function toolEvents(db: D1Database, tenant: string, before: number, limit:
       event_id: await stableId('evt', 'export', tenant, String(row.service), String(row.session_id), String(row.status), String(row.updated_at)),
       trace_id: await stableId('trc', 'tool', tenant, String(row.session_id)),
       parent_event_id: null,
+      execution_id: null,
       tenant_scope: tenant,
       customer_scope: opaque(row.session_id),
       product: 'voice',
@@ -484,6 +513,7 @@ async function toolEvents(db: D1Database, tenant: string, before: number, limit:
       attempt: null,
       provider: { provider: 'zoho_' + String(row.service), receipt_id: receipt, state: confirmed ? (receipt ? 'confirmed' : 'unverified') : 'unverified' },
       result_refs: receipt ? [receipt] : [],
+      artifact_ids: [],
       redactions: [],
     });
   }
@@ -543,7 +573,7 @@ export async function executionEvidence(
   const unique = new Map<string, ExecutionEvent>();
   for (const event of events) {
     if (kind !== 'all' && event.kind !== kind) continue;
-    if (query.id && event.event_id !== query.id && event.trace_id !== query.id) continue;
+    if (query.id && event.event_id !== query.id && event.trace_id !== query.id && event.execution_id !== query.id) continue;
     unique.set(event.event_id, event);
   }
   const sorted = [...unique.values()].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.event_id.localeCompare(a.event_id));
