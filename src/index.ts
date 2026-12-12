@@ -62,6 +62,7 @@ import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 
 import {messengerWebhook} from './lib/messenger';
 import {whatsappWebhook} from './lib/whatsapp';
+import {recoverMetaOutbound} from './lib/meta-outbound';
 import {companyApi,runCompany,runQueuedCompanyTask,type FleetBindings} from './lib/company';
 
 import { crmOAuth, crmOAuthPath, zohoOAuthCallbackPage, type ZohoOAuthEnv } from "./lib/zoho/oauth";
@@ -255,7 +256,8 @@ export default {
       }),
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
       ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), reconcileCommerce(env)] : []),
-      recoverCustomerMessages(env),
+      recoverCustomerMessages(env).catch(() => console.error("customer_message_recovery_failed")),
+      recoverMetaOutbound(env.DB).catch(() => console.warn("Meta outbound recovery unavailable")),
       recoverPersonalMessenger(env).catch(()=>console.warn("Personal Messenger recovery unavailable")),
       recoverCallJobs(env).catch(()=>console.error("voice_outbox_scan_failed")),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),

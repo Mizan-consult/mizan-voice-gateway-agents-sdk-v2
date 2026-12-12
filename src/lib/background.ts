@@ -19,25 +19,27 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
     case 'record_turn':
       // One logical call record per admitted call: a turn must never exist
       // without its session, or the dashboard JOIN hides the call entirely.
-      // Re-assert the row before the turn — but only while the call is (or
-      // may still become) active. If end_session already completed this
-      // session, a late turn writes nothing rather than resurrecting it.
+      // Re-assert the row before the turn. INSERT OR IGNORE leaves a completed
+      // session completed, so a late turn attaches to the closed call record
+      // instead of being dropped or reopening it.
       ensureSession = env.DB.prepare(`INSERT OR IGNORE INTO call_sessions
         (id,tenant_slug,direction,call_status,started_at)
         SELECT ?,?,'inbound','active',? WHERE EXISTS (SELECT 1 FROM tenants WHERE slug=? AND status<>'suspended')`)
         .bind(msg.sessionId,msg.tenantSlug,occurredAt,msg.tenantSlug);
       // First delivery of a logical turn wins: the same (session, turn_index)
       // from a different event id (DO restart collision, outbox replay with a
-      // recomputed id) must not fragment the transcript. A turn also lands
-      // only while its session is not completed, so a late delivery after
-      // end_session cannot resurrect a finished call as eternally "active".
+      // recomputed id) must not fragment the transcript. A turn may land after
+      // its session is completed: end_session can be consumed before a turn
+      // that was already accepted from the call, and dropping it would lose
+      // the caller's or Mizan's final words. The turn insert never changes the
+      // session row, so it cannot resurrect a finished call as "active".
       const turnIndex = msg.turnIndex ?? 0;
       const indexGuard = Number.isSafeInteger(turnIndex) && turnIndex > 0;
       mutation = env.DB.prepare(`INSERT INTO call_turns
         (id,session_id,tenant_slug,turn_index,speaker,transcript_redacted,latency_ms,created_at)
         SELECT ?,?,?,?,?,?,?,?
         WHERE NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)
-          AND EXISTS (SELECT 1 FROM call_sessions s WHERE s.id = ? AND s.tenant_slug = ? AND s.ended_at IS NULL)
+          AND EXISTS (SELECT 1 FROM call_sessions s WHERE s.id = ? AND s.tenant_slug = ?)
           ${indexGuard ? 'AND NOT EXISTS (SELECT 1 FROM call_turns t WHERE t.tenant_slug = ? AND t.session_id = ? AND t.turn_index = ?)' : ''}`)
         .bind(eventId,msg.sessionId,msg.tenantSlug,turnIndex,msg.speaker ?? 'caller',redactPII(msg.transcript ?? ''),msg.latencyMs ?? null,occurredAt,eventId,msg.sessionId,msg.tenantSlug,
           ...(indexGuard ? [msg.tenantSlug,msg.sessionId,turnIndex] : []));

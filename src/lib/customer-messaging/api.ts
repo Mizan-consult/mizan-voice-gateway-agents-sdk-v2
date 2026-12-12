@@ -125,14 +125,17 @@ export async function customerTelegramWebhook(request: Request, env: CustomerEnv
   if (!UUID.test(id) || !enabledChannel(env, 'telegram')) return accountJson({ error: 'Channel not available' }, 404);
   const channel = await channelById(env.DB, id);
   if (!channel || channel.provider !== 'telegram') return accountJson({ error: 'Channel not available' }, 404);
-  if (channel.state !== 'connected') return accountJson({ received: true });
+  // Not stored, so do not claim success: Telegram retries a non-2xx delivery
+  // while the channel is being reconnected.
+  if (channel.state !== 'connected') return accountJson({ received: false, retryable: true }, 503);
   const token = request.headers.get('X-Telegram-Bot-Api-Secret-Token') ?? '';
   if (!token || token.length > 256 || await privateVoiceKey(env.SESSION_SECRET, 'telegram-callback:' + token) !== channel.webhook_hash) {
     return accountJson({ error: 'Invalid channel notification' }, 403);
   }
   try {
     const incoming = telegramMessage(await readJsonBody(request), channel.external_id);
-    if (incoming) await receiveCustomerMessage(env, channel, incoming);
+    const result = incoming ? await receiveCustomerMessage(env, channel, incoming) : null;
+    if (result?.outcome === 'retryable') return accountJson({ received: false, retryable: true }, 503);
     return accountJson({ received: true });
   } catch (error) {
     if (error instanceof InputError) return accountJson({ error: 'Invalid channel notification' }, error.status);

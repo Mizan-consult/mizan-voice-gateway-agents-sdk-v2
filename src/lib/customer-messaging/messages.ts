@@ -10,7 +10,7 @@ import { MIZAN_IDENTITY, renderAccountBlock } from '../mizan-persona';
 import { privateVoiceKey, UUID } from '../voice-access';
 import type { BackgroundMessage } from '../../agent';
 import { CUSTOMER_ENTITLED, tenantSubscriptionAccess, type CustomerChannelAccessEnv } from './access';
-import { CUSTOMER_PROVIDERS, customerMessagingEnabled, deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type IncomingMessage } from './providers';
+import { CUSTOMER_PROVIDERS, customerMessagingEnabled, deliverCustomerReply, enabledChannel, type ChannelProviderEnv, type CustomerProvider, type InboundDisposition, type IncomingMessage } from './providers';
 
 export interface CustomerEnv extends ChannelProviderEnv, LlmEnv, BrowserNodeEnv {
   DB: D1Database;
@@ -68,6 +68,12 @@ interface MessageContent {
 }
 const MAX_AGE = 86400;
 
+export interface IntakeResult {
+  outcome: InboundDisposition;
+  reason?: string;
+  messageId?: string;
+}
+
 export function channelById(db: D1Database, id: string) {
   return db.prepare('SELECT * FROM customer_channels WHERE id=?').bind(id).first<ChannelRow>();
 }
@@ -79,11 +85,45 @@ function loadMessage(db: D1Database, tenant: string, id: string) {
     WHERE m.tenant_slug=? AND m.id=?`).bind(tenant, id).first<InboxRow>();
 }
 
-export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelRow, incoming: IncomingMessage) {
+// Durable record of what happened to one provider event. Written for accepted,
+// duplicate and rejected events alike so a dropped message is never silent.
+// A missing ledger table during migration rollout must not turn a stored
+// message into a failed webhook, so callers decide whether it is fatal.
+async function recordOutcome(env: CustomerEnv, channel: ChannelRow, incoming: IncomingMessage,
+  result: IntakeResult, required = false) {
+  if (!incoming.eventId || incoming.eventId.length > 200) return;
+  try {
+    await env.DB.prepare(`INSERT INTO customer_message_outcomes
+      (channel_id,event_id,tenant_slug,outcome,reason,message_id,recorded_at)
+      VALUES(?,?,?,?,?,?,unixepoch())
+      ON CONFLICT(channel_id,event_id) DO UPDATE SET outcome=excluded.outcome,reason=excluded.reason,
+        message_id=COALESCE(excluded.message_id,customer_message_outcomes.message_id),recorded_at=excluded.recorded_at`)
+      .bind(channel.id, incoming.eventId, channel.tenant_slug, result.outcome, result.reason ?? null, result.messageId ?? null).run();
+  } catch (error) {
+    console.error('customer_message_outcome_record_failed', {outcome: result.outcome});
+    if (required) throw error;
+  }
+}
+
+export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelRow, incoming: IncomingMessage): Promise<IntakeResult> {
   const now = Math.floor(Date.now() / 1000);
-  if (!enabledChannel(env, channel.provider) || channel.state !== 'connected' || incoming.assetId !== channel.external_id ||
-      !incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
-      incoming.receivedAt > now + 60 || incoming.receivedAt <= now - MAX_AGE) return;
+  const rejected = async (reason: string): Promise<IntakeResult> => {
+    const result: IntakeResult = {outcome: 'rejected', reason};
+    // A permanent rejection is only acknowledged to the provider once it is
+    // written down; if the ledger is unavailable the provider must retry.
+    try { await recordOutcome(env, channel, incoming, result, true); }
+    catch { return {outcome: 'retryable', reason: 'outcome_not_recorded'}; }
+    return result;
+  };
+  if (!enabledChannel(env, channel.provider)) return rejected('provider_disabled');
+  if (channel.state !== 'connected') return rejected('channel_disconnected');
+  if (incoming.assetId !== channel.external_id) return rejected('asset_mismatch');
+  if (!incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
+      incoming.receivedAt > now + 60) {
+    // Malformed payload: nothing trustworthy to key a durable outcome on.
+    return {outcome: 'rejected', reason: 'invalid'};
+  }
+  if (incoming.receivedAt <= now - MAX_AGE) return rejected('stale');
   const id = crypto.randomUUID();
   const thread = await privateVoiceKey(env.SESSION_SECRET,
     JSON.stringify(['customer-thread', channel.id, channel.external_id, incoming.sender]));
@@ -92,42 +132,64 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
   };
   const dedupe = channel.external_id + ':' + incoming.eventId;
   const message = await encryptPII(JSON.stringify(content), env);
-  const [, accepted] = await env.DB.batch([
-    env.DB.prepare(`INSERT OR IGNORE INTO customer_threads(id,tenant_slug,channel_id)
-      SELECT ?,c.tenant_slug,c.id FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
-      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}`)
-      .bind(thread, channel.id, channel.revision),
-    env.DB.prepare(`INSERT OR IGNORE INTO customer_messages
-      (id,tenant_slug,channel_id,channel_revision,thread_id,event_id,body_enc,received_at,period_start,state)
-      SELECT ?,c.tenant_slug,c.id,c.revision,th.id,?,?,?,s.paid_start,CASE WHEN th.manual=1 THEN 'review' ELSE 'queued' END
-      FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
-      JOIN customer_threads th ON th.id=? AND th.tenant_slug=c.tenant_slug AND th.channel_id=c.id
-      LEFT JOIN tenant_subscriptions s ON s.tenant_slug=t.slug
-      LEFT JOIN subscription_checkouts o ON o.id=s.checkout_id
-      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}
-      AND (SELECT COUNT(*) FROM customer_messages WHERE thread_id=th.id AND received_at>unixepoch()-86400)<60
-      AND CASE WHEN t.plan_tier='self_serve' THEN
-        (SELECT COUNT(*) FROM customer_messages WHERE tenant_slug=t.slug AND period_start=s.paid_start)<o.messages
-      ELSE (SELECT COUNT(*) FROM customer_messages WHERE tenant_slug=t.slug AND received_at>unixepoch()-86400)<200 END`)
-      .bind(id, dedupe, message, incoming.receivedAt, thread, channel.id, channel.revision),
-    env.DB.prepare(`UPDATE customer_threads SET updated_at=unixepoch() WHERE id=? AND EXISTS(
-      SELECT 1 FROM customer_messages WHERE id=?)`).bind(thread, id),
-  ]);
+  let accepted: D1Result;
+  try {
+    [, accepted] = await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO customer_threads(id,tenant_slug,channel_id)
+        SELECT ?,c.tenant_slug,c.id FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
+        WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}`)
+        .bind(thread, channel.id, channel.revision),
+      env.DB.prepare(`INSERT OR IGNORE INTO customer_messages
+        (id,tenant_slug,channel_id,channel_revision,thread_id,event_id,body_enc,received_at,period_start,state)
+        SELECT ?,c.tenant_slug,c.id,c.revision,th.id,?,?,?,s.paid_start,CASE WHEN th.manual=1 THEN 'review' ELSE 'queued' END
+        FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
+        JOIN customer_threads th ON th.id=? AND th.tenant_slug=c.tenant_slug AND th.channel_id=c.id
+        LEFT JOIN tenant_subscriptions s ON s.tenant_slug=t.slug
+        LEFT JOIN subscription_checkouts o ON o.id=s.checkout_id
+        WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}
+        AND (SELECT COUNT(*) FROM customer_messages WHERE thread_id=th.id AND received_at>unixepoch()-86400)<60
+        AND CASE WHEN t.plan_tier='self_serve' THEN
+          (SELECT COUNT(*) FROM customer_messages WHERE tenant_slug=t.slug AND period_start=s.paid_start)<o.messages
+        ELSE (SELECT COUNT(*) FROM customer_messages WHERE tenant_slug=t.slug AND received_at>unixepoch()-86400)<200 END`)
+        .bind(id, dedupe, message, incoming.receivedAt, thread, channel.id, channel.revision),
+      env.DB.prepare(`UPDATE customer_threads SET updated_at=unixepoch() WHERE id=? AND EXISTS(
+        SELECT 1 FROM customer_messages WHERE id=?)`).bind(thread, id),
+    ]);
+  } catch (error) {
+    console.error('customer_message_intake_storage_failed', {provider: channel.provider});
+    return {outcome: 'retryable', reason: 'storage_error'};
+  }
   if (accepted.meta.changes === 1) {
+    const result: IntakeResult = {outcome: 'accepted', messageId: id};
+    await recordOutcome(env, channel, incoming, result);
     try {
       await env.BACKGROUND_QUEUE.send({ type: 'customer_message', tenantSlug: channel.tenant_slug, messageId: id });
     } catch { console.warn('Customer message awaits queue recovery'); }
+    return result;
   }
+  // Nothing was inserted: say exactly why instead of pretending success.
+  const diagnosis = await env.DB.prepare(`SELECT
+    (SELECT id FROM customer_messages WHERE channel_id=? AND event_id=?) AS existing,
+    (SELECT COUNT(*) FROM customer_channels c JOIN tenants t ON t.slug=c.tenant_slug
+      WHERE c.id=? AND c.revision=? AND c.state='connected' AND ${CUSTOMER_ENTITLED}) AS channel_ok`)
+    .bind(channel.id, dedupe, channel.id, channel.revision).first<{existing: string | null; channel_ok: number}>();
+  const result: IntakeResult = diagnosis?.existing
+    ? {outcome: 'duplicate', reason: 'already_recorded', messageId: diagnosis.existing}
+    : {outcome: 'rejected', reason: diagnosis?.channel_ok ? 'quota' : 'channel_unavailable'};
+  await recordOutcome(env, channel, incoming, result, result.outcome === 'rejected');
+  return result;
 }
 
-export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp', incoming: IncomingMessage) {
-  if (!enabledChannel(env, provider)) return false;
+// Returns the durable disposition, or null when this handler does not own the
+// event (no matching channel) and the legacy path should decide.
+export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp',
+  incoming: IncomingMessage): Promise<InboundDisposition | null> {
+  if (!enabledChannel(env, provider)) return null;
   const channel = await env.DB.prepare('SELECT * FROM customer_channels WHERE provider=? AND external_id=?')
     .bind(provider, incoming.assetId).first<ChannelRow>();
-  if (!channel) return false;
-  if (provider === 'messenger' && await receivePersonalMessenger(env, channel, incoming)) return true;
-  await receiveCustomerMessage(env, channel, incoming);
-  return true;
+  if (!channel) return null;
+  if (provider === 'messenger' && await receivePersonalMessenger(env, channel, incoming)) return 'accepted';
+  return (await receiveCustomerMessage(env, channel, incoming)).outcome;
 }
 
 // Customer-facing sub-agent: the tenant is the represented business, not the
@@ -300,9 +362,14 @@ export async function recoverCustomerMessages(env: CustomerEnv) {
       WHERE state='queued' AND ${scope} ORDER BY updated_at LIMIT 25`),
   ]);
   if (pending.results.length) {
-    await env.BACKGROUND_QUEUE.sendBatch(pending.results.map(row => ({
-      body: { type: 'customer_message', tenantSlug: row.tenant_slug, messageId: row.id },
-    })));
+    try {
+      await env.BACKGROUND_QUEUE.sendBatch(pending.results.map(row => ({
+        body: { type: 'customer_message', tenantSlug: row.tenant_slug, messageId: row.id },
+      })));
+    } catch {
+      // Rows stay "queued"; the next recovery scan resends them idempotently.
+      console.error('customer_message_recovery_queue_failed', {count: pending.results.length});
+    }
   }
 }
 

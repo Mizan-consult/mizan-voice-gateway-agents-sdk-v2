@@ -159,6 +159,11 @@ queue = "mizan-background"
 queue = "mizan-background"
 max_batch_size = 10
 max_batch_timeout = 5
+# Explicit bounded retries. A failed delivery is not retried forever: call jobs
+# are re-staged in voice_background_outbox and replayed by the 5-minute
+# recovery scan, customer messages stay recoverable in customer_messages, and
+# every path is idempotent (background_events / work_id claims).
+max_retries = 3
 
 # Analytics Engine — Per-tenant voice latency metrics
 # Temporarily disabled: this account lacks the Analytics Engine entitlement, and

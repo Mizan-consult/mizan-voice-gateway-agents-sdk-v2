@@ -114,6 +114,14 @@ api('/api/admin/tenants').then(({tenants})=>{for(const t of tenants)el('tenant')
 el('manual').onsubmit=e=>{e.preventDefault();const name=el('manualname').value;mutate('manual',{name,body:el('manualbody').value,revision:manuals.find(m=>m.name===name)?.revision||0});};
 
 el('tick').onclick=()=>mutate('tick',{});
+function deliveryStatus(item,where){
+ if(item.state==='accepted')return 'قبلت Meta الرد · '+item.deliveryId;
+ if(item.state==='retry')return 'فشل الإرسال مؤقتًا · جرّب تاني';
+ if(item.state==='failed')return 'رفض المزود الرد نهائيًا';
+ if(item.state==='uncertain')return 'نتيجة الإرسال غير مؤكدة · راجع '+where;
+ if(item.state==='open')return 'انتهت مهلة الرد';
+ return 'راجع التسليم في '+where;
+}
 
 el('wa-read').onclick=async()=>{
  const slug=el('tenant').value, rev=generation, box=el('wa-box');
@@ -127,10 +135,10 @@ el('wa-read').onclick=async()=>{
    title.textContent='محادثة '+item.sender+' · '+('واتساب · '+phoneId);
    message.textContent=item.text;
    row.append(title,message);
-   if(item.state==='open' && item.expires>Date.now()){
+   if((item.state==='open'||item.state==='retry') && item.expires>Date.now()){
     const label=document.createElement('label'), draft=document.createElement('textarea'), send=document.createElement('button');
-    label.textContent='راجع نص الرد الخاص'; draft.maxLength=2000; label.append(draft);
-    send.type='button'; send.textContent='اعتماد وإرسال رد خاص';
+    label.textContent='راجع نص الرد الخاص'; draft.maxLength=2000; draft.value=item.reply||''; label.append(draft);
+    send.type='button'; send.textContent=item.state==='retry'?'إعادة محاولة الإرسال':'اعتماد وإرسال رد خاص';
     send.onclick=async()=>{
      const text=draft.value.trim();
      if(!text || rev!==generation || !confirm('إرسال إلى '+item.sender+' من '+('واتساب · '+phoneId)+'؟\n'+text))return;
@@ -139,7 +147,7 @@ el('wa-read').onclick=async()=>{
     row.append(label,send);
    }else{
     const status=document.createElement('p');
-    status.textContent=item.state==='accepted'?'قبلت Meta الرد · '+item.deliveryId:item.state==='open'?'انتهت مهلة الرد':'راجع التسليم في واتساب';
+    status.textContent=deliveryStatus(item,'واتساب');
     row.append(status);
    }
    box.append(row);
@@ -159,10 +167,10 @@ el('read-inbox').onclick=async()=>{
    title.textContent='محادثة '+item.sender+' · '+settings.page_name;
    message.textContent=item.text;
    row.append(title,message);
-   if(item.state==='open' && item.expires>Date.now()){
+   if((item.state==='open'||item.state==='retry') && item.expires>Date.now()){
     const label=document.createElement('label'), draft=document.createElement('textarea'), send=document.createElement('button');
-    label.textContent='راجع نص الرد الخاص'; draft.maxLength=2000; label.append(draft);
-    send.type='button'; send.textContent='اعتماد وإرسال رد خاص';
+    label.textContent='راجع نص الرد الخاص'; draft.maxLength=2000; draft.value=item.reply||''; label.append(draft);
+    send.type='button'; send.textContent=item.state==='retry'?'إعادة محاولة الإرسال':'اعتماد وإرسال رد خاص';
     send.onclick=async()=>{
      const text=draft.value.trim();
      if(!text || rev!==generation || !confirm('إرسال إلى '+item.sender+' من '+settings.page_name+'؟\n'+text))return;
@@ -171,7 +179,7 @@ el('read-inbox').onclick=async()=>{
     row.append(label,send);
    }else{
     const status=document.createElement('p');
-    status.textContent=item.state==='accepted'?'قبلت Meta الرد · '+item.deliveryId:item.state==='open'?'انتهت مهلة الرد':'راجع التسليم في صندوق الصفحة';
+    status.textContent=deliveryStatus(item,'صندوق الصفحة');
     row.append(status);
    }
    box.append(row);

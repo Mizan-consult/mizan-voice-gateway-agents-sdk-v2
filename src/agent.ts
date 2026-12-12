@@ -72,6 +72,7 @@ import {
   normalizeToLinear16Pcm,
   type DeepgramStreamConfig
 } from "./lib/deepgram-stt";
+import { FinalTranscriptQueue } from "./lib/final-transcript-queue";
 
 export interface Env extends TracingEnv {
   INTEGRATION_ALLOWED_HOSTS?:string;
@@ -240,10 +241,15 @@ export class MizanVoiceAgent extends Agent<Env> {
   private activeConnection: Connection | null = null;
   private deepgramSession: DeepgramStreamingSession | null = null;
   private smartTurn: SmartTurnDetector | null = null;
+  // Bounded whole-session restarts after Deepgram exhausts its own reconnects.
+  private sttRestarts = 0;
   private clientAudioFormat: "linear16" | "float32" = "linear16";
   private conversation: ChatMessage[] = [];
   private readonly playedVoiceClips = new Set<string>();
   private processingTurn = false;
+  // Final caller speech heard while the previous turn is still being answered.
+  private readonly pendingFinals = new FinalTranscriptQueue();
+  private drainingFinals = false;
   private speechAbort: AbortController | null = null;
   private googleRetryAt = 0;
   private lastProcessedTranscript = "";
@@ -270,6 +276,9 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.callStartTime = Date.now();
     this.sessionClosed = false;
     this.playedVoiceClips.clear();
+    this.pendingFinals.clear();
+    this.drainingFinals = false;
+    this.sttRestarts = 0;
     const parts = this.name.split(":");
     this.tenantSlug = parts[0] || null;
     this.sessionId = parts[1] || crypto.randomUUID();
@@ -508,9 +517,31 @@ export class MizanVoiceAgent extends Agent<Env> {
             connection.send(JSON.stringify({type:"contact_resumed",requestId:id}));
             return;
           }
-          if (status === "unavailable" && this.contactPending?.phase === "resuming") this.stopStt();
+          if (status === "unavailable" && this.contactPending?.phase === "resuming") { this.stopStt(); return; }
           try { connection.send(JSON.stringify({ type: "status", status: `stt_${status}` })); }
           catch { /* caller disconnected */ }
+          // A browser call must never stay apparently live while its
+          // recognizer is dead: restart the whole STT session once or twice,
+          // then end the call explicitly instead of leaving it silent.
+          if (status === "unavailable" && !this.cellularGateway && !this.aiPaused && !this.contactPaused) {
+            if (this.sttRestarts < 2) {
+              this.sttRestarts++;
+              console.warn("stt_unavailable_restarting", {sessionId: this.sessionId, restart: this.sttRestarts});
+              setTimeout(() => {
+                if (!this.sessionClosed && !this.aiPaused && !this.contactPaused && this.deepgramSession === session) {
+                  this.startStt(connection);
+                }
+              }, 250);
+            } else {
+              console.error("stt_unavailable_terminating_call", {sessionId: this.sessionId});
+              try {
+                connection.send(JSON.stringify({ type: "error", code: "stt_unavailable",
+                  message: "تعذّر استقبال صوتك. المكالمة هتنتهي، ويمكنك الاتصال مرة تانية." }));
+              } catch { /* caller disconnected */ }
+              void this.onClose(connection, 1011, "stt_unavailable", false);
+              connection.close(1011, "Speech recognition unavailable");
+            }
+          }
         }
       },
       config
@@ -737,6 +768,12 @@ export class MizanVoiceAgent extends Agent<Env> {
     // Prevent concurrent or duplicate back-to-back turns for the exact same utterance
     const now = Date.now();
     if (this.processingTurn) {
+      // The caller kept talking while Mizan was answering. Buffer the final
+      // transcript (ordered, bounded) and process it after this turn instead
+      // of silently discarding it.
+      if (this.pendingFinals.push(cleaned, _detectedLanguage)) {
+        console.info("Voice final buffered during turn", {queued: this.pendingFinals.size});
+      }
       return;
     }
     if (cleaned === this.lastProcessedTranscript && now - this.lastProcessedAt < 2000) {
@@ -781,7 +818,27 @@ export class MizanVoiceAgent extends Agent<Env> {
           // Client may have disconnected
         }
       }
+      // Serialized: one buffered turn at a time, in arrival order.
+      this.drainFinalTranscripts(connection);
     }
+  }
+
+  private drainFinalTranscripts(connection: Connection) {
+    if (this.drainingFinals) return;
+    this.drainingFinals = true;
+    this.ctx.waitUntil((async () => {
+      try {
+        while (!this.sessionClosed && !this.contactPaused && !this.aiPaused && !this.processingTurn) {
+          const next = this.pendingFinals.shift();
+          if (!next) break;
+          await this.handleFinalTranscript(connection, next.text, next.language);
+        }
+      } catch {
+        console.error("Voice queued turn failed");
+      } finally {
+        this.drainingFinals = false;
+      }
+    })());
   }
 
   private sessionTools() {
@@ -1502,6 +1559,23 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.stopStt();
 
     if (!this.tenantSlug || !this.sessionId) return;
+
+    // Speech accepted by STT but not yet answered when the call closed is
+    // still part of the transcript: persist it as caller turns before the
+    // session is finalized, in arrival order.
+    for (const pending of this.pendingFinals.drain()) {
+      if (this.cellularGateway) break;
+      this.ctx.waitUntil(enqueueCallJob(this.env, {
+        type: "record_turn",
+        tenantSlug: this.tenantSlug,
+        sessionId: this.sessionId,
+        speaker: "caller",
+        transcript: redactPII(pending.text),
+        occurredAt: Math.floor(Date.now() / 1000),
+        turnIndex: ++this.turnSequence
+      }));
+    }
+    this.pendingFinals.clear();
 
     const endedAt = Math.floor(Date.now()/1000);
     const result = this.cmSession.actionResult;
