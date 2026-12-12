@@ -79,7 +79,7 @@ function queueTurn(env: PersonalMessengerEnv, tenantSlug: string, messageId: str
 }
 
 export async function receivePersonalMessenger(env: PersonalMessengerEnv, channel: ChannelRow, event: IncomingMessage) {
-  if (!isConfigured(env) || channel.provider !== 'messenger') return false;
+  if (channel.provider !== 'messenger') return false;
   const command = /^\/link(?:\s|$)/i.test(event.text.trim());
   // Pairing codes never become business-inbox text, even for invalid attempts.
   if (!tokenPattern.test(event.sender) || event.assetId !== channel.external_id) return command;
@@ -102,8 +102,12 @@ export async function receivePersonalMessenger(env: PersonalMessengerEnv, channe
   const link = await env.DB.prepare(`SELECT * FROM personal_messenger_links
     WHERE tenant_slug=? AND page_id=? AND sender_key=? AND state IN ('linked','claimed')`)
     .bind(channel.tenant_slug, channel.external_id, key).first<Link>();
-  if (!link || (link.state === 'claimed' && link.expires_at <= Date.now()/1000)) return false;
-  // A paused or rotated link must not leak private messages into the business Inbox.
+  // No personal binding: this is an ordinary business conversation.
+  if (!link) return false;
+  // Fail closed. Once a sender is bound (or mid-pairing) on this Page, the
+  // message belongs to the personal pane: if personal routing is disabled,
+  // misconfigured, rotated or stale it is consumed here and never redirected
+  // into the company inbox.
   if (!isEnabled(env) || link.state !== 'linked' || channel.id !== link.channel_id ||
       channel.revision !== link.channel_revision || channel.state !== 'connected') return true;
   if (!event.text.trim() || !event.eventId || event.eventId.length > 200 ||

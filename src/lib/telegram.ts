@@ -3,11 +3,17 @@
 // ============================================================================
 // Tenant routing and operator grants are stored separately.
 
+import { InputError, readRequestBytes } from './request-validation';
+import { timingSafeEqual } from './secure-compare';
+
 export interface TelegramUpdate {
   chatId: string;
   text: string;
   privateSender: string | null;
 }
+export const TELEGRAM_UPDATE_LIMIT = 64 * 1024;
+const CHAT_ID = /^-?\d{1,25}$/u;
+const MAX_TEXT = 4096;
 
 let schemaReady = false;
 
@@ -35,19 +41,37 @@ export function telegramSecretOk(request: Request, env: any): boolean {
   const expected = telegramSecret(env);
   if (!expected) return false;
   const got = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-  return got === expected;
+  if (got.length > 256) return false;
+  return timingSafeEqual(got, expected);
+}
+
+// Bounded, validated webhook input. Telegram retries non-2xx responses, so a
+// structurally invalid update is a client error while a valid non-message
+// update is simply ignored (null).
+export async function readTelegramUpdate(request: Request, limit = TELEGRAM_UPDATE_LIMIT): Promise<TelegramUpdate | null> {
+  const declared = Number(request.headers.get('Content-Length') || 0);
+  if (Number.isFinite(declared) && declared > limit) throw new InputError('Telegram update too large', 413);
+  const bytes = await readRequestBytes(request, limit);
+  let body: any;
+  try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)); }
+  catch { throw new InputError('Invalid Telegram update payload', 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Number.isSafeInteger(body.update_id)) {
+    throw new InputError('Invalid Telegram update payload', 400);
+  }
+  return parseTelegramUpdate(body);
 }
 
 export function parseTelegramUpdate(body: any): TelegramUpdate | null {
-  const msg = body && body.message;
-  if (!msg) return null;
-  const chatId = msg.chat && msg.chat.id;
-  if (chatId === undefined || chatId === null) return null;
-  const text = typeof msg.text === "string" ? msg.text.trim() : "";
-  if (!text) return null;
-  const privateSender = msg.chat.type === "private" && !msg.from?.is_bot && String(msg.from?.id) === String(chatId)
-    ? String(msg.from.id) : null;
-  return { chatId: String(chatId), text, privateSender };
+  const msg = body && typeof body === 'object' ? body.message : null;
+  if (!msg || typeof msg !== 'object') return null;
+  const chat = msg.chat;
+  const chatId = chat && (typeof chat.id === 'number' || typeof chat.id === 'string') ? String(chat.id) : '';
+  if (!CHAT_ID.test(chatId)) return null;
+  const text = typeof msg.text === 'string' ? msg.text.trim() : '';
+  if (!text || text.length > MAX_TEXT) return null;
+  const fromId = msg.from && (typeof msg.from.id === 'number' || typeof msg.from.id === 'string') ? String(msg.from.id) : '';
+  const privateSender = chat.type === 'private' && msg.from?.is_bot !== true && fromId === chatId ? fromId : null;
+  return { chatId, text, privateSender };
 }
 
 export async function tenantForChat(db: any, chatId: string): Promise<string | null> {

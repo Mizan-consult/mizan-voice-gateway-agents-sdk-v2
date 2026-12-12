@@ -30,13 +30,21 @@ export async function getSessionUser(
   if (!cookie) return null;
 
   try {
-    const { revision, ...user } = await verifyToken(cookie, env.SESSION_SECRET);
-    if (env.DB && env.MIZAN_ACCOUNT_ORIGIN) {
-      const current = await env.DB.prepare('SELECT revision FROM account_session_revisions WHERE user_id=?')
-        .bind(user.id).first<{ revision: string }>();
-      if ((current?.revision ?? null) !== (revision ?? null)) return null;
+    const { revision, ...claims } = await verifyToken(cookie, env.SESSION_SECRET);
+    if (!env.DB) return claims;
+    // Signed claims are only a snapshot from login time. Current database
+    // authorization decides: a deleted user, a suspended tenant or a changed
+    // role/tenant must not keep working with stale privileges.
+    const current = await env.DB.prepare(`SELECT u.id,u.email,u.role,u.tenant_slug,t.status AS tenant_status
+      FROM portal_users u JOIN tenants t ON t.slug=u.tenant_slug WHERE u.id=?`)
+      .bind(claims.id).first<{id:string;email:string;role:SessionUser['role'];tenant_slug:string;tenant_status:string}>();
+    if (!current || current.tenant_status === 'suspended') return null;
+    if (env.MIZAN_ACCOUNT_ORIGIN) {
+      const revisionRow = await env.DB.prepare('SELECT revision FROM account_session_revisions WHERE user_id=?')
+        .bind(claims.id).first<{ revision: string }>();
+      if ((revisionRow?.revision ?? null) !== (revision ?? null)) return null;
     }
-    return user;
+    return { id: current.id, email: current.email, role: current.role, tenantSlug: current.tenant_slug };
   } catch {
     return null;
   }

@@ -12,6 +12,7 @@
 // explicit configuration change, not a caller choice.
 
 import {UUID, reserveVoiceCall, releaseReservedVoiceCall, MAX_CALL_SECONDS} from './voice-access';
+import {InputError, readRequestBytes} from './request-validation';
 
 export const DEVICE_ID = /^dv_[0-9a-f-]{36}$/u;
 export const NONCE = /^[A-Za-z0-9_-]{16,64}$/u;
@@ -297,7 +298,7 @@ export async function reserveDeviceCall(
     .bind(device.tenant_slug).first<{max_concurrent_sessions: number; plan_tier: string}>();
   if (!tenant) return null;
   const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, tenant.max_concurrent_sessions,
-    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at}, tenant.plan_tier === 'self_serve');
+    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at}, tenant.plan_tier === 'self_serve', null);
   if (!ticket) return null;
   await db.prepare(`UPDATE voice_devices SET active_session_id = ?, active_call_started_at = ?
     WHERE id = ? AND tenant_slug = ? AND status = 'active' AND COALESCE(rotated_at,created_at)=?
@@ -419,8 +420,18 @@ export async function deviceApi(
 ): Promise<Response | null> {
   if (!url.pathname.startsWith('/api/voice/device/')) return null;
   if (request.method !== 'POST') return json({error: 'Method not allowed'}, 405);
-  const raw = new Uint8Array(await request.arrayBuffer());
-  if (raw.byteLength > 16 * 1024) return json({error: 'Request body too large'}, 413);
+  const LIMIT = 16 * 1024;
+  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  if (request.body && !contentType.startsWith('application/json')) return json({error: 'Unsupported content type'}, 415);
+  const declared = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(declared) && declared > LIMIT) return json({error: 'Request body too large'}, 413);
+  let raw: Uint8Array;
+  try {
+    // Bound the actual streamed bytes before anything is buffered in memory.
+    raw = request.body ? await readRequestBytes(request, LIMIT) : new Uint8Array(0);
+  } catch (error) {
+    return json({error: 'Request body too large'}, error instanceof InputError && error.status === 413 ? 413 : 400);
+  }
   const auth = await verifyCallerIdentity(request, env.DB, raw);
   if ('error' in auth) return json({error: auth.error}, auth.status);
   const device = auth.device;
