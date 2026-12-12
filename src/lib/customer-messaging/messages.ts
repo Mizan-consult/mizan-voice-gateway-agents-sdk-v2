@@ -79,9 +79,15 @@ function loadMessage(db: D1Database, tenant: string, id: string) {
 
 export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelRow, incoming: IncomingMessage) {
   const now = Math.floor(Date.now() / 1000);
-  if (!enabledChannel(env, channel.provider) || channel.state !== 'connected' || incoming.assetId !== channel.external_id ||
-      !incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
-      incoming.receivedAt > now + 60 || incoming.receivedAt <= now - MAX_AGE) return;
+  if (!enabledChannel(env, channel.provider) || channel.state !== 'connected' || incoming.assetId !== channel.external_id) {
+    console.log('mizan-customer-message:ignored', {reason: 'channel_unavailable'});
+    return;
+  }
+  if (!incoming.text.trim() || incoming.eventId.length > 200 || !Number.isSafeInteger(incoming.receivedAt) ||
+      incoming.receivedAt > now + 60 || incoming.receivedAt <= now - MAX_AGE) {
+    console.log('mizan-customer-message:ignored', {reason: 'invalid_or_expired'});
+    return;
+  }
   const id = crypto.randomUUID();
   const thread = await privateVoiceKey(env.SESSION_SECRET,
     JSON.stringify(['customer-thread', channel.id, channel.external_id, incoming.sender]));
@@ -115,7 +121,7 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
     try {
       await env.BACKGROUND_QUEUE.send({ type: 'customer_message', tenantSlug: channel.tenant_slug, messageId: id });
     } catch { console.warn('Customer message awaits queue recovery'); }
-  }
+  } else console.log('mizan-customer-message:ignored', {reason: 'dedupe_quota_or_entitlement'});
 }
 
 export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp', incoming: IncomingMessage) {
