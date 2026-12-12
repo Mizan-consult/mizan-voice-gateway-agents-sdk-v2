@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>إنشاء حساب — ميزان</title>
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/register.js" defer></script>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/"><img src="/brand/mizan-mark.webp" width="42" height="42" alt="">ميزان</a>
+  <a href="/login">تسجيل الدخول</a>
+</header>
+<main class="account-layout">
+  <aside class="account-summary">
+    <h2>حساب ميزان</h2>
+    <p>أنشئ حسابًا مجانيًا بالبريد الإلكتروني. الاشتراك في الخدمات المدفوعة منفصل تمامًا عن إنشاء الحساب.</p>
+    <a class="account-demo" href="/#contact">تواصل مع ميزان</a>
+  </aside>
+  <div class="account-card card">
+    <h1 id="register-heading" tabindex="-1">إنشاء حساب</h1>
+    <p id="register-feedback" role="status" aria-live="polite"></p>
+
+    <form id="register-form">
+      <label for="register-email">البريد الإلكتروني</label>
+      <input id="register-email" name="email" type="email" dir="ltr" autocomplete="email" maxlength="254" required>
+      <label for="register-password">كلمة المرور (12 حرفًا على الأقل)</label>
+      <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <label for="register-name">اسم صاحب الحساب (اختياري)</label>
+      <input id="register-name" name="name" autocomplete="name" maxlength="100">
+      <label for="register-organization">اسم المنشأة (اختياري)</label>
+      <input id="register-organization" name="organization" autocomplete="organization" maxlength="120">
+      <button class="btn" type="submit" id="register-submit">إنشاء الحساب</button>
+      <p class="muted">إنشاء الحساب لا يفعّل أي خدمة مدفوعة ولا يمنح أي رصيد استخدام. الخدمات المدفوعة تحتاج اشتراكًا منفصلًا.</p>
+    </form>
+
+    <div id="register-verify" hidden>
+      <p id="register-verify-status">جاري تأكيد البريد…</p>
+      <a class="btn" id="register-login" href="/login" hidden>تسجيل الدخول</a>
+    </div>
+
+    <p class="account-alternative"><a href="/login">لديك حساب؟ سجّل الدخول</a> · <a href="/signup">تريد الاشتراك في باقة مدفوعة؟</a></p>
+  </div>
+</main>
+</body>
+</html>

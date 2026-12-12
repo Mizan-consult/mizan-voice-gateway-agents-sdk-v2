@@ -2,6 +2,7 @@ import { decryptPII, encryptPII } from './crypto';
 import { ensureChannelSchema, addChannelMessage, generateChannelReply } from './channel-chat';
 import { classifyMetaFailure, providerErrorDetail } from './meta-outbound';
 import type { InboundDisposition, IncomingMessage } from './customer-messaging/providers';
+import { tenantEntitled } from './entitlements';
 import { InputError, readRequestBytes } from './request-validation';
 
 interface MessengerEnv {
@@ -58,13 +59,21 @@ export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: Ex
       const sender = event.sender?.id;
       const time = event.timestamp;
       if (!msg?.mid || msg.is_echo || !msg.text || !sender || event.recipient?.id !== entry.id ||
-          !time || !Number.isSafeInteger(time) || time > Date.now() + 60000 || time <= Date.now() - day) continue;
+          !time || !Number.isSafeInteger(time) || time > Date.now() + 60000 || time <= Date.now() - day) {
+        // Fixed reason codes only: no message text, sender, page id or timestamp.
+        if (msg && !msg.is_echo) console.log('mizan-messenger:ignored', { reason:
+          !msg.mid ? 'no_mid' : !msg.text ? 'no_text' : !sender ? 'no_sender' :
+          event.recipient?.id !== entry.id ? 'recipient_mismatch' :
+          !time || !Number.isSafeInteger(time) ? 'bad_time' :
+          time > Date.now() + 60000 ? 'future_time' : 'expired_time' });
+        continue;
+      }
       const disposition = await dispatch?.({assetId:entry.id,eventId:msg.mid,sender,text:msg.text,receivedAt:Math.floor(time/1000)});
       // Retryable means nothing durable happened; let the provider redeliver.
       if (disposition === 'retryable') { retryable = true; continue; }
       // Accepted, duplicate or permanently rejected: the event was handled.
       if (disposition) continue;
-      if (!legacy) continue;
+      if (!legacy) { console.log('mizan-messenger:ignored', { reason: 'no_route' }); continue; }
       const encrypted = await encryptPII(JSON.stringify({sender,text:msg.text.slice(0,4000)}),env);
       const inserted = await env.DB.prepare(`INSERT OR IGNORE INTO messenger_inbox(tenant_slug,page_id,mid,received_ms,message_enc)
         SELECT tenant_slug,page_id,?,?,? FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL`)
@@ -73,7 +82,7 @@ export async function messengerWebhook(req: Request, env: MessengerEnv, ctx?: Ex
       if (fresh > 0) {
         const task = autoReply(env, entry.id, sender, msg.text);
         if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task); else await task;
-      }
+      } else console.log('mizan-messenger:ignored', { reason: 'duplicate_or_page_unconfigured' });
     }
   }
   // Meta retries a non-2xx delivery, so only an unrecorded event asks for one.
@@ -144,8 +153,12 @@ async function autoReply(env: MessengerEnv, pageId: string, sender: string, text
     return;
   }
   const row: any = await env.DB.prepare('SELECT tenant_slug,token_enc FROM company_settings WHERE page_id=? AND token_enc IS NOT NULL').bind(pageId).first();
-  if (!row || !row.token_enc) return;
+  if (!row || !row.token_enc) { console.log('mizan-messenger:ignored', { reason: 'page_token_missing' }); return; }
   const slug = String(row.tenant_slug);
+  if (!await tenantEntitled(env.DB, slug)) {
+    console.log('mizan-messenger:ignored', { reason: 'entitlement_required' });
+    return;
+  }
 
   await ensureChannelSchema(env.DB);
   const channelSender = JSON.stringify([pageId, sender]);

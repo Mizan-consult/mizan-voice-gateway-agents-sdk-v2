@@ -2,6 +2,7 @@ import { processPersonalMessenger, receivePersonalMessenger } from '../messenger
 import { generateText } from 'ai';
 import { browserCampaignActive, campaignReply, customerCampaignContext, type BrowserNodeEnv } from '../browser-node';
 import { decryptPII, encryptPII, redactPII } from '../crypto';
+import { tenantEntitled } from '../entitlements';
 import { createLlmModel, type LlmEnv } from '../llm-model';
 import { InputError } from '../request-validation';
 import { IDEMPOTENCY_KEY, idempotentAttempt } from '../idempotency';
@@ -316,6 +317,12 @@ export async function processCustomerMessage(env: CustomerEnv, job: CustomerMess
   if (!claim.meta.changes) return;
   const item = await loadMessage(env.DB, job.tenantSlug, job.messageId);
   if (!item) return;
+  if (!await tenantEntitled(env.DB, job.tenantSlug)) {
+    await env.DB.prepare(`UPDATE customer_messages SET state='review',updated_at=unixepoch()
+      WHERE id=? AND tenant_slug=? AND state='drafting' AND work_id=?`)
+      .bind(item.id, item.tenant_slug, attempt).run();
+    return;
+  }
 
   try {
     if (!item.manual && item.received_at > Date.now() / 1000 - MAX_AGE) {
@@ -449,7 +456,22 @@ export async function manageCustomerMessage(env: CustomerEnv, tenant: string, id
   if (body.action === 'manual' || body.action === 'resume') {
     await env.DB.prepare('UPDATE customer_threads SET manual=?,updated_at=unixepoch() WHERE id=? AND tenant_slug=?')
       .bind(body.action === 'manual' ? 1 : 0, message.thread_id, tenant).run();
-    return { manual: body.action === 'manual' };
+    if (body.action === 'manual') return { manual: true };
+    // Resuming means the owner wants automatic replies again: requeue the
+    // messages that were parked for review while the thread was manual.
+    const pending = await env.DB.prepare(`SELECT id FROM customer_messages
+      WHERE tenant_slug=? AND thread_id=? AND state='review' AND received_at>unixepoch()-?
+      ORDER BY received_at LIMIT 50`).bind(tenant, message.thread_id, MAX_AGE).all<{id:string}>();
+    if (!pending.results.length) return { manual: false, requeued: 0 };
+    await env.DB.batch(pending.results.map(row => env.DB.prepare(`UPDATE customer_messages
+      SET state='queued',work_id=NULL,updated_at=unixepoch()
+      WHERE id=? AND tenant_slug=? AND state='review'`).bind(row.id, tenant)));
+    try {
+      await env.BACKGROUND_QUEUE.sendBatch(pending.results.map(row => ({
+        body: { type: 'customer_message', tenantSlug: tenant, messageId: row.id },
+      })));
+    } catch { console.warn('Resumed messages await queue recovery'); }
+    return { manual: false, requeued: pending.results.length };
   }
   throw new InputError('إجراء الرسالة غير مدعوم.');
 }

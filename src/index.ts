@@ -47,6 +47,7 @@ import { learningReviewApi, learningReviewKeyPath } from "./lib/learning-review"
 import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
 import { zohoMailer } from './lib/mail/zoho';
 import { cleanAccountLinks } from './lib/subscriptions/accounts';
+import { cleanRegistrations } from './lib/registration';
 import { paymobWebhook, publicAccountApi, subscriptionApi, type CommerceEnv } from './lib/subscriptions/api';
 import { reconcileCommerce } from './lib/subscriptions/ledger';
 import { customerMessagingApi, customerTelegramWebhook } from './lib/customer-messaging/api';
@@ -204,7 +205,7 @@ export default {
         status: 200,
         headers: {
           "Content-Type": embeddedAsset.contentType,
-          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html", "/signup", "/checkout/return", "/reset-password"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
+          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html", "/signup", "/register", "/checkout/return", "/reset-password"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
           ...securityHeaders
         }
       });
@@ -255,7 +256,7 @@ export default {
         console.error("Could not recover pending learning observations");
       }),
       ...(env.COMPANY_OPERATIONS === 'enabled' ? [runCompany(env,new Date(_event.scheduledTime))] : []),
-      ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), reconcileCommerce(env)] : []),
+      ...(env.MIZAN_ACCOUNT_ORIGIN ? [cleanAccountLinks(env.DB), cleanRegistrations(env.DB), reconcileCommerce(env)] : []),
       recoverCustomerMessages(env).catch(() => console.error("customer_message_recovery_failed")),
       recoverMetaOutbound(env.DB).catch(() => console.warn("Meta outbound recovery unavailable")),
       recoverPersonalMessenger(env).catch(()=>console.warn("Personal Messenger recovery unavailable")),
