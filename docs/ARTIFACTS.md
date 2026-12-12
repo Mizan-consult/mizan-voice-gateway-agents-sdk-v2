@@ -33,6 +33,7 @@ id prefix.
   "checksum": { "algorithm": "sha-256", "value": "<64 hex>" },
   "created_at": 1700000000,         // unix seconds
   "source": { "type": "task", "id": "owner-...", "label": "..." },  // task|subagent|tool
+  "links": { "execution_id": "task:owner-...", "trace_id": null }, // join key with workspace/Glass Box
   "verification": { "status": "verified", "method": "content-sha256", "checked_at": 1700000000 },
   "retrieval": { "available": true, "href": "/api/client/artifacts/<id>/content", "method": "GET", "auth": "session", "cache": "no-store" },
   "preview": { "available": true, "mode": "sandboxed_html", "mime": "...", "href": "/api/client/artifacts/<id>/preview" },
@@ -44,6 +45,12 @@ Id derivation: `sha256(JSON.stringify([contract, version, tenant, source.type,
 source.id, checksum]))`, prefixed with `art1_`. Same content + source + tenant
 => same id; different tenant or content => different id. Ids are not guessable
 across tenants and are not sequential.
+
+Cross-contract links: `links.execution_id` is the same value as
+`mizan.workspace.v1` `execution.id` and Glass Box `execution_id`. It is filled
+only for `task`/`subagent` sources (`task:<id>`); a generic `tool` source has no
+provable workspace kind and stays `null`. `trace_id` is null until a Glass Box
+trace reference is recorded. Null means "not linked", never "unrelated".
 
 ## Routes (all require the session cookie)
 

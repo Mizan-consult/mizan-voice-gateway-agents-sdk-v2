@@ -56,6 +56,16 @@ export interface ArtifactCustomerScope {
   ref?: string;
 }
 
+/**
+ * Cross-workstream references. `execution_id` is the same value as
+ * mizan.workspace.v1 `execution.id` and Glass Box `execution_id`; null means
+ * the link is not known, never that the artifact is unrelated.
+ */
+export interface ArtifactLinks {
+  execution_id: string | null;
+  trace_id: string | null;
+}
+
 export interface ArtifactReference {
   contract: typeof ARTIFACT_CONTRACT;
   version: typeof ARTIFACT_CONTRACT_VERSION;
@@ -69,6 +79,7 @@ export interface ArtifactReference {
   checksum: ArtifactChecksum;
   created_at: number;
   source: ArtifactSourceRef;
+  links: ArtifactLinks;
   verification: { status: ArtifactVerificationStatus; method: "content-sha256" | "source-record"; checked_at: number };
   retrieval: ArtifactRetrieval;
   preview: ArtifactPreview;
@@ -172,6 +183,14 @@ export function previewModeFor(mime: string): ArtifactPreviewMode {
   return "none";
 }
 
+// The workspace join key is only provable for task-backed sources. A generic
+// "tool" source has no workspace kind, so the link stays null instead of guessed.
+export function artifactExecutionLink(source: ArtifactSourceRef): string | null {
+  if (source.type !== "task" && source.type !== "subagent") return null;
+  const id = String(source.id ?? "").trim();
+  return /^[A-Za-z0-9_.:-]{1,160}$/u.test(id) ? `task:${id}` : null;
+}
+
 export async function buildArtifactReference(input: ArtifactBuildInput): Promise<BuiltArtifact> {
   const size = utf8Size(input.content.body);
   if (size > ARTIFACT_MAX_BYTES) throw new ArtifactTooLargeError();
@@ -196,6 +215,7 @@ export async function buildArtifactReference(input: ArtifactBuildInput): Promise
     checksum: { algorithm: "sha-256", value: checksum },
     created_at: createdAt,
     source: input.source,
+    links: { execution_id: artifactExecutionLink(input.source), trace_id: null },
     verification: { status: "verified", method: "content-sha256", checked_at: Math.floor(Date.now() / 1000) },
     retrieval: { available: true, href: artifactContentHref(id), method: "GET", auth: "session", cache: "no-store" },
     preview: previewMode === "none"

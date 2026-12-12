@@ -33,6 +33,10 @@ assert.equal(a1.reference.checksum.value.length, 64);
 assert.equal(a1.reference.preview.mode, 'sandboxed_html');
 assert.equal(a1.reference.retrieval.cache, 'no-store');
 assert.equal(a1.reference.retrieval.auth, 'session');
+assert.equal(a1.reference.links.execution_id, 'task:owner-1', 'task source joins the workspace execution');
+assert.equal(a1.reference.links.trace_id, null);
+const toolSource = await buildArtifactReference({tenant: 'tenant-a', kind: 'report', title: 'T', createdAt: 100, source: {type: 'tool', id: 'support-message:1'}, content: {mime: 'text/plain', body: 'x'}, delivery});
+assert.equal(toolSource.reference.links.execution_id, null, 'unprovable tool link stays null');
 await assert.rejects(
   buildArtifactReference({tenant: 'tenant-a', kind: 'report', title: 'T', createdAt: 1, source, content: {mime: 'text/plain', body: 'x'.repeat(ARTIFACT_MAX_BYTES + 1)}, delivery}),
   ArtifactTooLargeError,
