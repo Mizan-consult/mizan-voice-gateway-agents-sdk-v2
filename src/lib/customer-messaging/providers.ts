@@ -23,6 +23,12 @@ export interface IncomingMessage {
   receivedAt: number;
 }
 
+// Durable result of one inbound provider event. "accepted" and "duplicate"
+// mean the message is safely stored (a queue retry may still be pending);
+// "rejected" is a permanent decision the provider must not retry; "retryable"
+// means nothing durable happened and the provider should redeliver.
+export type InboundDisposition = 'accepted' | 'duplicate' | 'rejected' | 'retryable';
+
 export const providerIs = (value: unknown): value is CustomerProvider =>
   CUSTOMER_PROVIDERS.some(provider => provider === value);
 

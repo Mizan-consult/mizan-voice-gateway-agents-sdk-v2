@@ -280,6 +280,8 @@ export function buildDeepgramListenUrl(config: DeepgramStreamConfig = {}): strin
   return `https://api.deepgram.com/v1/listen?${params.toString()}`;
 }
 
+export type DeepgramConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'unavailable' | 'closed';
+
 export class DeepgramStreamingSession {
   private ws: WebSocketLike | null = null;
   private keepAliveInterval: ReturnType<typeof setInterval> | null = null;
@@ -287,6 +289,10 @@ export class DeepgramStreamingSession {
   private closed = false;
   private connecting = false;
   private reconnectAttempts = 0;
+  // Set once the bounded reconnect budget is exhausted so the failure is
+  // reported exactly once and no later audio frame can restart the loop.
+  private unavailable = false;
+  private state: DeepgramConnectionState = 'idle';
 
   // Utterance assembly & deduplication state
   private finalSegments: string[] = [];
@@ -325,6 +331,7 @@ export class DeepgramStreamingSession {
   async connect(): Promise<void> {
     if (this.closed || this.ws || this.connecting) return;
     this.connecting = true;
+    this.state = 'connecting';
 
     const url = buildDeepgramListenUrl(this.config);
 
@@ -343,6 +350,8 @@ export class DeepgramStreamingSession {
       }
 
       this.ws = socket;
+      this.unavailable = false;
+      this.state = 'connected';
       this.attachSocketListeners(socket);
       this.callbacks.onStatus?.("connected");
       this.startKeepAlive();
@@ -354,6 +363,11 @@ export class DeepgramStreamingSession {
     } finally {
       this.connecting = false;
     }
+  }
+
+  /** Observable connection state for the call lifecycle. */
+  getState(): DeepgramConnectionState {
+    return this.state;
   }
 
   private async openCloudflareWebSocket(url: string): Promise<WebSocketLike> {
@@ -621,10 +635,15 @@ export class DeepgramStreamingSession {
   private scheduleReconnect(): void {
     if (this.closed || this.reconnectTimer) return;
     if (this.reconnectAttempts >= 3) {
-      this.callbacks.onStatus?.("unavailable");
-      this.callbacks.onError?.(new Error("Deepgram unavailable after reconnect attempts"));
+      this.state = 'unavailable';
+      if (!this.unavailable) {
+        this.unavailable = true;
+        this.callbacks.onStatus?.("unavailable");
+        this.callbacks.onError?.(new Error("Deepgram unavailable after reconnect attempts"));
+      }
       return;
     }
+    this.state = 'reconnecting';
     this.callbacks.onStatus?.("reconnecting");
     const delayMs = Math.min(2000, 250 * Math.pow(2, this.reconnectAttempts++));
     this.reconnectTimer = setTimeout(() => {
@@ -641,6 +660,7 @@ export class DeepgramStreamingSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.state = 'closed';
     this.stopKeepAlive();
 
     if (this.reconnectTimer) {
