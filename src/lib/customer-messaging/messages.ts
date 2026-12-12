@@ -4,6 +4,7 @@ import { browserCampaignActive, campaignReply, customerCampaignContext, type Bro
 import { decryptPII, encryptPII, redactPII } from '../crypto';
 import { createLlmModel, type LlmEnv } from '../llm-model';
 import { InputError } from '../request-validation';
+import { IDEMPOTENCY_KEY, idempotentAttempt } from '../idempotency';
 import { getTenantKnowledge } from '../tenant';
 import { privateVoiceKey, UUID } from '../voice-access';
 import type { BackgroundMessage } from '../../agent';
@@ -322,8 +323,33 @@ export async function manageCustomerMessage(env: CustomerEnv, tenant: string, id
   if (body.action === 'reply') {
     const reply = typeof body.text === 'string' ? body.text.trim() : '';
     if (!reply || reply.length > 1500) throw new InputError('اكتب ردًا من 1 إلى 1500 حرف.');
-    const state = await submitReply(env, message, reply, crypto.randomUUID(), false);
-    return { state };
+    const key = body.idempotency_key ?? null;
+    if (key !== null && (typeof key !== 'string' || !IDEMPOTENCY_KEY.test(key))) {
+      throw new InputError('راجع مفتاح إعادة المحاولة.');
+    }
+    // The client key, not a fresh UUID, identifies a retried submission: the
+    // existing work_id claim then proves whether this reply already started.
+    const attempt = key === null ? crypto.randomUUID()
+      : await idempotentAttempt(env.SESSION_SECRET, ['inbox-reply', tenant, id], key);
+    const replay = async () => {
+      if (key === null) return null;
+      const row = await env.DB.prepare(`SELECT state,receipt_id,work_id FROM customer_messages
+        WHERE tenant_slug=? AND id=?`).bind(tenant, id)
+        .first<{ state: string; receipt_id: string | null; work_id: string | null }>();
+      return row?.work_id === attempt ? { state: row.state, receipt: row.receipt_id, replayed: true } : null;
+    };
+    const prior = await replay();
+    if (prior) return prior;
+    try {
+      const state = await submitReply(env, message, reply, attempt, false);
+      return { state };
+    } catch (error) {
+      // A concurrent retry may have won the claim between the read and the
+      // attempt; report its recorded state instead of a false conflict.
+      const current = await replay();
+      if (current) return current;
+      throw error;
+    }
   }
   if (body.action === 'close') {
     const result = await env.DB.prepare(`UPDATE customer_messages SET state='closed',updated_at=unixepoch()
