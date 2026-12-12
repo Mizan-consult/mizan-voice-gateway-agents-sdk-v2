@@ -14,8 +14,8 @@ node_modules
 # Isolated staged bindings contain deployment identifiers
 wrangler.staging.toml
 
-# Local browser evidence and test output
-artifacts/
+# Local browser evidence and test output (root-level only; not src/lib/artifacts)
+/artifacts/
 test-results/
 playwright-report/
 
