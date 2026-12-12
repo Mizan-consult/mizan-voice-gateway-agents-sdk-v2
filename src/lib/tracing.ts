@@ -3,6 +3,7 @@ import { ROOT_CONTEXT, trace, SpanStatusCode, type Span, type Attributes } from 
 import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
 
 import type { PromptEnv } from "./managed-prompts";
+import { sanitizeTraceAttributes } from "./trace-attributes";
 
 export interface TracingEnv extends PromptEnv {
   LANGFUSE_PUBLIC_KEY?: string;
@@ -11,8 +12,6 @@ export interface TracingEnv extends PromptEnv {
   ENVIRONMENT?: string;
 }
 
-// Deliberately omit all free text, audio, tool arguments and provider errors:
-// callers can disclose medical information and names that regexes cannot redact.
 export class VoiceTrace {
   private provider: BasicTracerProvider | undefined;
   private root: Span | undefined;
@@ -66,17 +65,17 @@ export class VoiceTrace {
   }
 
   metadata(values: Attributes): void {
-    this.root?.setAttributes(values);
+    this.root?.setAttributes(sanitizeTraceAttributes(values));
   }
 
   async step<T>(name: string, type: "generation" | "tool" | "span" | "retriever" | "guardrail", fn: () => Promise<T>, attributes: Attributes = {}, usage?: (result: T) => Attributes): Promise<T> {
     const span = this.provider?.getTracer("mizan-voice").startSpan(name, {
-      attributes: { ...this.attributes, ...attributes, "langfuse.observation.type": type }
+      attributes: { ...this.attributes, ...sanitizeTraceAttributes(attributes), "langfuse.observation.type": type }
     }, this.root ? trace.setSpan(ROOT_CONTEXT, this.root) : ROOT_CONTEXT);
     try {
       const result = await fn();
       if (span && usage) {
-        try { span.setAttributes(usage(result)); }
+        try { span.setAttributes(sanitizeTraceAttributes(usage(result))); }
         catch { console.warn("Langfuse usage recording failed"); }
       }
       return result;
