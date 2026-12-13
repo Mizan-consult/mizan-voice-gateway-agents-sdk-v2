@@ -477,6 +477,12 @@
           </div>
         </div>
         <div class="card">
+          <div class="ch"><h2>الدفع المباشر (XPay)</h2><button type="button" class="btn o" id="xpay-refresh">تحديث</button></div>
+          <p id="xpay-status" role="status" aria-live="polite">جاري تحميل حالة الدفع…</p>
+          <button type="button" class="btn" id="xpay-renew" hidden>تجديد الاشتراك عبر XPay</button>
+          <ul id="xpay-invoice-list" class="receipt-list"></ul>
+        </div>
+        <div class="card">
           <h3>استهلاك المكالمات المسجل</h3>
           <label for="billing-month">الشهر (UTC)</label>
           <input type="month" id="billing-month" onchange="loadBillingUsage()" style="margin:8px;max-width:200px">
@@ -673,7 +679,7 @@ function showPage(name, navEl, updateLocation = true) {
   if (name === 'clients') { loadContacts(); loadFollowups(); loadBusiness(); }
   if (name === 'activity') window.MizanExecutions?.load();
   if (name === 'analytics') window.MizanWorkspace?.loadAnalytics();
-  if (name === 'billing') { loadBillingUsage(); window.MizanProduct?.loadSubscription(); }
+  if (name === 'billing') { loadBillingUsage(); window.MizanProduct?.loadSubscription(); window.MizanProduct?.loadXPay(); }
   if (name === 'inbox') window.MizanProduct?.loadInbox();
   if (name === 'channels') window.MizanProduct?.loadChannels();
   if (name === 'knowledge') loadKnowledge();
