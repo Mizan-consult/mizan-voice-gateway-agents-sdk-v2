@@ -10,7 +10,8 @@ import { Agent, routeAgentRequest, type Connection } from "agents";
 import { generateText, streamText } from "ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
-import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, elevenLabsTtsKey, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
+import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, GRADIUM_DEFAULT_MODEL, elevenLabsTtsKey, gradiumVoiceId, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGradiumSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
+import { requestedExecutionMode } from "./lib/tts/phonon";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { KEMETONE_MODEL, kemetoneCanSpeak, streamKemetoneSpeech, warmKemetone } from "./lib/tts/kemetone";
 import { createLlmModel, resolveLlmProvider } from "./lib/llm-model";
@@ -99,6 +100,12 @@ export interface Env extends TracingEnv {
   ELEVENLABS_TTS_KEY?: string;
   ELEVENLABS_API_KEY?: string;
   GOOGLE_TTS_API_KEY?: string;
+  GRADIUM_API_KEY?: string;
+  GRADIUM_VOICE_ID?: string;
+  GRADIUM_VOICE_ID_EN?: string;
+  GRADIUM_MODEL?: string;
+  GRADIUM_OUTPUT_FORMAT?: string;
+  TTS_EXECUTION_MODE?: string;
   KEMETONE_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
   GOOGLE_TTS_STREAM_MODEL?: string;
@@ -141,6 +148,7 @@ type VoicePlayback = {
   chunks: number;
   provider?: TtsProviderId;
   rateLimitedPreviewModel?: string;
+  durationMs?: number;
 };
 type VoicePlaybackResult = "complete" | "partial" | "unavailable" | "interrupted";
 
@@ -156,6 +164,9 @@ const KEMETONE_IDLE_TIMEOUT_MS = 15_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
+const GRADIUM_FIRST_AUDIO_TIMEOUT_MS = 4_000;
+const GRADIUM_COMPLETION_TIMEOUT_MS = 30_000;
+const GRADIUM_IDLE_TIMEOUT_MS = 10_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
 const ENGLISH_NAME_WORD = "(?!(?:and|from|but|can|could|please|what|how|may|i|we)\\b)[\\p{Script=Latin}][\\p{Script=Latin}'’-]*";
@@ -1311,6 +1322,9 @@ export class MizanVoiceAgent extends Agent<Env> {
       ? await TtsOutputCapture.start(this.env,this.tenantSlug,this.sessionId).catch(()=>null) : null;
     const ttsStart = Date.now();
     let googleAttemptMs: number | null = null;
+    // Glass Box execution evidence for this turn: which providers were tried,
+    // in order, and their outcome. Never holds text, audio or credentials.
+    const attemptLog: string[] = [];
     const forwardAudio = (frame: ArrayBuffer, provider: TtsProviderId, mode: "streaming" | "buffered" | "library",
       audioReadyAt: number, googleFirstAudioMs: number | null, model?: string) => {
       if (audio.chunks++) {
@@ -1319,11 +1333,13 @@ export class MizanVoiceAgent extends Agent<Env> {
         return;
       }
       audio.provider = provider;
+      attemptLog.push(provider + ":ok");
       const turnToFirstAudioMs = Date.now() - turnStart;
       audio.turnToFirstAudioMs = turnToFirstAudioMs;
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
       connection.send(JSON.stringify({
         type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode, ttsModel: model,
+        ttsVoice: this.ttsVoiceLabel(provider), ttsExecution: "cloud", ttsExecutionMode: requestedExecutionMode(this.env), ttsAttempts: [...attemptLog],
         turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs, llmStreaming: preview
       }));
       connection.send(frame);
@@ -1353,7 +1369,14 @@ export class MizanVoiceAgent extends Agent<Env> {
       const chirpToken = this.env.MIZAN_CHIRP_TOKEN?.trim();
       const chirp = chirpUrl && chirpToken ? { url: chirpUrl, token: chirpToken } : undefined;
       const kemetoneKey = this.env.KEMETONE_API_KEY?.trim() ?? "";
-      const attempts: Array<{ provider: "google" | "elevenlabs" | "kemetone"; model: string; startupMs: number }> = [];
+      const attempts: Array<{ provider: "google" | "elevenlabs" | "kemetone" | "gradium"; model: string; startupMs: number }> = [];
+      const gradiumKey = this.env.GRADIUM_API_KEY?.trim() ?? "";
+      const gradiumVoice = gradiumVoiceId(this.env, this.responseLanguage);
+      const gradiumModel = this.env.GRADIUM_MODEL?.trim() || GRADIUM_DEFAULT_MODEL;
+      const gradiumFirst = Boolean(gradiumKey && gradiumVoice) && resolveProviderOrder(this.env)[0] === "gradium";
+      if (gradiumFirst && streamOnly) {
+        attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
+      }
       if (streamOnly && kemetoneKey && kemetoneCanSpeak(reply, this.responseLanguage)) {
         attempts.push({ provider: "kemetone", model: KEMETONE_MODEL, startupMs: KEMETONE_FIRST_AUDIO_TIMEOUT_MS });
       }
@@ -1367,6 +1390,10 @@ export class MizanVoiceAgent extends Agent<Env> {
       if (elevenConfig) {
         attempts.push({ provider: "elevenlabs", model: elevenConfig.model_id,
           startupMs: ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS });
+      }
+      // Gradium as the configured fallback, before retrying Google's other model.
+      if (!gradiumFirst && streamOnly && gradiumKey && gradiumVoice) {
+        attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
       }
       // Try a supported alternate model after the independent provider. Keep a fallback
       // even if ElevenLabs has no usable credentials or configured voice.
@@ -1397,6 +1424,8 @@ export class MizanVoiceAgent extends Agent<Env> {
           const stats = await voiceTrace.step("stream-speech", "span", () =>
             provider === "kemetone"
               ? streamKemetoneSpeech(reply, kemetoneKey, {firstAudioTimeoutMs, timeoutMs: KEMETONE_COMPLETION_TIMEOUT_MS, idleTimeoutMs: KEMETONE_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
+              : provider === "gradium"
+              ? streamGradiumSpeech(reply, gradiumKey, {voiceId: gradiumVoice, model: gradiumModel, outputFormat: this.env.GRADIUM_OUTPUT_FORMAT, firstAudioTimeoutMs, timeoutMs: GRADIUM_COMPLETION_TIMEOUT_MS, idleTimeoutMs: GRADIUM_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
               : provider === "elevenlabs" && elevenConfig
               ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward, fetch, speechAbort.signal)
               : streamGoogleSpeech(reply, googleKey, {
@@ -1410,8 +1439,12 @@ export class MizanVoiceAgent extends Agent<Env> {
             {"langfuse.observation.metadata.tts_model": model, "langfuse.observation.metadata.tts_provider": provider},
             result => ({"langfuse.observation.metadata.audio_bytes": result.bytes}));
           audio.bytes += stats.bytes;
-          return canSendAudio() ? "complete" : "interrupted";
+          if ("durationMs" in stats && typeof stats.durationMs === "number") audio.durationMs = stats.durationMs;
+          if (!canSendAudio()) return "interrupted";
+          this.sendAudioComplete(connection, audio, attemptLog);
+          return "complete";
         } catch (error) {
+          attemptLog.push(provider + ":failed");
           if (!canSendAudio()) break;
           if (provider === "google") {
             googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
@@ -1442,6 +1475,7 @@ export class MizanVoiceAgent extends Agent<Env> {
           forwardAudio(speech.audio, speech.provider, speech.provider === "library" ? "library" : "buffered",
             audioReadyAt, speech.provider === "google" ? speech.providerMs ?? null : null);
           audio.bytes += speech.audio.byteLength;
+          this.sendAudioComplete(connection, audio, attemptLog);
           return "complete";
         }
       }
@@ -1452,6 +1486,29 @@ export class MizanVoiceAgent extends Agent<Env> {
     } finally {
       if(ttsCapture)this.ctx.waitUntil(ttsCapture.persist().catch(()=>console.warn("TTS output archive unavailable")));
     }
+  }
+
+  // Voice identity for the execution event, per provider. Never a credential.
+  private ttsVoiceLabel(provider: TtsProviderId): string {
+    if (provider === "gradium") return gradiumVoiceId(this.env, this.responseLanguage);
+    if (provider === "elevenlabs") return this.elevenLabsConfig?.voice_id ?? "";
+    if (provider === "kemetone") return KEMETONE_MODEL;
+    if (provider === "library") return "library";
+    return this.env.GOOGLE_TTS_VOICE ?? "";
+  }
+
+  // The turn's audio outcome for Glass Box: provider, voice, execution mode,
+  // duration from the provider's own timestamps when it reports them, and the
+  // attempt trail. Holds no text, audio or credentials.
+  private sendAudioComplete(connection: Connection, audio: VoicePlayback, attemptLog: string[]) {
+    try {
+      connection.send(JSON.stringify({
+        type: "status", status: "audio_complete", ttsProvider: audio.provider ?? null,
+        ttsVoice: audio.provider ? this.ttsVoiceLabel(audio.provider) : null,
+        ttsExecution: "cloud", ttsExecutionMode: requestedExecutionMode(this.env), ttsAttempts: [...attemptLog],
+        ttsAudioMs: audio.durationMs ?? null
+      }));
+    } catch { /* the socket may have closed meanwhile; the call record keeps the outcome */ }
   }
 
   private async syncOperations(connection:Connection) {
@@ -1505,6 +1562,11 @@ export class MizanVoiceAgent extends Agent<Env> {
         ELEVENLABS_API_KEY: this.env.ELEVENLABS_API_KEY,
         GOOGLE_TTS_API_KEY: this.env.GOOGLE_TTS_API_KEY,
         GOOGLE_TTS_VOICE: this.env.GOOGLE_TTS_VOICE,
+        GRADIUM_API_KEY: this.env.GRADIUM_API_KEY,
+        GRADIUM_VOICE_ID: this.env.GRADIUM_VOICE_ID,
+        GRADIUM_VOICE_ID_EN: this.env.GRADIUM_VOICE_ID_EN,
+        GRADIUM_MODEL: this.env.GRADIUM_MODEL,
+        GRADIUM_OUTPUT_FORMAT: this.env.GRADIUM_OUTPUT_FORMAT,
         TTS_PROVIDER: this.env.TTS_PROVIDER,
         TTS_FALLBACK_PROVIDER: this.env.TTS_FALLBACK_PROVIDER
       },
