@@ -9,7 +9,7 @@ import {aggregateStats} from './operations';
 import {getTenantKnowledge} from './tenant';
 
 interface Namespace<T> {idFromName(name:string):DurableObjectId;get(id:DurableObjectId):T}
-interface DraftAgent {draft(prompt:string,id:string):Promise<string>}
+interface DraftAgent {draft(prompt:string,id:string,tenantSlug:string):Promise<string>}
 export interface FleetBindings extends WhatsAppSettings {
  COMPANY_THINK?:Namespace<DraftAgent>;
  COMPANY_PI?:Namespace<DraftAgent>;
@@ -223,7 +223,7 @@ async function draftCompanyTask(env:CompanyEnv,job:Job,now:Date) {
  }else{
   const ns=binding==='COMPANY_THINK'?env.COMPANY_THINK:env.COMPANY_PI;
   if(!ns)throw Error('Missing company harness');
-  output=await ns.get(ns.idFromName(name)).draft(prompt.text,job.id);
+  output=await ns.get(ns.idFromName(name)).draft(prompt.text,job.id,job.tenant_slug);
  }
  return output;
   }, prompt.attributes);
