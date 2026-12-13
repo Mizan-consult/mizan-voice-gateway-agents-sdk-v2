@@ -2,10 +2,10 @@
 // TTS provider contract
 // ============================================================================
 // One shape for every speech provider so the agent never talks to a vendor
-// directly. Adding a third provider means adding one file here, not editing
+// directly. Adding a provider means adding one file here, not editing
 // agent.ts.
 
-export type TtsProviderId = "elevenlabs" | "google" | "library" | "kemetone";
+export type TtsProviderId = "elevenlabs" | "google" | "library" | "kemetone" | "gradium";
 
 /** The voice settings a provider needs. ElevenLabs fields are ignored by Google. */
 export interface TtsVoiceConfig {
@@ -22,6 +22,11 @@ export interface TtsEnv {
   ELEVENLABS_API_KEY?: string;
   GOOGLE_TTS_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
+  GRADIUM_API_KEY?: string;
+  GRADIUM_VOICE_ID?: string;
+  GRADIUM_VOICE_ID_EN?: string;
+  GRADIUM_MODEL?: string;
+  GRADIUM_OUTPUT_FORMAT?: string;
   TTS_PROVIDER?: string;
   TTS_FALLBACK_PROVIDER?: string;
 }

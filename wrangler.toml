@@ -211,5 +211,6 @@ head_sampling_rate = 1
 #   ADMIN_PASSKEY_HASH   — Super Admin passkey gate
 #   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice ID 2DkHmQavK9V2UzTYrMYT)
 #   GOOGLE_TTS_API_KEY  — Gemini speech synthesis API key
+#   GRADIUM_API_KEY     — Gradium cloud voice key; stays in the Worker, never on Android
 #   DEEPGRAM_API_KEY     — Deepgram streaming STT API key
 #   OPENROUTER_API_KEY   — optional OpenRouter key; enables the free LLM path

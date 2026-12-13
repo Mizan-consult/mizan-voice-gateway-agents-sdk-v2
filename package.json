@@ -20,7 +20,9 @@
     "preview:company": "node scripts/company-preview.mjs",
     "db:status": "node scripts/db.mjs status --local",
     "db:inspect": "node scripts/db.mjs inspect --local",
-    "config:check": "node scripts/check-runtime-config.mjs"
+    "config:check": "node scripts/check-runtime-config.mjs",
+    "test:gradium": "node --import ./tests/ts-register.mjs --test tests/gradium-provider.test.mjs",
+    "eval:gradium:ar": "node --import ./tests/ts-register.mjs scripts/eval-gradium-arabic.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.90",

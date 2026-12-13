@@ -19,12 +19,14 @@ import { synthesizeElevenLabsSpeech } from "./elevenlabs";
 export { streamElevenLabsSpeech } from "./elevenlabs";
 import { synthesizeGoogleSpeech } from "./google";
 export { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, streamGoogleSpeech } from "./google";
+import { fetchGradiumConnect, synthesizeGradiumSpeech } from "./gradium";
+export { GRADIUM_DEFAULT_MODEL, GRADIUM_DEFAULT_OUTPUT_FORMAT, GRADIUM_PCM_SAMPLE_RATES, GRADIUM_TTS_URL, fetchGradiumConnect, nodeGradiumConnect, streamGradiumSpeech, synthesizeGradiumSpeech } from "./gradium";
 import type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult } from "./types";
 
 export type { TtsAttempt, TtsEnv, TtsProviderId, TtsRequest, TtsResult, TtsVoiceConfig } from "./types";
 export { pcm16ToWav, parsePcmSampleRate } from "./wav";
 
-const PROVIDERS: TtsProviderId[] = ["elevenlabs", "google"];
+const PROVIDERS: TtsProviderId[] = ["elevenlabs", "google", "gradium"];
 
 function asProvider(value: string | undefined): TtsProviderId | null {
   const normalized = (value || "").trim().toLowerCase();
@@ -37,9 +39,18 @@ export function elevenLabsTtsKey(env: TtsEnv): string {
   return env.ELEVENLABS_TTS_KEY?.trim() || env.ELEVENLABS_API_KEY?.trim() || "";
 }
 
+export function gradiumVoiceId(env: TtsEnv, language: "ar" | "en" = "ar"): string {
+  const primary = env.GRADIUM_VOICE_ID?.trim() || "";
+  const english = env.GRADIUM_VOICE_ID_EN?.trim() || "";
+  return language === "en" && english ? english : primary;
+}
+
 function hasCredentials(provider: TtsProviderId, env: TtsEnv): boolean {
   if (provider === "elevenlabs") {
     return Boolean(elevenLabsTtsKey(env));
+  }
+  if (provider === "gradium") {
+    return Boolean(env.GRADIUM_API_KEY?.trim() && gradiumVoiceId(env));
   }
   return Boolean((env.GOOGLE_TTS_API_KEY || "").trim());
 }
@@ -52,6 +63,11 @@ export function isLibraryOnly(env: TtsEnv): boolean {
 /**
  * The provider order for this environment. Exported so tests and diagnostics can
  * show what would be tried without making a request.
+ *
+ * The default primary stays exactly what it was before Gradium existed (Google
+ * when its key is present, else ElevenLabs), and Gradium joins only when it is
+ * configured: after the two legacy providers, or wherever TTS_PROVIDER /
+ * TTS_FALLBACK_PROVIDER puts it.
  */
 export function resolveProviderOrder(env: TtsEnv): TtsProviderId[] {
   const allowed = env.ELEVENLABS_TTS_ENABLED?.trim().toLowerCase() === "false"
@@ -63,7 +79,7 @@ export function resolveProviderOrder(env: TtsEnv): TtsProviderId[] {
   const secondary =
     forcedFallback ?? (primary === "elevenlabs" ? "google" : "elevenlabs");
 
-  const ordered = [primary, secondary].filter(
+  const ordered = [primary, secondary, ...allowed].filter(
     (provider, index, list) => allowed.includes(provider) && list.indexOf(provider) === index
   ) as TtsProviderId[];
 
@@ -92,6 +108,19 @@ async function callProvider(
   if (provider === "elevenlabs") {
     const key = elevenLabsTtsKey(env);
     return await synthesizeElevenLabsSpeech(request.text, key, request.voice, request.language, fetcher, timeoutMs);
+  }
+  if (provider === "gradium") {
+    return await synthesizeGradiumSpeech(
+      request.text,
+      env.GRADIUM_API_KEY || "",
+      {
+        voiceId: gradiumVoiceId(env, request.language),
+        model: env.GRADIUM_MODEL,
+        outputFormat: env.GRADIUM_OUTPUT_FORMAT,
+        timeoutMs,
+      },
+      fetchGradiumConnect(fetcher)
+    );
   }
   return await synthesizeGoogleSpeech(
     request.text,
