@@ -81,11 +81,9 @@ test('a Gradium key without a voice is not usable', () => {
   assert.equal(isLibraryOnly({ GRADIUM_API_KEY: 'k', GRADIUM_VOICE_ID: 'v' }), false);
 });
 
-test('the English voice overrides the Arabic one only for English', () => {
-  const env = { GRADIUM_VOICE_ID: 'ar-voice', GRADIUM_VOICE_ID_EN: 'en-voice' };
-  assert.equal(gradiumVoiceId(env, 'ar'), 'ar-voice');
-  assert.equal(gradiumVoiceId(env, 'en'), 'en-voice');
-  assert.equal(gradiumVoiceId({ GRADIUM_VOICE_ID: 'ar-voice' }, 'en'), 'ar-voice');
+test('one voice serves Arabic and English, so a language misdetection cannot switch speakers', () => {
+  assert.equal(gradiumVoiceId({ GRADIUM_VOICE_ID: 'ar-voice' }), 'ar-voice');
+  assert.equal(gradiumVoiceId({}), '');
 });
 
 // ---------------------------------------------------------------------------

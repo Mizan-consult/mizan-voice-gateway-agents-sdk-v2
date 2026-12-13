@@ -24,7 +24,6 @@ export interface TtsEnv {
   GOOGLE_TTS_VOICE?: string;
   GRADIUM_API_KEY?: string;
   GRADIUM_VOICE_ID?: string;
-  GRADIUM_VOICE_ID_EN?: string;
   GRADIUM_MODEL?: string;
   GRADIUM_OUTPUT_FORMAT?: string;
   TTS_PROVIDER?: string;

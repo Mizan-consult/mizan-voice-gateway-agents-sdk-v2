@@ -39,10 +39,11 @@ export function elevenLabsTtsKey(env: TtsEnv): string {
   return env.ELEVENLABS_TTS_KEY?.trim() || env.ELEVENLABS_API_KEY?.trim() || "";
 }
 
-export function gradiumVoiceId(env: TtsEnv, language: "ar" | "en" = "ar"): string {
-  const primary = env.GRADIUM_VOICE_ID?.trim() || "";
-  const english = env.GRADIUM_VOICE_ID_EN?.trim() || "";
-  return language === "en" && english ? english : primary;
+// One voice for the whole conversation: the Egyptian Arabic voice speaks
+// English too when needed. Switching voices on a detected language change
+// (Deepgram can misread a word) makes the same caller hear two speakers.
+export function gradiumVoiceId(env: TtsEnv): string {
+  return env.GRADIUM_VOICE_ID?.trim() || "";
 }
 
 function hasCredentials(provider: TtsProviderId, env: TtsEnv): boolean {
@@ -114,7 +115,7 @@ async function callProvider(
       request.text,
       env.GRADIUM_API_KEY || "",
       {
-        voiceId: gradiumVoiceId(env, request.language),
+        voiceId: gradiumVoiceId(env),
         model: env.GRADIUM_MODEL,
         outputFormat: env.GRADIUM_OUTPUT_FORMAT,
         timeoutMs,
