@@ -40,6 +40,7 @@ import {zohoApi} from './lib/zoho/api';
 import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "./lib/crm";
 import { businessSummary, createOpportunity, getCustomerProfile, listOpportunities, listTasks, scheduleTask, updateOpportunityStage } from "./lib/business-core";
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
+import { widgetScript } from "./lib/widget-script";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
@@ -191,7 +192,14 @@ export default {
       return handleApi(request, env, url, ctx);
     }
 
-    // Embeddable widget script: /embed/:slug.js
+    // Embeddable call widget: /widget/:slug.js is the script a tenant pastes
+    // on its website; /widget/:slug opens the call page in widget mode.
+    // /embed/:slug.js stays as the older alias.
+    const widgetMatch = url.pathname.match(/^\/widget\/([\w-]+)(\.js)?$/);
+    if (widgetMatch) {
+      if (widgetMatch[2]) return handleEmbedWidget(request, env, widgetMatch[1]);
+      return Response.redirect(new URL(`/c/${widgetMatch[1]}/embed`, url).href, 302);
+    }
     const embedMatch = url.pathname.match(/^\/embed\/([\w-]+)\.js$/);
     if (embedMatch) {
       return handleEmbedWidget(request, env, embedMatch[1]);
@@ -941,7 +949,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     if (!tenant) return json({ error: "Tenant not found" }, 404);
 
     const callUrl = `${MIZAN_PROFILE.website}/c/${tenant.slug}`;
-    const embedUrl = `${MIZAN_PROFILE.website}/embed/${tenant.slug}.js`;
+    const embedUrl = `${MIZAN_PROFILE.website}/widget/${tenant.slug}.js`;
     const encodedUrl = encodeURIComponent(callUrl);
     const encodedText = encodeURIComponent(`تحدث مع المساعد الصوتي لـ ${tenant.name}`);
 
@@ -949,6 +957,8 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
       call_url: callUrl,
       embed_code: `<script src="${embedUrl}"></script>`,
       embed_url: embedUrl,
+      widget_url: embedUrl,
+      widget_code: `<script src="${embedUrl}"></script>`,
       social: {
         facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
         whatsapp: `https://wa.me/?text=${encodedText}%20${encodedUrl}`,
@@ -1385,22 +1395,14 @@ async function handleEmbedWidget(request: Request, env: Env, slug: string): Prom
   const allowedOrigins=[new URL(request.url).origin];
   if(tenant.domain){try{const origin=new URL("https://"+tenant.domain);if(origin.hostname===tenant.domain)allowedOrigins.push(origin.origin);}catch{}}
   const embedPage=new URL("/c/"+slug+"/embed",request.url).href;
-  const js = `(function(){
-    var d=document,allowed=${JSON.stringify(allowedOrigins)},url=${JSON.stringify(embedPage)},callUrl=${JSON.stringify(callUrl)};
-    if(d.querySelector('[data-mizan-widget="${slug}"]'))return;
-    var launch=d.createElement('button'),panel=d.createElement('section'),close=d.createElement('button'),frame=null,fallback=d.createElement('a');
-    launch.type='button';launch.textContent='مكالمة صوتية';launch.dir='rtl';launch.dataset.mizanWidget='${slug}';launch.style.cssText='position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));z-index:2147483000;min-height:48px;border:2px solid ${accent};border-radius:999px;padding:9px 18px;background:#006875;color:white;font:700 15px Arial;cursor:pointer';
-    launch.setAttribute('aria-expanded','false');launch.setAttribute('aria-label','فتح نافذة المكالمة');
-    panel.hidden=true;panel.dir='rtl';panel.setAttribute('aria-label','نافذة مكالمة ميزان');panel.style.cssText='position:fixed;bottom:calc(68px + env(safe-area-inset-bottom));left:12px;width:min(430px,calc(100vw - 24px));height:min(720px,calc(100dvh - 90px - env(safe-area-inset-bottom)));background:white;border:1px solid #bdd4dc;border-radius:16px;z-index:2147483001;overflow:hidden;box-shadow:0 12px 48px #0004';
-    close.type='button';close.textContent='إغلاق المكالمة';close.style.cssText='min-height:44px;width:100%;cursor:pointer';
-    fallback.href=callUrl;fallback.target='_blank';fallback.rel='noopener';fallback.textContent='فتح صفحة الاتصال المستقلة';fallback.style.cssText='display:grid;place-items:center;padding:4px;text-align:center;min-height:32px;font:14px Arial';
-    panel.append(close,fallback);d.body.append(launch,panel);
-    function hide(){if(frame){frame.src='about:blank';frame.remove();frame=null}panel.hidden=true;launch.setAttribute('aria-expanded','false');launch.focus()}
-    close.onclick=hide;
-    launch.onclick=function(){if(!panel.hidden){hide();return}panel.hidden=false;launch.setAttribute('aria-expanded','true');if(allowed.indexOf(location.origin)<0){fallback.textContent='هذا النطاق غير مهيأ للتضمين؛ افتح صفحة الاتصال المستقلة';close.focus();return}frame=d.createElement('iframe');frame.src=url;frame.title='مكالمة المساعد الصوتي';frame.allow='microphone';frame.referrerPolicy='no-referrer';frame.style.cssText='display:block;width:100%;height:calc(100% - 76px);border:0';panel.appendChild(frame);close.focus()};
-    panel.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});
-  })();`;
-
+  const js = widgetScript({
+    slug,
+    tenantName: tenant.name,
+    accent,
+    embedPageUrl: embedPage,
+    callUrl,
+    allowedOrigins,
+  });
 
   return new Response(js, {
     headers: {

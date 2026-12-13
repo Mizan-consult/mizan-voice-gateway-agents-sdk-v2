@@ -22,7 +22,8 @@
     "db:inspect": "node scripts/db.mjs inspect --local",
     "config:check": "node scripts/check-runtime-config.mjs",
     "test:gradium": "node --import ./tests/ts-register.mjs --test tests/gradium-provider.test.mjs",
-    "eval:gradium:ar": "node --import ./tests/ts-register.mjs scripts/eval-gradium-arabic.mjs"
+    "eval:gradium:ar": "node --import ./tests/ts-register.mjs scripts/eval-gradium-arabic.mjs",
+    "test:widget": "node --import ./tests/ts-register.mjs --test tests/widget-script.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.90",
