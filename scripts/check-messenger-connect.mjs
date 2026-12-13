@@ -17,7 +17,7 @@ assert.equal(vars.MIZAN_CUSTOMER_MESSAGING, 'enabled');
 assert.equal(vars.MIZAN_CUSTOMER_MESSENGER, 'enabled');
 assert.equal(vars.MIZAN_ACCOUNT_ORIGIN, 'https://www.mizanconsult.com');
 assert.equal(vars.MIZAN_META_APP_ID, '2582418612262877');
-assert.equal(vars.MIZAN_META_CHANNELS, 'messenger');
+assert.equal(vars.MIZAN_META_CHANNELS, 'messenger,whatsapp');
 for (const name of ['META_APP_SECRET', 'META_VERIFY_TOKEN']) assert.equal(vars[name], undefined);
 
 const { outputFiles } = await build({

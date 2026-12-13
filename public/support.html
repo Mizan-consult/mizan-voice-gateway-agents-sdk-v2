@@ -85,6 +85,7 @@
       <a class="ws-btn" data-variant="ghost" data-size="sm" href="/client">لوحة الحساب</a>
       <a class="ws-btn" data-variant="ghost" data-size="sm" href="/client#page-activity">سجل النشاط</a>
       <a id="personalMessenger" class="ws-btn" data-variant="ghost" data-size="sm" hidden href="/api/client/messenger-personal?view=page">الشات المتصل بماسنجر</a>
+      <a id="personalWhatsapp" class="ws-btn" data-variant="ghost" data-size="sm" hidden href="/api/client/whatsapp-personal?view=page">شات واتساب المتصل</a>
     </nav>
   </header>
 
@@ -230,6 +231,7 @@
 
   function paintState(data){
     if(data.personalMessengerAvailable!==undefined)document.getElementById('personalMessenger').hidden=!data.personalMessengerAvailable;
+    if(data.personalWhatsappAvailable!==undefined)document.getElementById('personalWhatsapp').hidden=!data.personalWhatsappAvailable;
     if(data.messages)lastMessages=data.messages;
     var list=Object.hasOwn(data,'tasks')?data.tasks:[];
     var signature=JSON.stringify([lastMessages,list]);

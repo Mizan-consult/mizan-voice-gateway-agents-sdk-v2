@@ -1,4 +1,5 @@
 import { processPersonalMessenger, receivePersonalMessenger } from '../messenger-personal';
+import { processPersonalWhatsApp, receivePersonalWhatsApp } from '../whatsapp-personal';
 import { generateText } from 'ai';
 import { browserCampaignActive, campaignReply, customerCampaignContext, type BrowserNodeEnv } from '../browser-node';
 import { decryptPII, encryptPII, redactPII } from '../crypto';
@@ -20,6 +21,7 @@ export interface CustomerEnv extends ChannelProviderEnv, LlmEnv, BrowserNodeEnv 
   BACKGROUND_QUEUE: Queue<BackgroundMessage>;
   MIZAN_ACCOUNT_ORIGIN?: string;
   MIZAN_MESSENGER_PERSONAL?: string;
+  MIZAN_WHATSAPP_PERSONAL?: string;
 }
 
 export interface CustomerMessageJob {
@@ -27,6 +29,7 @@ export interface CustomerMessageJob {
   tenantSlug: string;
   messageId: string;
   personalMessenger?: true;
+  personalWhatsApp?: true;
 }
 
 export interface ChannelRow {
@@ -190,6 +193,7 @@ export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'me
     .bind(provider, incoming.assetId).first<ChannelRow>();
   if (!channel) return null;
   if (provider === 'messenger' && await receivePersonalMessenger(env, channel, incoming)) return 'accepted';
+  if (provider === 'whatsapp' && await receivePersonalWhatsApp(env, channel, incoming)) return 'accepted';
   return (await receiveCustomerMessage(env, channel, incoming)).outcome;
 }
 
@@ -310,6 +314,7 @@ function enabledMessageScope(env: CustomerEnv, message: 'customer_messages' | 'm
 
 export async function processCustomerMessage(env: CustomerEnv, job: CustomerMessageJob) {
   if (job.personalMessenger) return processPersonalMessenger(env, job);
+  if (job.personalWhatsApp) return processPersonalWhatsApp(env, job);
   if (!customerMessagingEnabled(env)) return;
   const attempt = crypto.randomUUID();
   const claim = await env.DB.prepare(`UPDATE customer_messages SET state='drafting',work_id=?,updated_at=unixepoch()

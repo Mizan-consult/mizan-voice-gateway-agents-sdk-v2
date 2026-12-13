@@ -197,7 +197,7 @@ export function telegramMessage(body: Record<string, unknown>, assetId: string):
 }
 
 export async function deliverCustomerReply(env: ChannelProviderEnv, provider: CustomerProvider, args: {
-  token: string; assetId: string; eventId: string; sender: string; text: string;
+  token: string; assetId: string; eventId: string; sender: string; text: string; quote?: boolean;
 }) {
   const { token, assetId, eventId, sender, text } = args;
   try {
@@ -211,7 +211,8 @@ export async function deliverCustomerReply(env: ChannelProviderEnv, provider: Cu
       receipt = response.message_id;
     } else {
       const response = await meta(env, assetId + '/messages', token, {
-        messaging_product: 'whatsapp', type: 'text', to: sender, context: { message_id: eventId }, text: { body: text },
+        messaging_product: 'whatsapp', type: 'text', to: sender,
+        ...(args.quote === false ? {} : { context: { message_id: eventId } }), text: { body: text },
       });
       receipt = Array.isArray(response.messages) ? fields(response.messages[0]).id : null;
     }
