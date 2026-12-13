@@ -107,11 +107,10 @@ npx wrangler d1 create mizan-portal-db
 npx wrangler kv namespace create TENANT_CONFIG
 npx wrangler queues create mizan-background
 
-# schema + additive migrations, in order
-npx wrangler d1 execute mizan-portal-db --remote --file=./schema.sql
-for f in migration-0{01..12}.sql; do
-  npx wrangler d1 execute mizan-portal-db --remote --file=./$f
-done
+# schema + additive migrations, in order (guarded runner; local by default)
+node scripts/db.mjs apply-all --local
+# a remote/production target additionally requires --remote --production
+# and MIZAN_ALLOW_PRODUCTION_MIGRATIONS=1; see docs/DATABASE.md
 
 # secrets
 npx wrangler secret put SESSION_SECRET

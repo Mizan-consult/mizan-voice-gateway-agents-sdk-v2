@@ -61,6 +61,7 @@ import { UUID, privateVoiceKey, reserveVoiceCall, readCallTicket, verifyEndTicke
 import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants, reviewDeviceCallback } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
+import { redactedEnvKeys, runtimeDiagnostics } from "./lib/runtime-config";
 import { cleanupMessageRetention } from "./lib/retention";
 
 import {messengerWebhook} from './lib/messenger';
@@ -966,6 +967,11 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   if (user.role !== "super_admin") return json({ error: "Forbidden" }, 403);
 
   const path = url.pathname;
+  // Sanitized runtime configuration states: names and states only, never secret values.
+  if (path === "/api/admin/runtime-config") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return json({ features: runtimeDiagnostics(env), configuredSecrets: redactedEnvKeys(env) }, 200, { "Cache-Control": "no-store" });
+  }
   if (path === "/api/admin/glassbox" || path.startsWith("/api/admin/glassbox/")) return glassboxApi(request,env,user,true);
   if (path === "/api/admin/analytics") return analyticsApi(request, env, user, "admin");
   if (path === "/api/admin/preview/zoho-mail/test") {
