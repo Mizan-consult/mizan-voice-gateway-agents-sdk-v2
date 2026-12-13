@@ -41,6 +41,7 @@ import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "
 import { businessSummary, createOpportunity, getCustomerProfile, listOpportunities, listTasks, scheduleTask, updateOpportunityStage } from "./lib/business-core";
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import { widgetScript } from "./lib/widget-script";
+import { centralAuthStart, centralAuthCallback } from "./lib/central-auth";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
@@ -78,6 +79,11 @@ interface Env extends BrowserNodeEnv, OutboundEnv, AnalyticsEnv, FleetBindings, 
   META_VERIFY_TOKEN?: string;
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
+  CENTRAL_AUTH_ENABLED?:string;
+  MIZAN_HUB_ORIGIN?:string;
+  MIZAN_HUB_CLIENT_ID?:string;
+  MIZAN_HUB_CLIENT_SECRET?:string;
+  MIZAN_HUB_TENANT_MAP?:string;
   LEARNING_OBSERVATION_TENANT?: string;
   DB: D1Database;
   TENANT_CONFIG: KVNamespace;
@@ -186,6 +192,10 @@ export default {
     if(browserResponse)return browserResponse;
     const deviceResponse = await deviceApi(request, env, url);
     if (deviceResponse) return deviceResponse;
+
+    // Central Mizan sign-in: AI Hub runs Google OAuth, Voice redeems its code.
+    if (url.pathname === "/auth/central/start" && request.method === "GET") return centralAuthStart(env, request);
+    if (url.pathname === "/auth/central/callback" && request.method === "GET") return centralAuthCallback(env, request);
 
     // API routes
     if (url.pathname.startsWith("/api/")) {

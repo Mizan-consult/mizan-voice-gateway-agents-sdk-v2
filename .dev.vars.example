@@ -45,3 +45,11 @@ ZOHO_MAIL_FROM_NAME=
 # TTS_PROVIDER=gradium
 # TTS_FALLBACK_PROVIDER=google
 # TTS_EXECUTION_MODE=cloud
+
+# Central Mizan sign-in through AI Hub (off unless enabled). Register the Voice
+# client in AI Hub and set the exact redirect URI there. The secret goes in
+# Worker secrets (`wrangler secret put MIZAN_HUB_CLIENT_SECRET`), never here.
+# CENTRAL_AUTH_ENABLED=true
+# MIZAN_HUB_ORIGIN=https://hub.example.com
+# MIZAN_HUB_CLIENT_ID=
+# MIZAN_HUB_TENANT_MAP={"hub-tenant-id":"voice-tenant-slug"}
