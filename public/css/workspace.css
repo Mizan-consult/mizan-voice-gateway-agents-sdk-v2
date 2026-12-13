@@ -939,6 +939,7 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) tbody tr:hover
 }
 
 body:is([data-tour-context="client"],[data-tour-context="admin"]) .workspace-table-scroll,
+.table-scroll,
 .ws-table-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -1669,6 +1670,13 @@ iframe.ws-artifact-frame {
 @media (max-width: 640px) {
   .ws-exec-slot { padding: var(--ws-3); }
   .ws-artifact-frame { block-size: 280px; }
+  /* Same guard as dashboard.css: data tables scroll instead of widening the page. */
+  body:is([data-tour-context="client"],[data-tour-context="admin"]) .card > table {
+    display: block;
+    inline-size: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 

@@ -265,7 +265,7 @@ input:focus-visible,button:focus-visible,a:focus-visible {outline:3px solid #087
         <input id="password" type="password" placeholder="••••••••" dir="ltr" required>
         <button type="submit" class="btn">تسجيل الدخول إلى المنصة ←</button>
       </form>
-      <div class="login-error" id="error"></div>
+      <div class="login-error" id="error" role="alert" aria-live="assertive"></div>
       <div class="hlp"><a href="/reset-password">استعد كلمة المرور</a> <span aria-hidden="true">·</span> <a href="/register">إنشاء حساب</a> <span aria-hidden="true">·</span> <a href="/signup">اشترك</a> <span aria-hidden="true">·</span> <a href="/" style="color:var(--secondary);font-weight:700">العودة للرئيسية</a></div>
     </div>
   </div>
@@ -288,12 +288,17 @@ input:focus-visible,button:focus-visible,a:focus-visible {outline:3px solid #087
 </div>
 <script src="/js/onboarding.js"></script>
 <script>
+let loginBusy = false;
 async function login(e) {
   e.preventDefault();
-  const email = document.getElementById('email').value;
+  if (loginBusy) return false;
+  const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
   const errEl = document.getElementById('error');
+  const button = document.querySelector('#login-form-box button[type="submit"]');
   errEl.style.display = 'none';
+  loginBusy = true;
+  if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
 
   try {
     const res = await fetch('/api/client/auth/login', {
@@ -302,24 +307,29 @@ async function login(e) {
       credentials: 'same-origin',
       body: JSON.stringify({ email, password }),
     });
-    const data = await res.json();
+    // A proxy or crash can answer with HTML; that must not read as a network error.
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      errEl.textContent = data.error || 'خطأ في تسجيل الدخول';
+      errEl.textContent = data.error || (res.status >= 500
+        ? 'تعذر إكمال الدخول الآن. حاول مرة أخرى بعد قليل.'
+        : 'خطأ في تسجيل الدخول');
       errEl.style.display = 'block';
       return false;
     }
-    const roleCtx = data.user.role === 'super_admin' ? 'admin' : 'client';
-    if (!localStorage.getItem('mizan_onboarding_done_' + roleCtx)) {
-      sessionStorage.setItem('mizan_trigger_onboarding', '1');
-    }
-    if (data.user.role === 'super_admin') {
-      window.location.href = '/dashboard';
-    } else {
-      window.location.href = '/client';
-    }
+    const role = data.user && data.user.role;
+    const roleCtx = role === 'super_admin' ? 'admin' : 'client';
+    try {
+      if (!localStorage.getItem('mizan_onboarding_done_' + roleCtx)) {
+        sessionStorage.setItem('mizan_trigger_onboarding', '1');
+      }
+    } catch (storageError) { /* private mode: continue without the tour hint */ }
+    window.location.href = role === 'super_admin' ? '/dashboard' : '/client';
   } catch (err) {
-    errEl.textContent = 'حدث خطأ في الاتصال بالخادم. حاول مرة أخرى.';
+    errEl.textContent = 'حدث خطأ في الاتصال بالخادم. تحقق من اتصالك وحاول مرة أخرى.';
     errEl.style.display = 'block';
+  } finally {
+    loginBusy = false;
+    if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
   }
   return false;
 }

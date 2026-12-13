@@ -46,14 +46,14 @@
       </div>
       <div class="card">
         <div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
-          <div style="flex:1;min-width:260px"><input id="standalone-search-input" type="search" placeholder="ادخل كلمات البحث الداخلي..."></div>
+          <div style="flex:1;min-width:260px"><input id="standalone-search-input" type="search" placeholder="ادخل كلمات البحث الداخلي..." onkeydown="if(event.key==='Enter'){event.preventDefault();runStandaloneSearch()}"></div>
           <select id="standalone-search-scope" style="width:210px">
             <option value="all">كل المصادر الداخلية</option>
             <option value="docs" disabled>المستندات والعقود — لاحقاً</option>
             <option value="knowledge">قاعدة المعرفة</option>
             <option value="calls">سجلات المكالمات</option>
           </select>
-          <button class="btn" onclick="runStandaloneSearch()">بحث داخلي</button>
+          <button class="btn" id="standalone-search-submit" type="button" onclick="runStandaloneSearch()">بحث داخلي</button>
         </div>
         <div class="chips">
           <button class="chip on">الكل</button>
@@ -73,16 +73,27 @@
 </div>
 <script src="/js/search-ui.js"></script>
 <script>
+let searchSequence = 0;
 async function runStandaloneSearch() {
   const q = document.getElementById('standalone-search-input').value.trim();
   const scope = document.getElementById('standalone-search-scope').value;
-  if (q.length < 2) { MizanSearch.render('standalone-search-results', [], 'اكتب حرفين على الأقل.'); return; }
+  if (q.length < 2) { searchSequence++; MizanSearch.render('standalone-search-results', [], 'اكتب حرفين على الأقل.'); return; }
+  // Only the newest request may render: a slow earlier response must not
+  // overwrite the results of a later search.
+  const sequence = ++searchSequence;
+  const button = document.getElementById('standalone-search-submit');
+  if (button) button.disabled = true;
   try {
     MizanSearch.render('standalone-search-results', [], 'جاري البحث...');
     const response = await fetch('/api/client/search?' + new URLSearchParams({q, scope}), {credentials:'same-origin'});
     if (!response.ok) throw new Error(String(response.status));
-    MizanSearch.render('standalone-search-results', (await response.json()).results || []);
-  } catch { MizanSearch.render('standalone-search-results', [], 'تعذر البحث. تأكد من تسجيل الدخول إلى بوابة المنشأة.'); }
+    const results = (await response.json()).results || [];
+    if (sequence === searchSequence) MizanSearch.render('standalone-search-results', results);
+  } catch {
+    if (sequence === searchSequence) MizanSearch.render('standalone-search-results', [], 'تعذر البحث. تأكد من تسجيل الدخول إلى بوابة المنشأة.');
+  } finally {
+    if (sequence === searchSequence && button) button.disabled = false;
+  }
 }
 </script>
 </body>
