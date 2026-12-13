@@ -1,5 +1,6 @@
 import { personalMessengerApi, recoverPersonalMessenger } from './lib/messenger-personal';
 import { personalWhatsAppApi, recoverPersonalWhatsApp } from './lib/whatsapp-personal';
+import { personalTelegramApi, recoverPersonalTelegram } from './lib/telegram-personal';
 import { expireTtsClips } from './lib/glassbox-tts';
 import { glassboxApi } from './lib/glassbox';
 import { workspaceApi } from './lib/workspace';
@@ -274,6 +275,7 @@ export default {
       recoverMetaOutbound(env.DB).catch(() => console.warn("Meta outbound recovery unavailable")),
       recoverPersonalMessenger(env).catch(()=>console.warn("Personal Messenger recovery unavailable")),
       recoverPersonalWhatsApp(env).catch(()=>console.warn("Personal WhatsApp recovery unavailable")),
+      recoverPersonalTelegram(env).catch(()=>console.warn("Personal Telegram recovery unavailable")),
       recoverCallJobs(env).catch(()=>console.error("voice_outbox_scan_failed")),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
     ]));
@@ -495,6 +497,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const path = url.pathname;
   if (path === "/api/client/messenger-personal") return personalMessengerApi(request, env, user);
   if (path === "/api/client/whatsapp-personal") return personalWhatsAppApi(request, env, user);
+  if (path === "/api/client/telegram-personal") return personalTelegramApi(request, env, user);
   if (user.role === "employee" && path !== "/api/client/support" && !path.startsWith("/api/client/artifacts")) return json({ error: "Forbidden" }, 403);
   const artifactResponse = await artifactsApi(request, env, url, user, () => zohoMailer(env));
   if (artifactResponse) return artifactResponse;
@@ -547,6 +550,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
       tasks: await listChatTasks(env, slug, actor).catch(() => null),
       personalMessengerAvailable: env.MIZAN_MESSENGER_PERSONAL === "enabled" || env.MIZAN_MESSENGER_PERSONAL === "paused",
       personalWhatsappAvailable: env.MIZAN_WHATSAPP_PERSONAL === "enabled" || env.MIZAN_WHATSAPP_PERSONAL === "paused",
+      personalTelegramAvailable: env.MIZAN_TELEGRAM_PERSONAL === "enabled" || env.MIZAN_TELEGRAM_PERSONAL === "paused",
     });
     if (request.method === "GET" && url.searchParams.has("artifact")) {
       if (!await ownerTaskAllowed(env,slug,actor)) return json({error:"Forbidden"},403,{"Cache-Control":"no-store"});

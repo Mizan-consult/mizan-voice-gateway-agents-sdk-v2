@@ -1,5 +1,6 @@
 import { processPersonalMessenger, receivePersonalMessenger } from '../messenger-personal';
 import { processPersonalWhatsApp, receivePersonalWhatsApp } from '../whatsapp-personal';
+import { processPersonalTelegram, receivePersonalTelegram } from '../telegram-personal';
 import { generateText } from 'ai';
 import { browserCampaignActive, campaignReply, customerCampaignContext, type BrowserNodeEnv } from '../browser-node';
 import { decryptPII, encryptPII, redactPII } from '../crypto';
@@ -22,6 +23,7 @@ export interface CustomerEnv extends ChannelProviderEnv, LlmEnv, BrowserNodeEnv 
   MIZAN_ACCOUNT_ORIGIN?: string;
   MIZAN_MESSENGER_PERSONAL?: string;
   MIZAN_WHATSAPP_PERSONAL?: string;
+  MIZAN_TELEGRAM_PERSONAL?: string;
 }
 
 export interface CustomerMessageJob {
@@ -30,6 +32,7 @@ export interface CustomerMessageJob {
   messageId: string;
   personalMessenger?: true;
   personalWhatsApp?: true;
+  personalTelegram?: true;
 }
 
 export interface ChannelRow {
@@ -186,7 +189,7 @@ export async function receiveCustomerMessage(env: CustomerEnv, channel: ChannelR
 
 // Returns the durable disposition, or null when this handler does not own the
 // event (no matching channel) and the legacy path should decide.
-export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp',
+export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'messenger' | 'whatsapp' | 'telegram',
   incoming: IncomingMessage): Promise<InboundDisposition | null> {
   if (!enabledChannel(env, provider)) return null;
   const channel = await env.DB.prepare('SELECT * FROM customer_channels WHERE provider=? AND external_id=?')
@@ -194,6 +197,7 @@ export async function receiveMetaCustomerMessage(env: CustomerEnv, provider: 'me
   if (!channel) return null;
   if (provider === 'messenger' && await receivePersonalMessenger(env, channel, incoming)) return 'accepted';
   if (provider === 'whatsapp' && await receivePersonalWhatsApp(env, channel, incoming)) return 'accepted';
+  if (provider === 'telegram' && await receivePersonalTelegram(env, channel, incoming)) return 'accepted';
   return (await receiveCustomerMessage(env, channel, incoming)).outcome;
 }
 
@@ -315,6 +319,7 @@ function enabledMessageScope(env: CustomerEnv, message: 'customer_messages' | 'm
 export async function processCustomerMessage(env: CustomerEnv, job: CustomerMessageJob) {
   if (job.personalMessenger) return processPersonalMessenger(env, job);
   if (job.personalWhatsApp) return processPersonalWhatsApp(env, job);
+  if (job.personalTelegram) return processPersonalTelegram(env, job);
   if (!customerMessagingEnabled(env)) return;
   const attempt = crypto.randomUUID();
   const claim = await env.DB.prepare(`UPDATE customer_messages SET state='drafting',work_id=?,updated_at=unixepoch()

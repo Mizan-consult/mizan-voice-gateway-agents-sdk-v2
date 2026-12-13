@@ -10,6 +10,7 @@ import {
   attachBot, attachMeta, botIdentity, CUSTOMER_PROVIDERS, enabledChannel,
   metaIdentity, providerIs, telegramMessage, telegramToken, type CustomerProvider,
 } from './providers';
+import { receivePersonalTelegram } from '../telegram-personal';
 
 interface ChannelsEnv extends CustomerEnv { TELEGRAM_BOT_TOKEN?: string }
 
@@ -135,6 +136,7 @@ export async function customerTelegramWebhook(request: Request, env: CustomerEnv
   }
   try {
     const incoming = telegramMessage(await readJsonBody(request), channel.external_id);
+    if (incoming && await receivePersonalTelegram(env, channel, incoming)) return accountJson({ received: true });
     const result = incoming ? await receiveCustomerMessage(env, channel, incoming) : null;
     if (result?.outcome === 'retryable') return accountJson({ received: false, retryable: true }, 503);
     return accountJson({ received: true });
