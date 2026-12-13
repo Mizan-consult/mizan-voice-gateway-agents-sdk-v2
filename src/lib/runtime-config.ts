@@ -51,6 +51,10 @@ export interface RuntimeEnv {
   ELEVENLABS_TTS_KEY?: string;
   GRADIUM_API_KEY?: string;
   GRADIUM_VOICE_ID?: string;
+  MIZAN_HUB_ORIGIN?: string;
+  MIZAN_HUB_CLIENT_ID?: string;
+  MIZAN_HUB_CLIENT_SECRET?: string;
+  CENTRAL_AUTH_ENABLED?: string;
   OPENROUTER_API_KEY?: string;
   PRIMARY_LLM?: string;
   FALLBACK_LLM?: string;
@@ -201,7 +205,7 @@ export function runtimeDiagnostics(env: RuntimeEnv): Record<string, FeatureStatu
 
 // Values that must never appear in a diagnostic response or a log line.
 const SECRET_KEYS = ['SESSION_SECRET', 'CONTACT_ENC_KEY', 'ADMIN_PASSKEY_HASH', 'DEEPGRAM_API_KEY',
-  'GOOGLE_TTS_API_KEY', 'ELEVENLABS_TTS_KEY', 'GRADIUM_API_KEY', 'OPENROUTER_API_KEY', 'TELEGRAM_BOT_TOKEN',
+  'GOOGLE_TTS_API_KEY', 'ELEVENLABS_TTS_KEY', 'GRADIUM_API_KEY', 'MIZAN_HUB_CLIENT_SECRET', 'OPENROUTER_API_KEY', 'TELEGRAM_BOT_TOKEN',
   'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_VERIFY_TOKEN'] as const;
 
 export function redactedEnvKeys(env: RuntimeEnv): Record<string, boolean> {
