@@ -39,7 +39,7 @@ This change has not been deployed. The original archive is unchanged.
 2. Apply `migration-004.sql` to your isolated staging D1 **before** the new Worker.
    Example after provisioning the ignored staging config:
    `npx wrangler d1 execute mizan-portal-db-staging --remote --config wrangler.staging.toml --file migration-004.sql`
-   Review account/database IDs first. The existing `db:migrate*` scripts target production.
+   Review account/database IDs first. `db:migrate*` scripts now target a local database by default; a remote write additionally requires `--remote --production` and `MIZAN_ALLOW_PRODUCTION_MIGRATIONS=1` (see docs/DATABASE.md).
 3. Keep CONTACT_ENC_KEY unchanged: base64 of exactly 32 random bytes. SESSION_SECRET
    must contain at least 32 characters. Configure these as Worker secrets, never in source.
    Changing CONTACT_ENC_KEY requires re-encrypting contacts and recomputing lookup keys.

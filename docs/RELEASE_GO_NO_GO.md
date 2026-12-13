@@ -25,7 +25,7 @@ Decision (2026-11-10): **NO-GO** for production, **local development/PoC only**.
 1. In a dedicated staging Cloudflare account or isolated resources, provision Worker/D1/KV/Queue and credentials; **do not reuse** production IDs or domains.
 2. Copy `wrangler.staging.example.toml` to ignored `wrangler.staging.toml`, set real staging-only IDs and hostname, then run `npm run staging:check`.
 3. Review/pin dependencies and commit a lock file; run `npm ci`, `tsc --noEmit`, `npm run build` (Wrangler dry-run only) and full regressions in CI.
-4. Apply database schema and migration 001-003 to **STAGING ONLY**, and test backup/restore. Avoid `npm run db:migrate*` because current scripts target production.
+4. Apply database schema and migration 001-003 to **STAGING ONLY**, and test backup/restore. `npm run db:migrate*` now targets local by default; any remote write still needs explicit `--remote --production` authorization.
 5. Test 2+ real browser voice calls in a controlled staging environment, log time to first speech, interruptions and end states (no caller PII).
 6. Build a separate authenticated SIP gateway and run a lab PBX transfer/hangup test; verify provider rules and telecom permissions before any real business number.
 7. Decide and test billing provider, tax, usage rounding, reconciliation and invoice semantics in sandbox, with NO charges until explicit authorization.
