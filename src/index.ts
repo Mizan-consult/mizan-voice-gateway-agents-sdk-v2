@@ -949,7 +949,12 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
     if (!tenant) return json({ error: "Tenant not found" }, 404);
 
     const callUrl = `${MIZAN_PROFILE.website}/c/${tenant.slug}`;
-    const embedUrl = `${MIZAN_PROFILE.website}/widget/${tenant.slug}.js`;
+    // The widget script is served on the public voice host: www sits behind a
+    // Cloudflare Access application, so a widget loaded from there answers 401
+    // to a tenant's website visitors. VOICE_WS_BASE is that host.
+    let widgetOrigin = MIZAN_PROFILE.website;
+    try { const voiceHost = env.VOICE_WS_BASE ? new URL(env.VOICE_WS_BASE).hostname : ""; if (voiceHost) widgetOrigin = "https://" + voiceHost; } catch { /* keep the website */ }
+    const embedUrl = `${widgetOrigin}/widget/${tenant.slug}.js`;
     const encodedUrl = encodeURIComponent(callUrl);
     const encodedText = encodeURIComponent(`تحدث مع المساعد الصوتي لـ ${tenant.name}`);
 
