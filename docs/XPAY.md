@@ -42,7 +42,7 @@ rest, and `MIZAN_ACCOUNT_ORIGIN` is the account origin used in links.
 
 ## Setup
 
-1. Apply `migration-029.sql` to D1 before deploying (creates `xpay_invoices`
+1. Apply `migration-030.sql` to D1 before deploying (creates `xpay_invoices`
    and `xpay_events`). Do not run it against production without approval.
 2. In the XPay dashboard, enable test mode and create a webhook endpoint for
    `https://<origin>/webhooks/xpay`, subscribing to
