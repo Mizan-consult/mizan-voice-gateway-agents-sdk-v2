@@ -57,8 +57,12 @@ LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS �
 | KV `TENANT_CONFIG` | tenant configuration cache |
 | Durable Object `MizanVoiceAgent` (SQLite) | one instance per call |
 | Queue `mizan-background` | async turn recording, session finalisation |
-| Analytics Engine `mizan_voice_latency` | per-tenant latency metrics |
+| Analytics Engine `mizan_voice_latency` | optional per-tenant latency metrics; unbound in production (no entitlement), latency analytics fall back to `voice_audio_measurements` |
 | Workers AI binding `AI` | LLM inference |
+
+Local tooling runs on **Node.js 24** (the version this repository is developed and tested with).
+The focused tests use `node:sqlite`, which needs Node >= 22.5, and Node's built-in TypeScript
+type stripping.
 
 ### Secrets
 
@@ -66,11 +70,14 @@ LLM reply → output guard (dialect, honorifics, false-claim blocking) → TTS �
 |---|---|---|
 | `SESSION_SECRET` | ✅ | HMAC-SHA256 session tokens + signed call tickets |
 | `CONTACT_ENC_KEY` | ✅ | AES-GCM encryption for caller PII |
-| `ADMIN_PASSKEY_HASH` | ✅ | Super-admin passkey (PBKDF2) |
+| `ADMIN_PASSKEY_HASH` | documented | Super-admin passkey; not currently enforced by application code (super-admin authorization is the database-backed session role) |
 | `DEEPGRAM_API_KEY` | ✅ | Streaming speech recognition |
 | `GOOGLE_TTS_API_KEY` | Google path | Gemini speech synthesis |
 | `ELEVENLABS_TTS_KEY` | ElevenLabs path | Alternative speech synthesis |
 | `LANGFUSE_PUBLIC_KEY` / `_SECRET_KEY` / `_BASE_URL` | optional | Turn tracing (disabled until all three are set) |
+
+The complete variable inventory (required, optional, development, preview and production-only
+names, without values) is in [docs/RUNTIME-CONFIG.md](docs/RUNTIME-CONFIG.md).
 
 Live voice requires Deepgram and a configured TTS provider. Set `TTS_PROVIDER` to select the
 primary provider explicitly. By default, Google is preferred when its key is present.
@@ -222,6 +229,10 @@ src/
 public/                        static pages, portal UI, voice page assets
 docs/                          internal engineering notes and history
 ```
+
+Operational references: [docs/OPERATIONS.md](docs/OPERATIONS.md) (checks, migration status,
+service availability, authorization), [docs/DATABASE.md](docs/DATABASE.md) (authoritative
+migration sequence) and [docs/RUNTIME-CONFIG.md](docs/RUNTIME-CONFIG.md) (bindings).
 
 `docs/` holds historical sprint logs, audit handoffs and upgrade notes written during
 development. They are **not** a description of the current system — this README is. Several of

@@ -45,3 +45,80 @@ unbound role is blocked instead of silently failing.
 The `VOICE_METRICS` Analytics Engine block in `wrangler.toml` stays commented out
 until the account entitlement exists; the application treats it as optional.
 `ELEVENLABS_TTS_ENABLED = "false"` and `SMART_TURN_MODE = "off"` are deliberate.
+
+## Complete environment inventory
+
+Names referenced by actual code (`src/**`). No values belong in this repository. States:
+**required** (core runtime), **optional** (feature degrades honestly when absent),
+**preview/dev** (only meaningful outside production) or **production** (set in the deployed
+configuration).
+
+### Core runtime and model
+
+| Name | State | Purpose |
+| --- | --- | --- |
+| `DB`, `AI`, `ASSETS`, `TENANT_CONFIG`, `BACKGROUND_QUEUE`, `MIZAN_VOICE_AGENT` | required | D1, Workers AI, static assets, tenant cache, queue, Durable Object |
+| `ENVIRONMENT` | required | `production` / `preview` / `staging` behavior switch |
+| `SESSION_SECRET` | required secret | session tokens, call tickets, personal Messenger pseudonyms |
+| `CONTACT_ENC_KEY` | required secret | AES-GCM encryption of caller/contact PII |
+| `ADMIN_PASSKEY_HASH` | documented secret | passkey gate; not currently enforced (session role is authoritative) |
+| `VOICE_WS_BASE` | required | WebSocket host for the public call page |
+| `PRIMARY_LLM`, `FALLBACK_LLM` | required | Workers AI model ids |
+| `VOICE_LLM_PROVIDER` | optional | `workers-ai` (default) or `openrouter` |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_BASE_URL` | optional | OpenRouter path |
+| `COMPANY_MODEL` | optional | model for company fleet drafts |
+| `COMPANY_OPERATIONS` | optional | enables the company fleet when `"enabled"` |
+| `MIZAN_VOICE_ID` | optional | default TTS voice id override |
+| `SMART_TURN_MODE`, `SMART_TURN_TENANT` | optional | smart-turn (`off` by default) |
+| `MIZAN_ACCOUNT_ORIGIN` | production | account origin for session revisions and links |
+
+### Voice providers
+
+| Name | State | Purpose |
+| --- | --- | --- |
+| `DEEPGRAM_API_KEY` | required for voice | streaming STT |
+| `DEEPGRAM_LANGUAGE`, `DEEPGRAM_MODEL` | optional | STT language/model overrides |
+| `GOOGLE_TTS_API_KEY` | Google TTS path | Gemini speech synthesis |
+| `GOOGLE_TTS_VOICE`, `GOOGLE_TTS_STREAM_MODEL` | optional | voice/model overrides |
+| `ELEVENLABS_TTS_KEY` / `ELEVENLABS_API_KEY`, `ELEVENLABS_TTS_ENABLED` | optional | ElevenLabs path (disabled in production) |
+| `TTS_PROVIDER`, `TTS_FALLBACK_PROVIDER`, `TTS_STREAM_ONLY`, `VOICE_STREAM_FIRST_SENTENCE` | optional | TTS selection and streaming behavior |
+| `GOOGLE_CHIRP_URL`, `MIZAN_CHIRP_TOKEN` | optional | separate Chirp 3 service |
+| `KEMETONE_API_KEY` | optional | Kemetone voice provider |
+
+### Channels and inbox
+
+| Name | State | Purpose |
+| --- | --- | --- |
+| `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `MIZAN_META_APP_ID` | optional | Meta webhook verification and Graph calls |
+| `MIZAN_META_CHANNELS`, `MIZAN_CUSTOMER_MESSAGING`, `MIZAN_CUSTOMER_MESSENGER` | optional | customer-channel feature switches |
+| `MIZAN_MESSENGER_PERSONAL` | optional | personal Messenger routing (`enabled` requires `SESSION_SECRET` + `CONTACT_ENC_KEY`) |
+| `WHATSAPP_TENANT`, `WHATSAPP_PHONE_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_VERIFY_TOKEN` | optional | legacy company WhatsApp |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` / `TELEGRAM_VERIFY_TOKEN` | optional | Telegram bot and webhook secret |
+| `MESSENGER_CONVERSATION_DAILY_LIMIT`, `MESSENGER_TENANT_DAILY_LIMIT` | optional | auto-reply quotas (20 / 100 defaults) |
+| `MESSAGE_RETENTION_DAYS` | optional | message retention window (180 default, 7–3650) |
+
+### Mail and Zoho
+
+| Name | State | Purpose |
+| --- | --- | --- |
+| `ZOHO_CRM_OAUTH_CLIENT_ID`, `ZOHO_CRM_OAUTH_CLIENT_SECRET`, `ZOHO_CRM_OAUTH_REDIRECT_URI` | optional | Zoho CRM/Desk/Bookings OAuth |
+| `ZOHO_MAIL_API_CLIENT_ID`, `ZOHO_MAIL_API_CLIENT_SECRET`, `ZOHO_MAIL_API_REFRESH_TOKEN`, `ZOHO_MAIL_API_REGION` | optional | Zoho Mail API transport |
+| `ZOHO_MAIL_TRANSPORT`, `MIZAN_ACCOUNT_MAIL_TRANSPORT` | optional | `smtp` (default) or `api` |
+| `ZOHO_MAIL_FROM`, `ZOHO_MAIL_FROM_NAME`, `ZOHO_SMTP_HOST`, `ZOHO_SMTP_PORT`, `ZOHO_SMTP_USER`, `ZOHO_SMTP_PASSWORD` | optional | SMTP sender |
+| `ZOHO_BUSINESS_MAIL_CLIENT_ID`, `ZOHO_BUSINESS_MAIL_CLIENT_SECRET`, `ZOHO_BUSINESS_MAIL_REFRESH_TOKEN`, `ZOHO_BUSINESS_MAIL_FROM`, `ZOHO_BUSINESS_MAIL_REGION`, `MIZAN_BUSINESS_MAIL_ENABLED` | optional | owner business mail (requires production + `enabled`) |
+| `ZOHO_MAIL_API_TEST_RECIPIENT` | preview/dev | Zoho Mail API test recipient |
+
+### Subscription, observability, learning, browser node
+
+| Name | State | Purpose |
+| --- | --- | --- |
+| `MIZAN_PLAN_AMOUNT_PIASTERS`, `MIZAN_PLAN_CONCURRENT_CALLS`, `MIZAN_PLAN_MESSAGES`, `MIZAN_PLAN_VOICE_MINUTES` | optional | displayed self-serve plan limits |
+| `MIZAN_SIGNUP_MODE`, `MIZAN_SIGNUP_TEST_EMAIL` | optional | signup mode and test account |
+| `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_MANAGED_PROMPTS` | optional | tracing and managed prompts (`MANAGED_PROMPTS` preview-only) |
+| `ANALYTICS_ACCOUNT_ID`, `ANALYTICS_READ_TOKEN` | optional | Cloudflare analytics API reads |
+| `LEARNING_APPLICATION_TENANT`, `LEARNING_OBSERVATION_TENANT` | optional | learning observation scope |
+| `MIZAN_BROWSER_NODE_SHA256`, `MIZAN_BROWSER_CAMPAIGN_UNTIL` | production | HQ browser node key verifier and campaign expiry |
+| `INTEGRATION_ALLOWED_HOSTS` | optional | exact HTTPS host allowlist for calendar webhooks |
+
+Variables that only appear in the retired test suite or historical docs are not part of the
+runtime contract.
