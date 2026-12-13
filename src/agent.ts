@@ -102,7 +102,6 @@ export interface Env extends TracingEnv {
   GOOGLE_TTS_API_KEY?: string;
   GRADIUM_API_KEY?: string;
   GRADIUM_VOICE_ID?: string;
-  GRADIUM_VOICE_ID_EN?: string;
   GRADIUM_MODEL?: string;
   GRADIUM_OUTPUT_FORMAT?: string;
   TTS_EXECUTION_MODE?: string;
@@ -1371,7 +1370,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       const kemetoneKey = this.env.KEMETONE_API_KEY?.trim() ?? "";
       const attempts: Array<{ provider: "google" | "elevenlabs" | "kemetone" | "gradium"; model: string; startupMs: number }> = [];
       const gradiumKey = this.env.GRADIUM_API_KEY?.trim() ?? "";
-      const gradiumVoice = gradiumVoiceId(this.env, this.responseLanguage);
+      const gradiumVoice = gradiumVoiceId(this.env);
       const gradiumModel = this.env.GRADIUM_MODEL?.trim() || GRADIUM_DEFAULT_MODEL;
       const gradiumFirst = Boolean(gradiumKey && gradiumVoice) && resolveProviderOrder(this.env)[0] === "gradium";
       if (gradiumFirst && streamOnly) {
@@ -1490,7 +1489,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
   // Voice identity for the execution event, per provider. Never a credential.
   private ttsVoiceLabel(provider: TtsProviderId): string {
-    if (provider === "gradium") return gradiumVoiceId(this.env, this.responseLanguage);
+    if (provider === "gradium") return gradiumVoiceId(this.env);
     if (provider === "elevenlabs") return this.elevenLabsConfig?.voice_id ?? "";
     if (provider === "kemetone") return KEMETONE_MODEL;
     if (provider === "library") return "library";
@@ -1564,7 +1563,6 @@ export class MizanVoiceAgent extends Agent<Env> {
         GOOGLE_TTS_VOICE: this.env.GOOGLE_TTS_VOICE,
         GRADIUM_API_KEY: this.env.GRADIUM_API_KEY,
         GRADIUM_VOICE_ID: this.env.GRADIUM_VOICE_ID,
-        GRADIUM_VOICE_ID_EN: this.env.GRADIUM_VOICE_ID_EN,
         GRADIUM_MODEL: this.env.GRADIUM_MODEL,
         GRADIUM_OUTPUT_FORMAT: this.env.GRADIUM_OUTPUT_FORMAT,
         TTS_PROVIDER: this.env.TTS_PROVIDER,

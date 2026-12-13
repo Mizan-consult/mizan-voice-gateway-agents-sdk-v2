@@ -61,8 +61,7 @@ fallback to an existing provider:
 ```
 TTS_PROVIDER=gradium
 TTS_FALLBACK_PROVIDER=google   # or elevenlabs, whichever is configured
-GRADIUM_VOICE_ID=<ar-eg voice id>
-GRADIUM_VOICE_ID_EN=<optional English voice id>
+GRADIUM_VOICE_ID=<ar-eg voice id>   # one voice for Arabic and English
 GRADIUM_MODEL=default
 GRADIUM_OUTPUT_FORMAT=pcm_24000
 TTS_EXECUTION_MODE=cloud      # cloud | local | auto (see Phonon below)
@@ -81,6 +80,12 @@ against `GET /voices?include_catalog=true&language=ar` on 2026-12-13
 `hSN9qdGxmFAJqxi6`. The catalog is the source of truth; pick from it in Studio
 or with the API and put the ID in `GRADIUM_VOICE_ID`.
 
+One voice is used for the whole conversation, English included: the Egyptian
+Arabic voice speaks English when needed. There is deliberately no second
+English voice, because a language misdetection (for example Deepgram reading
+one English-looking word inside Arabic speech) would otherwise switch voices
+mid-call and sound like a different speaker.
+
 ## Cloudflare secret names
 
 Set with `wrangler secret put`, on the Worker (never in `wrangler.toml`,
@@ -88,7 +93,6 @@ Android, the browser or an agent prompt):
 
 - `GRADIUM_API_KEY` (required)
 - `GRADIUM_VOICE_ID` (or a `[vars]` entry: it is not a credential)
-- `GRADIUM_VOICE_ID_EN` (optional)
 
 `TTS_PROVIDER`, `TTS_FALLBACK_PROVIDER`, `GRADIUM_MODEL`,
 `GRADIUM_OUTPUT_FORMAT` and `TTS_EXECUTION_MODE` are ordinary variables.

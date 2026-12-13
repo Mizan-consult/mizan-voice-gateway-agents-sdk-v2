@@ -39,8 +39,7 @@ ZOHO_MAIL_FROM_NAME=
 # Optional Gradium cloud voice. Put the key only in Worker secrets, never here
 # in a committed file: `wrangler secret put GRADIUM_API_KEY`.
 # GRADIUM_API_KEY=
-# GRADIUM_VOICE_ID=            # ar-eg voice, e.g. from GET /voices?language=ar
-# GRADIUM_VOICE_ID_EN=         # optional English voice
+# GRADIUM_VOICE_ID=            # one ar-eg voice for Arabic and English, from GET /voices?language=ar
 # GRADIUM_MODEL=default
 # GRADIUM_OUTPUT_FORMAT=pcm_24000
 # TTS_PROVIDER=gradium
