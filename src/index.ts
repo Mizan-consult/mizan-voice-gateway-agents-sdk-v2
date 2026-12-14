@@ -62,6 +62,7 @@ import { enabledChannel } from './lib/customer-messaging/providers';
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
 import { UUID, privateVoiceKey, reserveVoiceCall, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
+import { checkVoiceEntitlement } from "./lib/voice-entitlement";
 import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants, reviewDeviceCallback } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
@@ -80,6 +81,7 @@ interface Env extends BrowserNodeEnv, OutboundEnv, AnalyticsEnv, FleetBindings, 
   META_GRAPH_VERSION?:string;
   COMPANY_OPERATIONS?:string;
   CENTRAL_AUTH_ENABLED?:string;
+  ENTITLEMENTS_ENFORCED?:string;
   MIZAN_HUB_ORIGIN?:string;
   MIZAN_HUB_CLIENT_ID?:string;
   MIZAN_HUB_CLIENT_SECRET?:string;
@@ -404,7 +406,14 @@ async function handleApi(
       const tenant = await resolveTenant(body.slug,env);
       if (!tenant) return json({error:"Tenant not found"},404);
       const ipKey = await privateVoiceKey(env.SESSION_SECRET,request.headers.get("CF-Connecting-IP") || "unknown");
-      const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,tenant.max_concurrent_sessions,url.origin,env.SESSION_SECRET,
+      let maxConcurrent = tenant.max_concurrent_sessions;
+      if (env.ENTITLEMENTS_ENFORCED === 'true') {
+        // Contract: missing entitlement or missing limits deny, never unlimited.
+        const decision = await checkVoiceEntitlement(env.DB, tenant.slug, new Date().toISOString().slice(0,7));
+        if (!decision.allowed) return json({error:"Voice access is not active for this business", code:decision.code},403);
+        maxConcurrent = Math.min(maxConcurrent, decision.concurrentLimit);
+      }
+      const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,maxConcurrent,url.origin,env.SESSION_SECRET,
         10, undefined, tenant.plan_tier === 'self_serve');
       return ticket ? json(ticket) : json({error:"Call capacity or usage budget exceeded"},429,{"Retry-After":"60"});
     }

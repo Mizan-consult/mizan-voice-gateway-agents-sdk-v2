@@ -12,6 +12,7 @@
 // explicit configuration change, not a caller choice.
 
 import {UUID, reserveVoiceCall, releaseReservedVoiceCall, MAX_CALL_SECONDS} from './voice-access';
+import {checkVoiceEntitlement} from './voice-entitlement';
 import {InputError, readRequestBytes} from './request-validation';
 
 export const DEVICE_ID = /^dv_[0-9a-f-]{36}$/u;
@@ -291,13 +292,21 @@ export async function verifyDeviceRequest(
 }
 
 export async function reserveDeviceCall(
-  db: D1Database, device: VoiceDevice, origin: string, secret: string,
+  db: D1Database, device: VoiceDevice, origin: string, secret: string, enforceEntitlements = false,
 ) {
   const now = Math.floor(Date.now() / 1000);
   const tenant = await db.prepare(`SELECT max_concurrent_sessions,plan_tier FROM tenants WHERE slug = ? AND status <> 'suspended'`)
     .bind(device.tenant_slug).first<{max_concurrent_sessions: number; plan_tier: string}>();
   if (!tenant) return null;
-  const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, tenant.max_concurrent_sessions,
+  let maxConcurrent = tenant.max_concurrent_sessions;
+  if (enforceEntitlements) {
+    // No active Voice entitlement (or no positive limits) means no call.
+    const period = new Date(now*1000).toISOString().slice(0,7);
+    const decision = await checkVoiceEntitlement(db, device.tenant_slug, period, now);
+    if (!decision.allowed) return null;
+    maxConcurrent = Math.min(maxConcurrent, decision.concurrentLimit);
+  }
+  const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, maxConcurrent,
     origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at}, tenant.plan_tier === 'self_serve', null);
   if (!ticket) return null;
   await db.prepare(`UPDATE voice_devices SET active_session_id = ?, active_call_started_at = ?
@@ -416,7 +425,7 @@ function json(data: unknown, status = 200): Response {
 }
 
 export async function deviceApi(
-  request: Request, env: {DB: D1Database; SESSION_SECRET: string; VOICE_DEVICE_TENANTS?: string}, url: URL,
+  request: Request, env: {DB: D1Database; SESSION_SECRET: string; VOICE_DEVICE_TENANTS?: string; ENTITLEMENTS_ENFORCED?: string}, url: URL,
 ): Promise<Response | null> {
   if (!url.pathname.startsWith('/api/voice/device/')) return null;
   if (request.method !== 'POST') return json({error: 'Method not allowed'}, 405);
@@ -444,7 +453,7 @@ export async function deviceApi(
 
   if (url.pathname === '/api/voice/device/call') {
     // Tenant identity is always derived from the authenticated device row, never the body.
-    const ticket = await reserveDeviceCall(env.DB, device, url.origin, env.SESSION_SECRET);
+    const ticket = await reserveDeviceCall(env.DB, device, url.origin, env.SESSION_SECRET, env.ENTITLEMENTS_ENFORCED === 'true');
     if (!ticket) return json({error: 'Device busy or call capacity exhausted'}, 429);
     const query = `session_id=${encodeURIComponent(ticket.sessionId)}&call_token=${encodeURIComponent(ticket.token)}`;
     return json({
