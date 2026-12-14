@@ -105,11 +105,19 @@ test('exhausted seconds deny; committed reservations count', async () => {
   assert.equal((await checkVoiceEntitlement(d1, 'tenant-a', '2026-12', NOW)).code, 'seconds_exhausted');
 });
 
-test('an unparseable row denies instead of crashing', async () => {
+test('corrupt limits cannot even be stored, and would deny if they were', async () => {
   const { raw, d1 } = db();
   grant(raw);
-  raw.exec(`UPDATE tenant_entitlements SET limits_json='not json'`);
-  assert.equal((await checkVoiceEntitlement(d1, 'tenant-a', '2026-12', NOW)).code, 'entitlement_unverifiable');
+  // The schema rejects invalid JSON outright.
+  assert.throws(() => raw.exec(`UPDATE tenant_entitlements SET limits_json='not json'`), /CHECK constraint failed/u);
+  // Defense in depth: a row that predates the constraint still denies.
+  const corrupt = {
+    prepare: () => ({ bind: () => ({ first: async () => ({
+      tenant_id: 'hub-tenant-1', plan_id: 'voice-pro', revision: 1, state: 'active',
+      valid_from: '2026-01-01T00:00:00Z', valid_until: null, limits_json: 'not json', features_json: '[]',
+    }) }) }),
+  };
+  assert.equal((await checkVoiceEntitlement(corrupt, 'tenant-a', '2026-12', NOW)).code, 'entitlement_unverifiable');
 });
 
 test('another tenant entitlement never applies', async () => {
