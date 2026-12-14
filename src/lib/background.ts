@@ -64,9 +64,13 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
     default: throw new Error('Unknown background event');
   }
   // D1 batch is transactional. A crash cannot leave the write without its dedupe marker.
-  const measurements = msg.type === "record_turn" && msg.speaker === "agent" && Number.isFinite(msg.firstAudioMs) && msg.firstAudioMs! >= 0 && msg.firstAudioMs! <= 120000
-    ? [env.DB.prepare(`INSERT OR IGNORE INTO voice_audio_measurements (turn_id, tenant_slug, latency_ms, created_at)
-        SELECT id, tenant_slug, ?, ? FROM call_turns WHERE id = ? AND tenant_slug = ?`).bind(msg.firstAudioMs, occurredAt, eventId, msg.tenantSlug)]
+  // First-audio latency per agent turn, plus the LLM share of it when known:
+  // the difference is TTS/playback time and shows where a slow turn spent it.
+  const measured = (value: unknown) => Number.isFinite(value) && (value as number) >= 0 && (value as number) <= 120000;
+  const measurements = msg.type === "record_turn" && msg.speaker === "agent" && measured(msg.firstAudioMs)
+    ? [env.DB.prepare(`INSERT OR IGNORE INTO voice_audio_measurements (turn_id, tenant_slug, latency_ms, llm_ms, created_at)
+        SELECT id, tenant_slug, ?, ?, ? FROM call_turns WHERE id = ? AND tenant_slug = ?`)
+        .bind(msg.firstAudioMs, measured(msg.latencyMs) ? msg.latencyMs : null, occurredAt, eventId, msg.tenantSlug)]
     : [];
   const markEvent = env.DB.prepare("INSERT OR IGNORE INTO background_events (event_id) VALUES (?)").bind(eventId);
   const writes = [...(ensureSession ? [ensureSession] : []), mutation, ...measurements, markEvent];

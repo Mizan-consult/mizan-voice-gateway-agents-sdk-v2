@@ -61,7 +61,10 @@ const fields = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 class ProviderError extends Error {
-  constructor(readonly status: number) { super('Customer channel provider request failed'); }
+  // A plain field assignment, not a TypeScript parameter property: the test
+  // runner executes files in Node's strip-only TypeScript mode.
+  readonly status: number;
+  constructor(status: number) { super('Customer channel provider request failed'); this.status = status; }
 }
 
 type MessengerStage = 'debug_token' | 'page_identity' | 'subscribed_apps';

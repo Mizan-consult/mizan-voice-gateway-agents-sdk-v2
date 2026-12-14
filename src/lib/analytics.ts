@@ -56,7 +56,7 @@ export async function analyticsApi(req:Request, env:AnalyticsEnv, user:SessionUs
   const hours = await query('call_hours',`SELECT strftime('%H',started_at,'unixepoch') category, COUNT(*) value, MAX(started_at) latest
     FROM call_sessions WHERE started_at BETWEEN ? AND ?${scope} GROUP BY category ORDER BY value DESC,category`,...args);
   breakdowns.calls_by_hour_utc=hours?.map(({category,value})=>({category,value})) ?? null;
-  const audio = await query('audio',`SELECT AVG(latency_ms) first_audio_latency,MAX(created_at) latest
+  const audio = await query('audio',`SELECT AVG(latency_ms) first_audio_latency,AVG(llm_ms) llm_latency,MAX(created_at) latest
     FROM voice_audio_measurements WHERE created_at BETWEEN ? AND ? AND latency_ms BETWEEN 0 AND 120000${scope}`,...args);
   values('audio',audio?.[0],{first_audio_latency:'ms'});
 
