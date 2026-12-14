@@ -51,11 +51,15 @@ function parseJson(value: string | null): unknown {
 }
 
 /** Seconds already consumed or reserved in the current period for a tenant. */
-async function committedSeconds(db: D1Database, slug: string, period: string, now: number): Promise<number> {
-  const row = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN started_at IS NULL AND expires_at<=? THEN 0
-      ELSE COALESCE(used_seconds,reserved_seconds) END),0) AS used
-    FROM usage_reservations WHERE tenant_slug=? AND period=?`).bind(now, slug, period).first<{ used: number }>();
-  return Math.max(0, Number(row?.used ?? 0));
+async function committedSeconds(db: D1Database, slug: string, period: string, now: number): Promise<number | null> {
+  // A failed read must deny, not look like zero usage: null is propagated as a failure.
+  try {
+    const row = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN started_at IS NULL AND expires_at<=? THEN 0
+        ELSE COALESCE(used_seconds,reserved_seconds) END),0) AS used
+      FROM usage_reservations WHERE tenant_slug=? AND period=?`).bind(now, slug, period).first<{ used: number }>();
+    const used = Number(row?.used);
+    return Number.isFinite(used) ? Math.max(0, used) : null;
+  } catch { return null; }
 }
 
 /**
@@ -92,6 +96,7 @@ export async function checkVoiceEntitlement(
   if (voiceSeconds === null || concurrent === null) return { allowed: false, code: "limit_missing" };
 
   const used = await committedSeconds(db, slug, period, now);
+  if (used === null) return { allowed: false, code: "entitlement_unverifiable" };
   const remainingSeconds = voiceSeconds - used;
   if (remainingSeconds <= 0) return { allowed: false, code: "seconds_exhausted" };
 

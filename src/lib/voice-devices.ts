@@ -12,7 +12,6 @@
 // explicit configuration change, not a caller choice.
 
 import {UUID, reserveVoiceCall, releaseReservedVoiceCall, MAX_CALL_SECONDS} from './voice-access';
-import {checkVoiceEntitlement} from './voice-entitlement';
 import {InputError, readRequestBytes} from './request-validation';
 
 export const DEVICE_ID = /^dv_[0-9a-f-]{36}$/u;
@@ -298,16 +297,9 @@ export async function reserveDeviceCall(
   const tenant = await db.prepare(`SELECT max_concurrent_sessions,plan_tier FROM tenants WHERE slug = ? AND status <> 'suspended'`)
     .bind(device.tenant_slug).first<{max_concurrent_sessions: number; plan_tier: string}>();
   if (!tenant) return null;
-  let maxConcurrent = tenant.max_concurrent_sessions;
-  if (enforceEntitlements) {
-    // No active Voice entitlement (or no positive limits) means no call.
-    const period = new Date(now*1000).toISOString().slice(0,7);
-    const decision = await checkVoiceEntitlement(db, device.tenant_slug, period, now);
-    if (!decision.allowed) return null;
-    maxConcurrent = Math.min(maxConcurrent, decision.concurrentLimit);
-  }
-  const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, maxConcurrent,
-    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at}, tenant.plan_tier === 'self_serve', null);
+  // Entitlement limits are enforced atomically inside the reservation statement.
+  const ticket = await reserveVoiceCall(db, device.tenant_slug, `device:${device.id}`, tenant.max_concurrent_sessions,
+    origin, secret, 120, {id: device.id, version: device.rotated_at ?? device.created_at}, tenant.plan_tier === 'self_serve', null, enforceEntitlements);
   if (!ticket) return null;
   await db.prepare(`UPDATE voice_devices SET active_session_id = ?, active_call_started_at = ?
     WHERE id = ? AND tenant_slug = ? AND status = 'active' AND COALESCE(rotated_at,created_at)=?
