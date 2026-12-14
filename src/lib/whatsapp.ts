@@ -9,16 +9,64 @@ export interface WhatsAppSettings {
   WHATSAPP_ACCESS_TOKEN?: string;
   WHATSAPP_VERIFY_TOKEN?: string;
   META_APP_SECRET?: string;
+  META_GRAPH_VERSION?: string;
+  DEEPGRAM_API_KEY?: string;
 }
 interface WhatsAppEnv extends WhatsAppSettings {
   DB: D1Database;
   CONTACT_ENC_KEY: string;
 }
+interface WhatsAppAudio { id?: string; mime_type?: string; voice?: boolean; file_size?: number }
 interface WhatsAppChange {
   field?: string;
   value?: {metadata?: {phone_number_id?: string}; messages?: {
-    from?: string; id?: string; type?: string; timestamp?: string; text?: {body?: string};
+    from?: string; id?: string; type?: string; timestamp?: string; text?: {body?: string}; audio?: WhatsAppAudio;
   }[]};
+}
+
+// Voice notes arrive as type 'audio' (voice:true means a recorded note). Only
+// these container types are accepted, and only up to this size.
+const AUDIO_MIME = new Set(['audio/ogg','audio/opus','audio/mpeg','audio/mp4','audio/aac','audio/amr','audio/wav']);
+const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+const GRAPH_VERSION = /^v\d{1,2}\.\d$/u;
+
+type Fetcher = typeof fetch;
+
+/**
+ * Downloads a WhatsApp audio message and transcribes it with Deepgram.
+ * Returns the transcript, or null with `retryable` set when a transient
+ * failure means Meta's redelivery could succeed later. Raw audio is never
+ * stored: only the transcript continues through the text pipeline.
+ */
+export async function transcribeWhatsAppAudio(env: WhatsAppEnv, audio: WhatsAppAudio, fetcher: Fetcher = fetch
+): Promise<{text: string} | {text: null; retryable: boolean}> {
+  const version = env.META_GRAPH_VERSION || '';
+  if (!audio.id || !env.WHATSAPP_ACCESS_TOKEN || !env.DEEPGRAM_API_KEY || !GRAPH_VERSION.test(version)) {
+    return {text: null, retryable: true}; // configuration is missing; a later retry may succeed
+  }
+  if (typeof audio.file_size === 'number' && audio.file_size > AUDIO_MAX_BYTES) return {text: null, retryable: false};
+  if (audio.mime_type && !AUDIO_MIME.has(audio.mime_type.split(';')[0].trim())) return {text: null, retryable: false};
+  const auth = {Authorization: 'Bearer ' + env.WHATSAPP_ACCESS_TOKEN};
+  try {
+    const meta = await fetcher('https://graph.facebook.com/' + version + '/' + encodeURIComponent(audio.id), {headers: auth, redirect: 'error', signal: AbortSignal.timeout(10000)});
+    if (!meta.ok) return {text: null, retryable: meta.status >= 500 || meta.status === 429};
+    const media = await meta.json<{url?: string; mime_type?: string; file_size?: number}>();
+    if (!media.url || !/^https:\/\//u.test(media.url)) return {text: null, retryable: false};
+    const mime = (audio.mime_type || media.mime_type || '').split(';')[0].trim();
+    if (!AUDIO_MIME.has(mime) || (media.file_size ?? 0) > AUDIO_MAX_BYTES) return {text: null, retryable: false};
+    const file = await fetcher(media.url, {headers: auth, redirect: 'error', signal: AbortSignal.timeout(15000)});
+    if (!file.ok) return {text: null, retryable: file.status >= 500 || file.status === 429};
+    const body = await file.arrayBuffer();
+    if (body.byteLength === 0 || body.byteLength > AUDIO_MAX_BYTES) return {text: null, retryable: false};
+    const stt = await fetcher('https://api.deepgram.com/v1/listen?model=nova-3&language=ar-EG&smart_format=true&punctuate=true',
+      {method: 'POST', headers: {Authorization: 'Token ' + env.DEEPGRAM_API_KEY, 'Content-Type': mime}, body, signal: AbortSignal.timeout(30000)});
+    if (!stt.ok) return {text: null, retryable: stt.status >= 500 || stt.status === 429};
+    const result = await stt.json<{results?: {channels?: {alternatives?: {transcript?: string}[]}[]}}>();
+    const text = (result.results?.channels?.[0]?.alternatives?.[0]?.transcript || '').trim().slice(0, 4096);
+    return text ? {text} : {text: null, retryable: false};
+  } catch {
+    return {text: null, retryable: true}; // network/timeout: let Meta redeliver
+  }
 }
 interface InboxRow {
   mid: string;
@@ -32,7 +80,8 @@ const day = 86400000;
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers: {'Cache-Control':'no-store'}});
 
 export async function whatsappWebhook(req: Request, env: WhatsAppEnv,
-  dispatch?: (incoming: IncomingMessage) => Promise<InboundDisposition | null>, legacy = true) {
+  dispatch?: (incoming: IncomingMessage) => Promise<InboundDisposition | null>, legacy = true,
+  fetcher: Fetcher = fetch) {
   if ((!dispatch && (!env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID)) || !env.WHATSAPP_VERIFY_TOKEN) return new Response(null, {status:503});
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
@@ -61,13 +110,22 @@ export async function whatsappWebhook(req: Request, env: WhatsAppEnv,
       if (change.field !== 'messages' || !value || typeof phoneId !== 'string') continue;
       for (const msg of value.messages || []) {
         const time = Number(msg.timestamp)*1000;
-        if (msg.type !== 'text' || !msg.text?.body || !msg.id || !msg.from || !/^\d{5,20}$/.test(msg.from) ||
+        const isText = msg.type === 'text' && !!msg.text?.body;
+        const isAudio = msg.type === 'audio' && !!msg.audio?.id;
+        if ((!isText && !isAudio) || !msg.id || !msg.from || !/^\d{5,20}$/.test(msg.from) ||
             !Number.isSafeInteger(time) || time > Date.now()+60000 || time <= Date.now()-day) continue;
-        const disposition = await dispatch?.({assetId:phoneId,eventId:msg.id,sender:msg.from,text:msg.text.body,receivedAt:time/1000});
+        // A voice note becomes text before anything downstream sees it.
+        let text = msg.text?.body ?? '';
+        if (isAudio) {
+          const audio = await transcribeWhatsAppAudio(env, msg.audio!, fetcher);
+          if (audio.text === null) { retryable ||= audio.retryable; continue; }
+          text = audio.text;
+        }
+        const disposition = await dispatch?.({assetId:phoneId,eventId:msg.id,sender:msg.from,text,receivedAt:time/1000});
         if (disposition === 'retryable') { retryable = true; continue; }
         if (disposition) continue;
         if (!legacy || phoneId !== env.WHATSAPP_PHONE_ID || !env.WHATSAPP_TENANT) continue;
-        const encrypted = await encryptPII(JSON.stringify({sender:msg.from,text:msg.text.body.slice(0,4096)}),env);
+        const encrypted = await encryptPII(JSON.stringify({sender:msg.from,text:text.slice(0,4096)}),env);
         await env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_inbox(tenant_slug,phone_id,mid,received_ms,message_enc)
           VALUES(?,?,?,?,?)`).bind(env.WHATSAPP_TENANT,env.WHATSAPP_PHONE_ID,msg.id,time,encrypted).run();
       }
