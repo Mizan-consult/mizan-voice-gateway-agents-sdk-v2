@@ -71,8 +71,11 @@ Worker variables:
    preview URI if needed).
 2. Ensure `mizan_product_access` has a `voice` row (`active` or `trial`) for
    each tenant that should reach Voice.
-3. Give Voice the Hub `tenant_id` values to insert into `hub_tenant_links`
-   (or set `MIZAN_HUB_TENANT_MAP`).
+3. Give Voice the Hub `tenant_id` values so they can be linked to Voice
+   tenants: preferably insert rows into `hub_tenant_links(hub_tenant_id,
+   tenant_slug)`, or set the `MIZAN_HUB_TENANT_MAP` JSON variable
+   (`{"<hub-tenant-id>":"<voice-slug>"}`) as a stopgap. Linking is a human
+   decision per tenant: nothing is ever matched automatically.
 4. Confirm the Hub's `client_secret` handling for the Voice client.
 5. Decide whether `/login` on Voice should redirect to the central flow once
    enabled (today the local login remains and central is additive).
