@@ -24,7 +24,8 @@
     "test:gradium": "node --import ./tests/ts-register.mjs --test tests/gradium-provider.test.mjs",
     "eval:gradium:ar": "node --import ./tests/ts-register.mjs scripts/eval-gradium-arabic.mjs",
     "test:widget": "node --import ./tests/ts-register.mjs --test tests/widget-script.test.mjs",
-    "test:central": "node --import ./tests/ts-register.mjs --test tests/central-auth.test.mjs"
+    "test:central": "node --import ./tests/ts-register.mjs --test tests/central-auth.test.mjs",
+    "test": "node --import ./tests/ts-register.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.90",
