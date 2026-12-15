@@ -6,23 +6,40 @@ checked in this environment. Nothing here is marked passed without evidence.
 
 ## 1. Cloudflare Agent Readiness diagnostics
 
-**Status: BLOCKED in this environment.**
+Recorded from the dashboard (pasted by the operator) on 2026-12-15. The
+dashboard URL is
+`dash.cloudflare.com/1070f42f50aba614a00c682d2957befe/mizanconsult.com/agent-readiness/diagnostics`.
+The agent could open the authenticated page but could not read it: Guest Browser
+screenshots return blank content in this environment, so the operator supplied
+the results. No credentials were requested or entered.
 
-The diagnostics page
-(`dash.cloudflare.com/1070f42f50aba614a00c682d2957befe/mizanconsult.com/agent-readiness/diagnostics`)
-requires an authenticated dashboard session. The AndCode Guest Browser could be
-opened, but agent control of it is disabled, so the page could not be read:
+### `ai.mizanconsult.com` (scanned 2026-12-15)
 
-> WebView devtools socket not found. Open the Guest Browser first and turn on
-> "Let the agent control the Guest Browser" in Settings.
+| Level | Result | Notes |
+|---|---|---|
+| Quick Wins (Level 1) | **5 / 5 complete** | Content Signals, Markdown Negotiation, robots.txt, Sitemap, AI Crawler Rules |
+| Technical Groundwork (Level 2) | **2 / 3 complete** | `/.well-known/api-catalog`, `/openapi.json` and `/auth.md` all return 200. The remaining item is **Link Headers**: the home response carries no `Link` header (verified with a HEAD request). |
+| Advanced Integration (Level 3) | **0 / 8** | OAuth Discovery, OAuth Protected Resource, A2A Agent Card, Skills Index, MCP Server Card, Web Bot Auth, WebMCP, DNS-AID |
+| Commerce (optional) | **0 / 5** | ACP, AP2, MPP, UCP, x402 |
 
-No credentials were requested or entered. The Cloudflare-side items below are
-therefore derived from public HTTP evidence, not from the dashboard's own
-checklist, and the diagnostics must be rerun by the operator after deployment.
+Level 3 and Commerce describe an agent workspace and a machine-payment checkout.
+The Hub currently exposes a model API, not an agent workspace or a merchant
+checkout, so these are **not applicable** until such a product exists. They
+should not be faked with placeholder cards.
 
-To let the agent inspect the dashboard: open the Guest Browser on the device,
-enable **Settings → Let the agent control the Guest Browser**, sign in to
-Cloudflare, then rerun the diagnostics URL.
+### `www.mizanconsult.com` (scanned 2026-12-15)
+
+| Level | Result | Notes |
+|---|---|---|
+| Quick Wins (Level 1) | **3 / 5 complete** | Remaining: **Content Signals** and **Markdown Negotiation**. robots.txt, Sitemap and AI Crawler Rules pass. |
+| Technical Groundwork (Level 2) | **0 / 3** | API Catalog, Link Headers, Auth.md |
+| Advanced Integration (Level 3) | **0 / 8** | OAuth Discovery, OAuth Protected Resource, A2A Agent Card, Skills Index, MCP Server Card, Web Bot Auth, WebMCP, DNS-AID |
+| Commerce (optional) | **0 / 5** | ACP, AP2, MPP, UCP, x402 |
+
+For a marketing and customer-support site, Level 2 API Catalog / Auth.md and all
+of Level 3 and Commerce are **not applicable** unless Mizan intends to expose an
+agent-facing workspace or a checkout on this host. Link Headers are applicable
+and are implemented in this branch. Level 1 is the legitimate target.
 
 ## 2. Baseline evidence (public HTTP)
 
@@ -85,12 +102,18 @@ are **not deployed**.
 | Bilingual quote-form status messages | `public/js/quote-form.js` |
 | Legal links point at the central AI Hub documents (kept in sync with `main`) | `public/index.html`, `public/en.html`, `public/llms.txt` |
 | `/en` served by the Worker and embedded asset map | `wrangler.toml`, `scripts/sync-ui-assets.mjs` |
-| Landing pages are hand-authored; the generator now only writes legal pages | `scripts/sync-public-pages.mjs` |
+| Landing pages are hand-authored; the generator now writes the about page only | `scripts/sync-public-pages.mjs` |
+| Markdown negotiation for anonymous `/` and `/en` (`Accept: text/markdown`), with `Vary: Accept` and `private, no-store` | `src/index.ts`, `src/lib/public-markdown.ts`, `public/markdown/home.ar.md`, `public/markdown/home.en.md` |
+| Link headers on `/` and `/en`: hreflang alternates, sitemap, `describedby` llms.txt | `src/index.ts` |
+| Unit test for the Markdown preference parser | `tests/public-markdown.test.mjs` |
 
-Expected effect on the diagnostics after deployment: llms.txt, structured
-data, hreflang, sitemap and robots items should move from absent/failed to
-present. The AI crawler challenge, forced HTTPS, HSTS and host redirect are
-unchanged until the Cloudflare settings are changed.
+Expected effect on the diagnostics after deployment: `www.mizanconsult.com`
+Level 1 should reach 5/5 if Cloudflare accepts the `Content-Signal` robots
+directive and the Markdown response; Link Headers should complete one Level 2
+item. API Catalog, Auth.md, Level 3 and Commerce remain **not applicable** to
+this host until an agent workspace or checkout exists. The AI crawler challenge,
+forced HTTPS, HSTS and host redirect are unchanged until the Cloudflare settings
+are changed.
 
 ## 4. Remaining blockers and exact manual steps
 
@@ -115,11 +138,12 @@ unchanged until the Cloudflare settings are changed.
 ## 5. Validation performed
 
 - `npm run assets:check` — public pages and embedded UI assets match source.
-- `npm test` — 191 tests, 188 passed, 0 failed, 3 skipped.
+- `npm test` — 196 tests, 193 passed, 0 failed, 3 skipped.
 - `npm run build` (Wrangler deploy dry-run) — succeeded.
 - Static HTML checks: one `h1` per page, no duplicate IDs, no unclosed tags,
   valid JSON-LD, visible FAQ entries match FAQPage questions, internal links
   resolve, email/tel inputs declare `dir`.
+- Markdown negotiation parser covered by `tests/public-markdown.test.mjs`.
 - Runtime preview: **blocked** in this Android/PRoot environment because
-  `workerd` fails to start (`__res_init: symbol not found`). No browser
-  rendering test was possible; Guest Browser control is disabled.
+  `workerd` fails to start (`__res_init: symbol not found`). No live rendering
+  test was possible; Guest Browser screenshots return blank content.
