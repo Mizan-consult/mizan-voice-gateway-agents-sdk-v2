@@ -19,7 +19,13 @@ export async function currentChatRole(db: D1Database, slug: string, actor: ChatA
         WHERE u.id=? AND u.tenant_slug=? AND t.status<>'suspended'`).bind(actor.sender, slug).first<{ role: string }>();
       const role = member?.role === "super_admin" ? "platform_owner" : member?.role === "clinic_admin" ? "tenant_admin"
         : member?.role === "employee" ? "employee" : "public_customer";
-      if (role === actor.role && actor.conversationId === (role === "employee" ? "employee:" : "owner:") + actor.sender) return role;
+      // The legacy scope is "owner:<user id>". A Workspace conversation is an
+      // equally valid scope only when D1 proves this user owns it in this tenant.
+      const legacyScope = actor.conversationId === (role === "employee" ? "employee:" : "owner:") + actor.sender;
+      const workspaceScope = !legacyScope && /^conv_[0-9a-f-]{36}$/u.test(actor.conversationId) &&
+        !!await db.prepare("SELECT 1 AS ok FROM workspace_conversations WHERE id=? AND tenant_slug=? AND owner_user_id=?")
+          .bind(actor.conversationId, slug, actor.sender).first<{ ok: number }>();
+      if (role === actor.role && (legacyScope || workspaceScope)) return role;
     } else if (actor.channel === "telegram" && actor.role === "tenant_admin") {
       const linkedTenant = await tenantForChat(db, actor.sender);
       const operator = linkedTenant === slug ? await telegramOperator(db, slug, actor.sender) : null;
