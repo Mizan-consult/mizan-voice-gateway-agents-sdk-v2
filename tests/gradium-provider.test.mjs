@@ -76,6 +76,22 @@ test('TTS_FALLBACK_PROVIDER=gradium keeps the existing provider first', () => {
   assert.deepEqual(resolveProviderOrder(env), ['google', 'gradium']);
 });
 
+test('production order: Google first, Gradium second, ElevenLabs preserved when enabled', () => {
+  const env = {
+    GOOGLE_TTS_API_KEY: 'g', GRADIUM_API_KEY: 'k', GRADIUM_VOICE_ID: 'v', ELEVENLABS_API_KEY: 'e',
+    TTS_PROVIDER: 'google', TTS_FALLBACK_PROVIDER: 'gradium',
+  };
+  assert.deepEqual(resolveProviderOrder(env), ['google', 'gradium', 'elevenlabs']);
+});
+
+test('a missing Google key skips it at runtime instead of silencing the call', () => {
+  const env = {
+    GRADIUM_API_KEY: 'k', GRADIUM_VOICE_ID: 'v', ELEVENLABS_TTS_ENABLED: 'false',
+    TTS_PROVIDER: 'google', TTS_FALLBACK_PROVIDER: 'gradium',
+  };
+  assert.deepEqual(resolveProviderOrder(env), ['gradium']);
+});
+
 test('a Gradium key without a voice is not usable', () => {
   assert.equal(isLibraryOnly({ GRADIUM_API_KEY: 'k' }), true);
   assert.equal(isLibraryOnly({ GRADIUM_API_KEY: 'k', GRADIUM_VOICE_ID: 'v' }), false);
