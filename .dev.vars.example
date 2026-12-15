@@ -42,8 +42,8 @@ ZOHO_MAIL_FROM_NAME=
 # GRADIUM_VOICE_ID=            # one ar-eg voice for Arabic and English, from GET /voices?language=ar
 # GRADIUM_MODEL=default
 # GRADIUM_OUTPUT_FORMAT=pcm_24000
-# TTS_PROVIDER=gradium
-# TTS_FALLBACK_PROVIDER=google
+# TTS_PROVIDER=google
+# TTS_FALLBACK_PROVIDER=gradium
 # TTS_EXECUTION_MODE=cloud
 
 # Central Mizan sign-in through AI Hub (off unless enabled). Register the Voice

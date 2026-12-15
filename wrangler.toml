@@ -113,8 +113,11 @@ ELEVENLABS_TTS_ENABLED = "false"
 # The product has no gender identity, so the voice is swappable within ar-eg.
 # GRADIUM_API_KEY is a Worker secret, never a value here.
 GRADIUM_VOICE_ID = "OBGuDWadgJGq6KaG"
-TTS_PROVIDER = "gradium"
-TTS_FALLBACK_PROVIDER = "google"
+# Google TTS (Gemini TTS via AI Studio key) is the primary voice provider.
+# Gradium remains the first fallback; ElevenLabs stays available when enabled.
+# GOOGLE_TTS_API_KEY and GRADIUM_API_KEY are Worker secrets, never values here.
+TTS_PROVIDER = "google"
+TTS_FALLBACK_PROVIDER = "gradium"
 GOOGLE_TTS_STREAM_MODEL = "gemini-3.8-flash-lite-tts"
 LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
 
