@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://www.mizanconsult.com/</loc></url>
-  <url><loc>https://www.mizanconsult.com/about</loc></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://www.mizanconsult.com/</loc>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://www.mizanconsult.com/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.mizanconsult.com/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.mizanconsult.com/"/>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://www.mizanconsult.com/en</loc>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://www.mizanconsult.com/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.mizanconsult.com/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.mizanconsult.com/"/>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url><loc>https://www.mizanconsult.com/about</loc><lastmod>2026-12-15</lastmod></url>
 </urlset>
