@@ -16,7 +16,7 @@ export async function channelHistory(db: D1Database, slug: string, channel: stri
   // Rows stored before pseudonymization used the provider identifier as the
   // conversation key; merge them so existing threads keep their context.
   const legacy = await listChatMessages(db, slug, publicActor(channel, legacySender).conversationId);
-  return [...legacy, ...history].sort((a, b) => a.id - b.id).slice(-100);
+  return [...legacy, ...history].sort((a, b) => Number(a.id) - Number(b.id)).slice(-100);
 }
 
 export async function generateChannelReply(env: Parameters<typeof generateSupportReply>[0], slug: string, channel: string, sender: string, legacySender?: string) {

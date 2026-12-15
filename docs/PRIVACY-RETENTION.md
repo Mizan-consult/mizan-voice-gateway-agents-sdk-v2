@@ -15,6 +15,7 @@ hardening change; it does not authorize any production data deletion by itself.
 | `voice_chat_messages` | Support, Telegram and legacy Messenger conversation text | Dashboard/Telegram/Messenger conversations are tenant scoped; Messenger conversation identity is a keyed pseudonym, not the raw PSID |
 | `support_messages` | Support thread text | Tenant scoped |
 | `personal_messenger_turns` | Private assistant text and sender | AES-GCM encrypted (`input_enc`, `reply_enc`, `sender_enc`) |
+| Workspace (`workspace_conversations`, `workspace_messages`, `workspace_runs`, `workspace_run_events`, `workspace_memory`) | Owner workspace chat text, run states, sanitized execution events, scoped memory | Tenant- and owner-scoped in D1; private to the owning user; memory separated by scope |
 | `customer_message_outcomes` (PR #147) | Event ids, tenant and outcome codes only | No message content |
 | TTS archive (optional, `AUDIO_BUCKET`) | Mizan's own generated speech, per tenant opt-in | 7-day retention, scheduled expiry |
 
@@ -42,6 +43,11 @@ The scheduled handler runs the cleanup every 5 minutes:
   that they age out normally.
 - Personal Messenger turns are deleted after 30 days by the existing recovery
   scan.
+- Workspace messages, terminal runs and their stream events follow
+  `MESSAGE_RETENTION_DAYS`; a conversation is removed only after its messages
+  are gone, and queued/running runs are kept. Memory with an explicit
+  `expires_at` is removed when it expires; memory without one is kept until its
+  owner or tenant admin deletes it (an owner policy decision, not automatic).
 - Optional TTS archive clips expire after 7 days.
 - Glass Box events have their own documented expiry.
 

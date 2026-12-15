@@ -31,6 +31,19 @@ const STATEMENTS = (db: D1Database, cutoff: number): Array<[string, D1PreparedSt
   ['messenger_inbox', db.prepare('DELETE FROM messenger_inbox WHERE received_ms < ?').bind(cutoff * 1000)],
   ['customer_messages', db.prepare(`DELETE FROM customer_messages
     WHERE received_at < ? AND state IN ('accepted','closed','uncertain')`).bind(cutoff)],
+  // Workspace application records follow the same window. Runs still queued or
+  // running are kept (an unresolved execution), and a conversation is removed
+  // only after its messages are gone.
+  ['workspace_run_events', db.prepare('DELETE FROM workspace_run_events WHERE created_at < ?').bind(cutoff)],
+  ['workspace_runs', db.prepare(`DELETE FROM workspace_runs WHERE created_at < ?
+    AND state IN ('succeeded','failed','cancelled','interrupted')`).bind(cutoff)],
+  ['workspace_messages', db.prepare(`DELETE FROM workspace_messages WHERE created_at < ?
+    AND state IN ('complete','cancelled','failed')`).bind(cutoff)],
+  ['workspace_conversations', db.prepare(`DELETE FROM workspace_conversations WHERE updated_at < ?
+    AND NOT EXISTS (SELECT 1 FROM workspace_messages m WHERE m.conversation_id = workspace_conversations.id)`).bind(cutoff)],
+  // Memory with an explicit expiry is removed when it expires. Memory without
+  // one stays until its owner/tenant admin deletes it (see the policy doc).
+  ['workspace_memory', db.prepare('DELETE FROM workspace_memory WHERE expires_at IS NOT NULL AND expires_at < unixepoch()')],
 ];
 
 export async function cleanupMessageRetention(env: RetentionEnv): Promise<{days: number; deleted: Record<string, number>}> {

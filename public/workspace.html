@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mizan Workspace</title>
+  <meta name="description" content="مساحة عمل ميزان: محادثات، مهام، أدوات، وذاكرة معزولة لكل منشأة.">
+  <link rel="icon" href="/brand/mizan-mark.webp" type="image/webp">
+  <link rel="stylesheet" href="/css/workspace.css">
+  <link rel="stylesheet" href="/css/workspace-app.css">
+</head>
+<body class="workspace-app" data-tour-context="client" data-workspace-surface>
+  <a class="skip-link" href="#main-content" data-i18n="skip">تخطي إلى المحتوى</a>
+  <div class="app-shell">
+    <header class="app-topbar">
+      <button class="ws-btn app-menu" id="menu-toggle" data-size="icon" data-variant="ghost" aria-label="القائمة" aria-expanded="false" data-i18n-aria="menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="app-brand" href="/workspace">
+        <img src="/brand/mizan-mark.webp" alt="" width="28" height="23">
+        <span class="app-brand-name">Mizan <span data-i18n="workspace">Workspace</span></span>
+      </a>
+      <div class="app-top-actions">
+        <span class="ws-badge" data-tone="brand" id="tenant-badge" dir="auto" hidden></span>
+        <button class="ws-btn" data-size="sm" data-variant="secondary" id="lang-toggle" type="button">EN</button>
+        <button class="ws-btn" data-size="icon" data-variant="ghost" id="theme-toggle" type="button" aria-label="المظهر">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
+        </button>
+        <a class="ws-btn" data-size="sm" data-variant="ghost" href="/client" data-i18n="portal">البوابة</a>
+        <button class="ws-btn" data-size="sm" data-variant="ghost" id="logout" type="button" data-i18n="logout">خروج</button>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="app-sidebar" id="sidebar" aria-label="مساحة العمل">
+        <nav class="app-nav" id="app-nav" aria-label="الأقسام"></nav>
+        <section class="conversation-rail" id="conversation-rail" aria-label="المحادثات" hidden></section>
+        <p class="app-sidebar-note" id="sidebar-note" data-i18n="privacyNote">
+          كل محادثة خاصة بصاحبها داخل المنشأة. لا تُشارك ذاكرة المالك أو المنشأة الأخرى معك.
+        </p>
+      </aside>
+
+      <main class="app-main" id="main-content" tabindex="-1">
+        <div id="view-root" aria-live="polite"></div>
+      </main>
+    </div>
+  </div>
+  <div class="app-toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/js/workspace-app.js" defer></script>
+</body>
+</html>

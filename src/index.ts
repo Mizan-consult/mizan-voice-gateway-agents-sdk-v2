@@ -3,7 +3,7 @@ import { personalWhatsAppApi, recoverPersonalWhatsApp } from './lib/whatsapp-per
 import { personalTelegramApi, recoverPersonalTelegram } from './lib/telegram-personal';
 import { expireTtsClips } from './lib/glassbox-tts';
 import { glassboxApi } from './lib/glassbox';
-import { workspaceApi } from './lib/workspace';
+import { createWorkspaceApp } from './lib/workspace-app';
 import { expireGlassboxEvents } from './lib/glassbox-events';
 import { analyticsApi, type AnalyticsEnv } from './lib/analytics';
 import { createZohoMailApiMailer, type ZohoMailApiEnv } from "./lib/mail/zoho-api";
@@ -246,7 +246,7 @@ export default {
         status: 200,
         headers: {
           "Content-Type": embeddedAsset.contentType,
-          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html", "/signup", "/register", "/checkout/return", "/reset-password"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
+          "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html", "/signup", "/register", "/checkout/return", "/reset-password", "/workspace", "/workspace.html"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
           ...securityHeaders
         }
       });
@@ -443,7 +443,7 @@ async function handleApi(
 
     // Portal API (requires session)
     if (path.startsWith("/api/client/"))
-      return await portalApi(request, env, url);
+      return await portalApi(request, env, url, ctx);
 
     // Admin API (requires super_admin)
     if (path.startsWith("/api/admin/"))
@@ -520,7 +520,7 @@ async function portalMe(request: Request, env: Env): Promise<Response> {
 // Portal API (tenant-scoped — tenant from session cookie, never from client)
 // ---------------------------------------------------------------------------
 
-async function portalApi(request: Request, env: Env, url: URL): Promise<Response> {
+async function portalApi(request: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
   const user = await getSessionUser(request, env);
   if (!user) return json({ error: "Not authenticated" }, 401);
 
@@ -533,7 +533,7 @@ async function portalApi(request: Request, env: Env, url: URL): Promise<Response
   const artifactResponse = await artifactsApi(request, env, url, user, () => zohoMailer(env));
   if (artifactResponse) return artifactResponse;
   if (path === "/api/client/glassbox" || path.startsWith("/api/client/glassbox/")) return glassboxApi(request,env,user,false);
-  if (path === "/api/client/workspace" || path.startsWith("/api/client/workspace/")) return workspaceApi(request,env,user,url);
+  if (path === "/api/client/workspace" || path.startsWith("/api/client/workspace/")) return createWorkspaceApp(user).fetch(request, env, ctx);
   if (path === "/api/client/analytics") return analyticsApi(request, env, user, "client");
   if (path === '/api/client/subscription' || path.startsWith('/api/client/subscription/')) {
     return subscriptionApi(request, env, url, user);
