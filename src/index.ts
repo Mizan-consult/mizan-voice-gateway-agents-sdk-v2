@@ -67,7 +67,6 @@ import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revok
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
 import { redactedEnvKeys, runtimeDiagnostics } from "./lib/runtime-config";
-import { prefersMarkdown } from "./lib/public-markdown";
 import { cleanupMessageRetention } from "./lib/retention";
 
 import {messengerWebhook} from './lib/messenger';
@@ -127,14 +126,6 @@ const securityHeaders = {
   "Permissions-Policy": "microphone=(self), camera=()",
   "Content-Security-Policy": "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
 };
-
-// Public discovery relations for the two landing pages (RFC 8288).
-const landingLinkHeader = [
-  '<https://www.mizanconsult.com/>; rel="alternate"; hreflang="ar"',
-  '<https://www.mizanconsult.com/en>; rel="alternate"; hreflang="en"',
-  '<https://www.mizanconsult.com/sitemap.xml>; rel="sitemap"',
-  '<https://www.mizanconsult.com/llms.txt>; rel="describedby"; type="text/plain"',
-].join(", ");
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "https://mizanconsult.com",
@@ -247,28 +238,6 @@ export default {
     const normalizedPath = url.pathname.length > 1 && url.pathname.endsWith("/")
       ? url.pathname.slice(0, -1)
       : url.pathname;
-    const isLanding = normalizedPath === "/" || normalizedPath === "/en";
-    // Anonymous clients that explicitly prefer Markdown get a text representation of the
-    // landing page. A session-bearing request keeps the HTML route.
-    if (isLanding && (request.method === "GET" || request.method === "HEAD") &&
-        !request.headers.has("cookie") && !request.headers.has("authorization") &&
-        prefersMarkdown(request.headers.get("accept"))) {
-      const markdown = await env.ASSETS.fetch(new Request(
-        new URL(normalizedPath === "/en" ? "/markdown/home.en.md" : "/markdown/home.ar.md", url).toString()));
-      if (markdown.ok) {
-        return new Response(request.method === "HEAD" ? null : markdown.body, {
-          status: 200,
-          headers: {
-            "Content-Type": "text/markdown; charset=utf-8",
-            "Content-Language": normalizedPath === "/en" ? "en" : "ar",
-            "Vary": "Accept",
-            "Cache-Control": "private, no-store",
-            "Link": landingLinkHeader,
-            ...securityHeaders
-          }
-        });
-      }
-    }
     const embeddedAsset = EMBEDDED_UI_ASSETS[normalizedPath];
     if (embeddedAsset && (request.method === "GET" || request.method === "HEAD")) {
       const glassboxPortal = ["/client","/client.html"].includes(normalizedPath) ? "client" : ["/dashboard","/dashboard.html"].includes(normalizedPath) ? "admin" : null;
@@ -278,7 +247,6 @@ export default {
         headers: {
           "Content-Type": embeddedAsset.contentType,
           "Cache-Control": ["/client", "/client.html", "/dashboard", "/dashboard.html", "/login", "/login.html", "/search", "/search.html", "/support", "/support.html", "/signup", "/register", "/checkout/return", "/reset-password", "/workspace", "/workspace.html"].includes(normalizedPath) ? "no-store" : "no-cache, must-revalidate",
-          ...(isLanding ? { "Vary": "Accept", "Link": landingLinkHeader } : {}),
           ...securityHeaders
         }
       });
