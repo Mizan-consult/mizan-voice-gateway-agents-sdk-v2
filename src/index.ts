@@ -40,6 +40,7 @@ import {zohoApi} from './lib/zoho/api';
 import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "./lib/crm";
 import { businessSummary, createOpportunity, getCustomerProfile, listOpportunities, listTasks, scheduleTask, updateOpportunityStage } from "./lib/business-core";
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
+import {CENTRAL_LEGAL, centralLegalTarget} from "./lib/central-legal";
 import { widgetScript } from "./lib/widget-script";
 import { centralAuthStart, centralAuthCallback } from "./lib/central-auth";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
@@ -143,6 +144,15 @@ const accountMailer = (env: Env) => env.ENVIRONMENT === 'production' && env.MIZA
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    // The canonical legal documents live on AI Hub. Old links keep working through a
+    // permanent redirect instead of a second copy that drifts from the central text.
+    const centralLegal = centralLegalTarget(url.pathname);
+    if (centralLegal && (request.method === "GET" || request.method === "HEAD")) {
+      const target = new URL(centralLegal);
+      if (url.search) target.search = url.search;
+      return Response.redirect(target.href, 301);
+    }
 
     if (url.pathname === crmOAuthPath + '/callback' && request.method === 'GET') return zohoOAuthCallbackPage(url);
 
@@ -1581,7 +1591,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     </div>
     <div class="av">${avatarContent}</div>
     <h1>${safeName}</h1>
-    <details class="privacy-disclosure" id="privacy-notice" open><summary>خصوصية المكالمة</summary><p>${escapeHtml(MIZAN_PROFILE.privacyNotice)}</p><label><input type="checkbox" id="voice-privacy-ack"> فهمت التنبيه وأرغب في بدء المكالمة.</label><p><a href="/privacy" target="_blank" rel="noopener">سياسة الخصوصية</a> · <a href="/terms" target="_blank" rel="noopener">شروط الاستخدام</a></p></details>
+    <details class="privacy-disclosure" id="privacy-notice" open><summary>خصوصية المكالمة</summary><p>${escapeHtml(MIZAN_PROFILE.privacyNotice)}</p><label><input type="checkbox" id="voice-privacy-ack"> فهمت التنبيه وأرغب في بدء المكالمة.</label><p><a href="${CENTRAL_LEGAL.privacy}" target="_blank" rel="noopener">سياسة الخصوصية</a> · <a href="${CENTRAL_LEGAL.terms}" target="_blank" rel="noopener">شروط الاستخدام</a></p></details>
     <p id="privacy-call-status" role="status" aria-live="polite"></p>
     <button type="button" class="voice-call-button call-action" id="callBtn" onclick="toggleCall()" aria-describedby="status">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1607,7 +1617,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت">اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.</output>
     </details>
     <button type="button" class="mute-button" id="open-contact" hidden onclick="requestPrivateContact()">إدخال بيانات الطلب كتابة</button>
-    <dialog id="private-contact" aria-labelledby="private-contact-title"><h2 id="private-contact-title">بيانات التواصل الآمنة</h2><p class="privacy-notice">الميكروفون متوقف مؤقتًا. ميزان مش هيسمعك وإنت بتملا الاستمارة.</p><form id="private-contact-form"><label>الاسم<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label><label>رقم الموبايل المصري<input name="phone" type="tel" autocomplete="tel" dir="ltr" required maxlength="30"></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email" dir="ltr" maxlength="254"></label><label class="privacy-confirm"><input name="confirmed" type="checkbox" required> راجعت البيانات وأؤكد استخدامها لاستكمال طلبي.</label><p>تُحفظ الحقول مشفّرة ولا تُرسل كنص إلى نموذج المحادثة أو مولّد الصوت. <a href="/privacy" target="_blank" rel="noopener">التفاصيل</a></p><p id="contact-feedback" role="status" aria-live="polite"></p><div class="privacy-actions"><button type="submit" id="contact-submit">حفظ واستكمال المكالمة</button><button type="button" id="contact-cancel">إلغاء واستكمال الاستفسارات</button></div></form></dialog>
+    <dialog id="private-contact" aria-labelledby="private-contact-title"><h2 id="private-contact-title">بيانات التواصل الآمنة</h2><p class="privacy-notice">الميكروفون متوقف مؤقتًا. ميزان مش هيسمعك وإنت بتملا الاستمارة.</p><form id="private-contact-form"><label>الاسم<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label><label>رقم الموبايل المصري<input name="phone" type="tel" autocomplete="tel" dir="ltr" required maxlength="30"></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email" dir="ltr" maxlength="254"></label><label class="privacy-confirm"><input name="confirmed" type="checkbox" required> راجعت البيانات وأؤكد استخدامها لاستكمال طلبي.</label><p>تُحفظ الحقول مشفّرة ولا تُرسل كنص إلى نموذج المحادثة أو مولّد الصوت. <a href="${CENTRAL_LEGAL.privacy}" target="_blank" rel="noopener">التفاصيل</a></p><p id="contact-feedback" role="status" aria-live="polite"></p><div class="privacy-actions"><button type="submit" id="contact-submit">حفظ واستكمال المكالمة</button><button type="button" id="contact-cancel">إلغاء واستكمال الاستفسارات</button></div></form></dialog>
     ${tenant.slug === "mizan-hq" ? `<section class="privacy-disclosure" aria-label="التواصل مع فريق ميزان"><p>تفضل تتكلم مع شخص من الفريق؟ الاتصال ده منفصل عن مكالمة المساعد.</p><p><a id="human-call-link" href="tel:${escapeHtml(MIZAN_PROFILE.phone)}" onclick="if(calling||connecting)endCall()">اتصل بفريق ميزان</a> · <a href="mailto:${escapeHtml(MIZAN_PROFILE.email)}">ابعت رسالة بالبريد</a></p></section>` : ""}
     <div class="ft">بدعم من <a href="${MIZAN_PROFILE.website}">ميزان هيد كوارتر</a></div>
   </div>
