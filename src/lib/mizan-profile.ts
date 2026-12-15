@@ -1,3 +1,5 @@
+import { CENTRAL_LEGAL } from './central-legal';
+
 /** Approved public identity. No internal pricing or client data belongs here. */
 export const MIZAN_PROFILE = {
   name: 'Mizan Consult', status: 'مؤسسة ميزان (تحت التأسيس)',
@@ -30,5 +32,5 @@ export const MIZAN_HQ_FACTS = [
   'لا توجد أسعار عامة ثابتة؛ عرض السعر مجاني حسب احتياجات المنشأة، والرد في أسرع وقت ممكن دون وعد بمدة محددة. لا تخترع أسعارًا أو حدود دقائق أو خصومات.',
   `للتواصل وطلب عرض سعر: ${MIZAN_PROFILE.website}/#contact أو ${MIZAN_PROFILE.email} أو هاتف الأعمال ${MIZAN_PROFILE.phoneDisplay}.`,
   'النسخة الخاصة مشروع تجهيز ونشر داخل بنية يملكها العميل؛ لا تدّع أنها مفعلة فورًا. تسجيل طلب موعد ليس تأكيد حجز.',
-  'تعريف النشاط: /about، الخصوصية: /privacy، الشروط: /terms. نحدد ضوابط الحماية حسب المشروع ولا ندعي امتثالًا قانونيًا كاملًا.'
+  `تعريف النشاط: /about، الخصوصية: ${CENTRAL_LEGAL.privacy}، الشروط: ${CENTRAL_LEGAL.terms}. نحدد ضوابط الحماية حسب المشروع ولا ندعي امتثالًا قانونيًا كاملًا.`
 ].join('\n');
