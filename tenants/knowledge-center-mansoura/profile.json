@@ -1,0 +1,128 @@
+{
+  "contract": "mizan.tenant-profile.v1",
+  "slug": "knowledge-center-mansoura",
+  "name": "Knowledge Center Mansoura",
+  "industry": "education",
+  "status": "active",
+  "plan_tier": "pilot_14d",
+  "max_concurrent_sessions": 1,
+  "theme_color": "#1BA6B8",
+  "domain": null,
+  "logo_url": null,
+  "locale": { "default": "ar-EG", "supported": ["ar-EG", "en"] },
+  "identity": {
+    "assistant_name": "Mizan",
+    "represented_business": "Knowledge Center Mansoura (سنتر نولدج)",
+    "tenant_prompt_override": false,
+    "note": "Mizan keeps its central identity. The center's facts live in tenant knowledge only."
+  },
+  "channels": {
+    "voice": { "enabled": true, "note": "Public call page /c/knowledge-center-mansoura is served by the existing voice runtime." },
+    "telegram": { "enabled": false, "reason": "Requires an owner-authorized bot token and chat link." },
+    "whatsapp": { "enabled": false, "reason": "Requires Meta credentials and an approved number." },
+    "messenger": { "enabled": false, "reason": "Requires a Meta app, page credentials and owner authorization." }
+  },
+  "integrations": {
+    "crm": { "provider": "zoho", "enabled": false, "reason": "Requires the platform Zoho OAuth connection and owner approval; inquiries are captured natively in Mizan until then." }
+  },
+  "knowledge": [
+    {
+      "id": "identity",
+      "category": "identity",
+      "status": "verified",
+      "text": "الاسم المعلن: Knowledge Center (ويُعرف أيضًا باسم سنتر نولدج). مركز تعليمي في المنصورة يقدّم كورسات وخدمات تعليمية للمراحل الدراسية.",
+      "sources": ["https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center", "https://dakahlawy.com/directory/4800"]
+    },
+    {
+      "id": "location-main",
+      "category": "location",
+      "status": "verified",
+      "text": "عنوان الفرع الرئيسي المعلن: شارع قناة السويس، المنصورة، أعلى كنتاكي.",
+      "sources": ["owner-provided project brief", "https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center", "https://dakahlawy.com/directory/4800"]
+    },
+    {
+      "id": "phone-posts",
+      "category": "contact",
+      "status": "verified",
+      "text": "رقم التواصل المعلن في منشورات المركز: 01034273280 (واتساب أو اتصال).",
+      "sources": ["https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center"]
+    },
+    {
+      "id": "subjects",
+      "category": "subjects",
+      "status": "verified",
+      "text": "المواد المعلنة تشمل: اللغة العربية، الرياضيات (Math)، العلوم (Science)، اللغة الإنجليزية، الفرنساوي، الدراسات الاجتماعية، واللغة الألمانية.",
+      "sources": ["https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center"]
+    },
+    {
+      "id": "stages",
+      "category": "stages",
+      "status": "verified",
+      "text": "المراحل المعلنة تشمل الابتدائي والإعدادي والثانوي، مع مجموعات للصف الأول والثاني والثالث الإعدادي، وأولى وتالتة ثانوي، ومجموعات البكالوريا.",
+      "sources": ["https://dakahlawy.com/directory/4800", "https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center"]
+    },
+    {
+      "id": "service-description",
+      "category": "services",
+      "status": "verified",
+      "text": "وصف الخدمة المعلن: كورسات لجميع المواد للمراحل الابتدائية والإعدادية والثانوية، مع شرح مبسط ومراجعات ومتابعة واختبارات دورية.",
+      "sources": ["https://dakahlawy.com/directory/4800"]
+    },
+    {
+      "id": "teachers-public",
+      "category": "teachers",
+      "status": "verified",
+      "text": "من المحاضرين المعلنين في المنشورات: أ/ محمد عبد المعطي (رياضيات) و mit Lujain (لغة ألمانية). القائمة الكاملة غير مؤكدة.",
+      "sources": ["https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center"]
+    },
+    {
+      "id": "days",
+      "category": "schedule",
+      "status": "verified",
+      "text": "أيام العمل المعلنة: من السبت للخميس. المواعيد التفصيلية للحصص تُنشر على صفحة المركز وتتغير، ولا توجد مواعيد مؤكدة هنا.",
+      "sources": ["https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center", "https://dakahlawy.com/directory/4800"]
+    },
+    {
+      "id": "registration-path",
+      "category": "registration",
+      "status": "verified",
+      "text": "التسجيل والاستفسار: التواصل واتساب أو اتصال على الأرقام المعلنة. لا يوجد نموذج تسجيل إلكتروني مؤكد.",
+      "sources": ["https://www.schoolandcollegelistings.com/EG/Mansoura/298504270611315/Knowledge-Center"]
+    },
+    {
+      "id": "assistant-identity",
+      "category": "identity",
+      "status": "verified",
+      "text": "المساعد اسمه ميزان ويمثل سنتر نولدج: بيتكلم مصري افتراضيًا ويدعم الإنجليزي عند الطلب، ومش موظف بشري.",
+      "sources": ["Mizan platform identity (src/lib/mizan-persona.ts)"]
+    },
+    {
+      "id": "voice-privacy",
+      "category": "privacy",
+      "status": "verified",
+      "text": "في المحادثات الصوتية مع ميزان لا يتم حفظ صوت المتصل. قد يُحفظ نص المحادثة وسجل التنفيذ وفق سياسة الاحتفاظ، وأرشفة صوت ميزان الصادر من TTS اختيارية ومتوقفة افتراضيًا.",
+      "sources": ["docs/PRIVACY-RETENTION.md"]
+    },
+    {
+      "id": "inquiry-capture",
+      "category": "workflow",
+      "status": "verified",
+      "text": "عند وجود استفسار أو طلب تسجيل، يسجّل ميزان الطلب في منظومة ميزان برقم مرجعي للمتابعة، ويمكن تحويله لفريق المركز عند الحاجة. التسجيل أو الحجز لا يُعد مؤكدًا إلا بعد نجاح العملية الفعلية.",
+      "sources": ["Mizan Core inquiry workflow (src/lib/business-core.ts)"]
+    }
+  ],
+  "pending_owner_confirmation": [
+    { "field": "opening_hours", "reason": "لم تُنشر ساعات العمل التفصيلية؛ المعلن أيام السبت للخميس فقط." },
+    { "field": "prices", "reason": "لا أسعار منشورة في المصادر المتاحة؛ يجب ألا يخمّنها المساعد." },
+    { "field": "payment_arrangements", "reason": "طرق الدفع والمقدمات غير معلنة." },
+    { "field": "group_schedules", "reason": "جداول المجموعات تتغير وتُنشر على فيسبوك؛ يلزم جدول معتمد." },
+    { "field": "offers", "reason": "لا عروض مؤكدة." },
+    { "field": "teachers_full_list", "reason": "أسماء مؤكدة قليلة فقط؛ القائمة الكاملة تحتاج تأكيدًا." },
+    { "field": "official_phone", "reason": "رقم المنشورات 01034273280 مقابل 01010889925 في دليل عام؛ يجب تأكيد الرقم الرسمي." },
+    { "field": "branches", "reason": "منشور عام يذكر فرع سبرباي (أعلى مطعم قبلتك)؛ حالة الفروع غير مؤكدة." },
+    { "field": "official_facebook", "reason": "الرابط المقدم من المالك لم يُمكن فتحه آليًا؛ يلزم تأكيد أنه الصفحة الرسمية." },
+    { "field": "management_escalation", "reason": "من يستقبل الشكاوى والتصعيد ورقمه غير معروف." },
+    { "field": "registration_requirements", "reason": "البيانات المطلوبة للتسجيل والاحتفاظ بالمكان غير مؤكدة." },
+    { "field": "crm_authorization", "reason": "ربط Zoho CRM يحتاج موافقة المالك وصلاحيات المنصة." }
+  ]
+}
