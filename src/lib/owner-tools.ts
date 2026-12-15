@@ -115,7 +115,9 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     register_request: async (input:ToolInput) => {
       if(!bounded(input.subject,200))throw Error("request_subject_required");
       if(input.phone&&!/^01[0125]\d{8}$/.test(input.phone))throw Error("invalid_customer_phone");
-      const r=await registerBusinessRequest({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,{phone:input.phone,subject:input.subject,message:input.message,kind:input.kind,sessionId:input.session_id});
+      // A retried tool call with the same request data maps to one inquiry.
+      const inquiryKey = JSON.stringify([context.conversationId, input.kind ?? "request", input.subject ?? "", input.message ?? "", input.phone ?? ""]);
+      const r=await registerBusinessRequest({DB:env.DB,CONTACT_ENC_KEY:env.CONTACT_ENC_KEY},slug,{phone:input.phone,subject:input.subject,message:input.message,kind:input.kind,sessionId:input.session_id,idempotencyKey:inquiryKey});
       return {...r,verified:r.ok?"local_request_record":"not_recorded",external_execution:false};
     },
     create_opportunity: async (input:ToolInput) => {

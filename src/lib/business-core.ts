@@ -96,35 +96,44 @@ export async function getCustomerProfile(env: BusinessEnv, tenantSlug: string, p
 }
 
 /** Register a native service request (same ledger the dashboard already reads). */
+/**
+ * Deterministic id for one logical inquiry. A retried submission with the same
+ * key returns the first record instead of creating a second one.
+ */
+export async function inquiryId(tenantSlug: string, idempotencyKey: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(["inquiry-v1", tenantSlug, idempotencyKey])));
+  return "req-" + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("").slice(0, 40);
+}
+
 export async function registerBusinessRequest(
   env: BusinessEnv, tenantSlug: string,
-  input: { phone?: string; subject: string; message?: string; kind?: string; sessionId?: string },
+  input: { phone?: string; subject: string; message?: string; kind?: string; sessionId?: string; idempotencyKey?: string },
 ): Promise<{ ok: boolean; id?: string; detail: string }> {
   const subject = redactPII(String(input.subject ?? "").trim().slice(0, 200));
   if (subject.length < 2) return { ok: false, detail: "Request subject is required." };
   const kind = REQUEST_KINDS.includes(input.kind as never) ? input.kind! : "request";
-  const id = crypto.randomUUID();
+  const id = input.idempotencyKey ? await inquiryId(tenantSlug, input.idempotencyKey) : crypto.randomUUID();
   const now = new Date().toISOString();
   const key = input.phone ? await phoneKey(env, tenantSlug, input.phone) : null;
   try {
     // phone_key/session_id/kind columns arrive with migration 025; fall back to
     // the base client_queries shape so the request is never lost pre-migration.
-    const withLink = env.DB.prepare(`INSERT INTO client_queries
+    const withLink = env.DB.prepare(`INSERT OR IGNORE INTO client_queries
       (id,client_name,client_email,subject,message,status,created_at,updated_at,tenant_id,client_phone,phone_key,session_id,kind)
       VALUES (?,?,NULL,?,?, 'open', ?,?, ?,?, ?,?, ?)`).bind(id, "مسجل عبر Mizan Core", subject,
         redactPII(String(input.message ?? subject).slice(0, 2000)), now, now, tenantSlug, "[مشفر في سجل العميل]", key, input.sessionId ?? null, kind);
     await withLink.run();
   } catch (e) {
     if (!noTable(e)) throw e;
-    await env.DB.prepare(`INSERT INTO client_queries
+    await env.DB.prepare(`INSERT OR IGNORE INTO client_queries
       (id,client_name,client_email,subject,message,status,created_at,updated_at,tenant_id,client_phone)
       VALUES (?,?,NULL,?,?, 'open', ?,?, ?,?)`).bind(id, "مسجل عبر Mizan Core", subject,
         redactPII(String(input.message ?? subject).slice(0, 2000)), now, now, tenantSlug, "[مشفر في سجل العميل]").run();
   }
-  const saved = await env.DB.prepare(`SELECT id FROM client_queries WHERE id=? AND tenant_id=?`).bind(id, tenantSlug).first<{ id: string }>();
+  const saved = await env.DB.prepare(`SELECT id,status FROM client_queries WHERE id=? AND tenant_id=?`).bind(id, tenantSlug).first<{ id: string; status: string }>();
   if (!saved) return { ok: false, detail: "Request could not be durably recorded." };
   if (key && input.phone) await ensureBusinessCustomer(env, tenantSlug, input.phone, { source: "core" }).catch(() => undefined);
-  return { ok: true, id, detail: "Request registered in Mizan." };
+  return { ok: true, id, detail: saved.status === 'open' && input.idempotencyKey ? "Request registered or already present in Mizan." : "Request registered in Mizan." };
 }
 
 /** Create a sales opportunity with an explicit stage and source evidence. */
