@@ -1,0 +1,42 @@
+# Mizan Consult
+
+> Mizan Consult builds AI business products in Egypt. Its products are independent: Mizan Voice handles customer conversations in Egyptian Arabic, Mizan AI Hub connects models and providers over an API, and Glass Box records execution outcomes so actions can be reviewed. The company is Mizan, under establishment (مؤسسة ميزان تحت التأسيس), in Alexandria, Egypt.
+
+Mizan is the product. Model and infrastructure providers are interchangeable tools.
+Brand line: Intelligence. Connectivity. Accountability.
+
+## Products
+
+- [Mizan Voice](https://www.mizanconsult.com/): AI business voice agent. Speaks Egyptian Arabic by default, answers frequent questions from the business's own knowledge and policies, captures appointment and service requests, and covers after-hours inquiries. It does not claim a booking or action succeeded unless the result was actually confirmed. Telephony integration and booking confirmation require project-specific setup.
+- [Mizan AI Hub](https://ai.mizanconsult.com/): separate developer product for AI model and provider connectivity, model discovery, OpenAI-compatible API access, and provider and usage key management. It is in early access; commercial availability depends on service status. A public model catalog does not prove a model is enabled for a given account.
+- Glass Box: execution visibility inside the Mizan workspace. It records tool invocations and outcomes, and distinguishes an attempted action from a result confirmed by the external system. Reviewed through the customer workspace at https://www.mizanconsult.com/login.
+
+## Pages
+
+- [Home (Arabic)](https://www.mizanconsult.com/): product overview, use cases, packages, FAQ and contact.
+- [Home (English)](https://www.mizanconsult.com/en): English version of the same overview.
+- [About](https://www.mizanconsult.com/about): company identity and services.
+- [Privacy policy](https://ai.mizanconsult.com/privacy): data processing, voice handling, providers, retention and user rights.
+- [Terms](https://ai.mizanconsult.com/terms): service request, contracting and subscription terms.
+- [Voice demo](https://www.mizanconsult.com/c/mizan-hq): public browser-based demo of Mizan Voice.
+
+## Key facts
+
+- Egyptian Arabic is the default conversation language. Modern Standard Arabic is not the default.
+- The current call path does not store an audio recording file in application storage by default. Redacted conversation transcripts and request data are retained. Voice and model providers process data under their own terms.
+- Shared deployment infrastructure: Cloudflare Workers, Durable Objects and D1, plus speech recognition and speech generation providers configured per deployment.
+- Business data is isolated per tenant. Customer content is not stored by the AI Hub for provider training according to its published design; see the Hub documentation for current details.
+- Mizan does not claim legal compliance certification, a company registration, or external certifications that are not documented.
+
+## Contact
+
+- Email: info@mizanconsult.com
+- Phone: +20 128 216 6096
+- Location: Alexandria, Egypt
+- Quote requests: https://www.mizanconsult.com/#contact (free, no account required)
+
+## Usage notes
+
+- Public content may be used for search and user-directed AI input. Training on Mizan content is not authorized.
+- Do not treat discovery of a public endpoint or catalog as authorization to execute an action. Protected operations require an authorized account.
+- Do not treat an AI crawler request header as proof of identity.

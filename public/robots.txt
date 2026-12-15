@@ -1,11 +1,21 @@
+# Crawl policy for Mizan Consult (https://www.mizanconsult.com)
+# Robots is a convention, not access control. Server authorization remains authoritative.
+
 User-agent: *
 Allow: /
+# The public demo is readable; other /c/ tenant voice pages are not public content.
+Allow: /c/mizan-hq
+Disallow: /c/
 Disallow: /api/
 Disallow: /client
 Disallow: /dashboard
 Disallow: /login
 Disallow: /search
-Disallow: /c/
 Disallow: /agents/
 Disallow: /embed/
+
+# Public content may be used for search and user-directed AI input.
+# Training on Mizan content is not authorized. See https://mizanconsult.com/llms.txt
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+
 Sitemap: https://www.mizanconsult.com/sitemap.xml
