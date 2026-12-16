@@ -4,7 +4,16 @@ Baseline `3e491b223baaa74a6feb42801f06f08065ae6e4f`. Cloudflare Workers Builds l
 
 ## Local verification
 
-Run `npm run typecheck` and `node tests/zoho-crm-desk-handoff.test.mjs`. The latter calls the actual Worker router, applies migrations 001–008 to an isolated SQLite fixture, reapplies 008 and intercepts every Zoho request. It exercises signed tenant setup, encrypted credential persistence, US OAuth refresh, a single Lead upsert and a single Desk ticket creation with durable receipts and a repeat of each export.
+Current focused verification uses `npm run typecheck`, `npm run build` and
+`node --import ./tests/ts-register.mjs --test tests/test-call-cycle.test.mjs`
+(plus `tests/zoho-owner-execution.test.mjs` and `tests/zoho-billing-scope.test.mjs`).
+See [Dummy test-call cycle](CALL_CYCLE.md).
+
+Historical note: the earlier `node tests/zoho-crm-desk-handoff.test.mjs` script is
+retired, as are `npm run test:zoho`, `test:zoho:browser` and
+`node tests/zoho-hq-oauth.test.mjs`; those files are not present in the current
+repository. Their recorded results below describe the earlier 2026-11-21
+revision and are retained only as historical context, not active release gates.
 
 ## Account details still to verify before live use
 
@@ -26,9 +35,9 @@ The HQ route uses the existing `ZOHO_CRM_OAUTH_CLIENT_ID` and `ZOHO_CRM_OAUTH_CL
 
 The callback strips query parameters, uses a same-origin POST to recover the existing Strict session cookie and returns to the integrations panel. D1 consumes the hashed state atomically and ties it to the tenant, actor, exact session and a ten-minute expiry. Cancellation consumes a valid state without exchanging a token. A missing refresh token fails closed. A connection enabled after the flow started cannot be overwritten by this flow.
 
-Run `node tests/zoho-hq-oauth.test.mjs` with synthetic fixtures. Set `MIZAN_TEST_CHROMIUM=/usr/bin/chromium` to exercise the button and cross-site callback locally. All provider calls are intercepted. See the run output for current results.
+The earlier HQ OAuth browser check (`node tests/zoho-hq-oauth.test.mjs`, optionally with `MIZAN_TEST_CHROMIUM=/usr/bin/chromium`) is also retired from the current test inventory; provider traffic in that historical check was intercepted.
 
-Verified locally with exit code 0: `npm run typecheck`, `npm run assets:check`, `npm run test:zoho`, `node tests/zoho-crm-desk-handoff.test.mjs` and `MIZAN_TEST_CHROMIUM=/usr/bin/chromium node tests/zoho-hq-oauth.test.mjs`. Chromium linked after a synthetic external consent page, carried the Strict cookie only on the completion POST, and returned to the HQ integrations panel. The source inventory check reported the pre-existing regex-based `/api/client/voice-devices` marker mismatch on main. The route and its regex were preserved.
+Historical result (2026-11-21, retired scripts): local exit code 0 was recorded for `npm run typecheck`, `npm run assets:check`, `npm run test:zoho`, `node tests/zoho-crm-desk-handoff.test.mjs` and `MIZAN_TEST_CHROMIUM=/usr/bin/chromium node tests/zoho-hq-oauth.test.mjs`. Chromium linked after a synthetic external consent page, carried the Strict cookie only on the completion POST, and returned to the HQ integrations panel. The source inventory check reported the pre-existing regex-based `/api/client/voice-devices` marker mismatch on main. The route and its regex were preserved. These historical results are not current deployment validation.
 
 
 ### Production schema compatibility

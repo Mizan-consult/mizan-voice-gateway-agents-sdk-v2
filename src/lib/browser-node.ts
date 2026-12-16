@@ -57,7 +57,7 @@ export async function browserNodeApi(request:Request,env:BrowserNodeEnv,url:URL,
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
   if(!await authenticate(request,env))return json({error:"Forbidden"},403);
   let body:Record<string,unknown>;
-  try {body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readRequestBytes(request,24*1024)));
+  try {body=JSON.parse(new TextDecoder("utf-8",{fatal:true,ignoreBOM:false}).decode(await readRequestBytes(request,24*1024)));
     if(!body||typeof body!=="object"||Array.isArray(body))throw Error("invalid");
   }catch{return json({error:"Invalid body"},400);}
   await schema(env.DB);
