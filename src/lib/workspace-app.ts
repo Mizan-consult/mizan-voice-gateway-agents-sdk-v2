@@ -12,9 +12,11 @@ import type { SessionUser } from "./auth";
 import type { OwnerRole } from "./capabilities";
 import {
   WORKSPACE_LIMITS, WorkspaceError, cancelRun, createConversation, executeRun, getConversation,
-  getRun, listConversations, listMessages, ownerRole, runEventStream, sseHeaders, submitMessage,
-  updateConversation, type WorkspaceEnv,
+  getRun, isRunId, listConversations, listMessages, ownerRole, readRunEvents, runEventStream, sseHeaders,
+  submitMessage, updateConversation, validateAgent, type WorkspaceEnv,
 } from "./workspace-conversations";
+import { workspaceAgentAvailability } from "./workspace-catalog";
+import { retryOwnerTask, startOwnerTask } from "./owner-tasks";
 import {
   MemoryError, createMemory, deleteMemory, listMemory, memoryTarget, shareMemoryToGlobal,
   type MemoryScope,
@@ -150,6 +152,13 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
   app.post("/api/client/workspace/conversations", async c => {
     const body = await readJson(c);
     if (Object.keys(body).some(key => !["title", "agent"].includes(key))) throw new WorkspaceError("Unsupported field", 400);
+    if (body.agent !== undefined) {
+      const agent = validateAgent(body.agent);
+      const availability = await workspaceAgentAvailability(c.env, user, c.get("role"), agent);
+      if (availability.status !== "available") {
+        return json(c, { error: "Agent unavailable", reason: availability.reason }, 409);
+      }
+    }
     return json(c, await createConversation(c.env.DB, user, { title: body.title, agent: body.agent }), 201);
   });
 
@@ -199,9 +208,163 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
 
   // --- Runs and streaming --------------------------------------------------
 
+  // Owner-scoped run history for the Tasks view. Only this user's runs in this
+  // tenant are returned; the cursor is keyset on (created_at, id).
+  app.get("/api/client/workspace/runs", async c => {
+    const params = onlyQuery(c, ["before", "limit", "state"]);
+    const rawLimit = limitOf(params);
+    const limit = rawLimit === undefined ? 20 : rawLimit;
+    if (limit < 1 || limit > 50) throw new WorkspaceError("Invalid limit", 400);
+    const state = params.get("state");
+    if (state !== null && !["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].includes(state)) {
+      throw new WorkspaceError("Invalid state", 400);
+    }
+    let before: { ts: number; id: string } | null = null;
+    const rawBefore = params.get("before");
+    if (rawBefore !== null) {
+      const separator = rawBefore.indexOf(".");
+      const ts = Number(rawBefore.slice(0, separator));
+      const id = rawBefore.slice(separator + 1);
+      if (separator < 1 || !Number.isSafeInteger(ts) || ts < 0 || !isRunId(id)) throw new WorkspaceError("Invalid cursor", 400);
+      before = { ts, id };
+    }
+    const clauses = ["r.tenant_slug = ?", "r.user_id = ?"];
+    const args: (string | number)[] = [user.tenantSlug, user.id];
+    if (state !== null) { clauses.push("r.state = ?"); args.push(state); }
+    if (before) {
+      clauses.push("(r.created_at < ? OR (r.created_at = ? AND r.id < ?))");
+      args.push(before.ts, before.ts, before.id);
+    }
+    const rows = await c.env.DB.prepare(`SELECT r.id,r.conversation_id,r.state,r.cancel_requested,r.error_code,
+        r.started_at,r.heartbeat_at,r.finished_at,r.created_at,r.updated_at,
+        c.title AS conversation_title,c.agent AS conversation_agent
+      FROM workspace_runs r
+      JOIN workspace_conversations c ON c.id = r.conversation_id AND c.tenant_slug = r.tenant_slug
+      WHERE ${clauses.join(" AND ")}
+      ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(...args, limit + 1)
+      .all<{
+        id: string; conversation_id: string; state: string; cancel_requested: number; error_code: string | null;
+        started_at: number | null; heartbeat_at: number | null; finished_at: number | null;
+        created_at: number; updated_at: number; conversation_title: string; conversation_agent: string;
+      }>();
+    const page = rows.results.slice(0, limit);
+    const last = page.at(-1);
+    return json(c, {
+      contract: WORKSPACE_APP_CONTRACT,
+      tenant_scope: user.tenantSlug,
+      runs: page.map(row => ({
+        id: row.id,
+        conversation_id: row.conversation_id,
+        conversation_title: row.conversation_title,
+        conversation_agent: row.conversation_agent,
+        state: row.state,
+        cancel_requested: row.cancel_requested === 1,
+        error_code: row.error_code,
+        started_at: row.started_at,
+        heartbeat_at: row.heartbeat_at,
+        finished_at: row.finished_at,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      })),
+      next_before: rows.results.length > limit && last ? `${last.created_at}.${last.id}` : null,
+    });
+  });
+
   app.get("/api/client/workspace/runs/:runId", async c => {
     onlyQuery(c, []);
     return json(c, await getRun(c.env.DB, user, c.req.param("runId")));
+  });
+
+  // Stored event history as JSON for the persistent activity timeline and
+  // receipts/sources panel. Reads only what the executor already stored.
+  app.get("/api/client/workspace/runs/:runId/history", async c => {
+    const params = onlyQuery(c, ["after", "limit"]);
+    const afterRaw = params.get("after") ?? "0";
+    const after = Number(afterRaw);
+    if (!Number.isSafeInteger(after) || after < 0) throw new WorkspaceError("Invalid after cursor", 400);
+    const rawLimit = limitOf(params);
+    const limit = rawLimit === undefined ? 200 : rawLimit;
+    if (limit < 1 || limit > 200) throw new WorkspaceError("Invalid limit", 400);
+    const run = await getRun(c.env.DB, user, c.req.param("runId"));
+    const rows = await readRunEvents(c.env.DB, run.id, after, limit + 1);
+    const page = rows.slice(0, limit);
+    const events = page.map(row => {
+      let payload: unknown;
+      try { payload = JSON.parse(row.payload || "{}"); } catch { payload = {}; }
+      return {
+        seq: row.seq,
+        type: row.type,
+        payload: payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {},
+        created_at: row.created_at,
+      };
+    });
+    return json(c, {
+      contract: WORKSPACE_APP_CONTRACT,
+      tenant_scope: user.tenantSlug,
+      run,
+      events,
+      next_after: rows.length > limit ? page.at(-1)?.seq ?? null : null,
+    });
+  });
+
+  // Confirm a task proposal that is stored on this run. The proposal payload
+  // comes from the stored event, never from the client; the existing
+  // owner-task contract performs and deduplicates the actual task record.
+  app.post("/api/client/workspace/runs/:runId/tasks", async c => {
+    const body = await readJson(c);
+    if (Object.keys(body).some(key => key !== "event_seq")) throw new WorkspaceError("Unsupported field", 400);
+    const seq = body.event_seq;
+    if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) throw new WorkspaceError("Invalid event_seq", 400);
+    const run = await getRun(c.env.DB, user, c.req.param("runId"));
+    const event = await c.env.DB.prepare(`SELECT seq,payload FROM workspace_run_events
+      WHERE run_id = ? AND seq = ? AND type = 'task.proposed'`).bind(run.id, seq)
+      .first<{ seq: number; payload: string }>();
+    if (!event) throw new WorkspaceError("Task proposal not found", 404);
+    let proposal: Record<string, unknown>;
+    try { proposal = JSON.parse(event.payload || "{}") as Record<string, unknown>; } catch { proposal = {}; }
+    const action = proposal.action;
+    if (action !== "start" && action !== "retry") throw new WorkspaceError("Task proposal is incomplete", 409);
+    if (action === "start" && (typeof proposal.skill !== "string" || typeof proposal.brief !== "string")) {
+      throw new WorkspaceError("Task proposal is incomplete", 409);
+    }
+    if (action === "retry" && typeof proposal.id !== "string") throw new WorkspaceError("Task proposal is incomplete", 409);
+    const actor = { channel: "dashboard" as const, sender: user.id, role: c.get("role"), conversationId: run.conversation_id };
+    try {
+      const receipt = action === "start"
+        ? await startOwnerTask(c.env, user.tenantSlug, actor, proposal.skill, proposal.brief)
+        : await retryOwnerTask(c.env, user.tenantSlug, actor, proposal.id as string);
+      if (!receipt) throw Error("task_not_queued");
+      const queue = (c.env as WorkspaceEnv & { BACKGROUND_QUEUE?: { send(message: unknown): Promise<void> } }).BACKGROUND_QUEUE;
+      if (receipt.state === "queued" && queue) {
+        const delivery = queue.send({ type: "company_task", tenantSlug: user.tenantSlug, taskId: receipt.id })
+          .catch(error => console.warn("workspace_task_queue_unavailable", { runId: run.id, name: error instanceof Error ? error.name : "unknown" }));
+        try { c.executionCtx.waitUntil(delivery); } catch { void delivery; }
+      }
+      return json(c, {
+        contract: WORKSPACE_APP_CONTRACT,
+        task: {
+          id: receipt.id,
+          label: receipt.label,
+          state: receipt.state,
+          stateLabel: receipt.stateLabel,
+          failure_code: receipt.failure_code,
+          failureLabel: receipt.failureLabel,
+          delivery_id: receipt.delivery_id,
+          touched: receipt.touched,
+        },
+      }, 201);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      if (reason === "forbidden") throw new WorkspaceError("Forbidden", 403);
+      if (reason === "invalid_task" || reason === "invalid_task_id" || reason === "invalid_task_skill") {
+        throw new WorkspaceError("Task proposal is invalid", 400);
+      }
+      if (reason === "retry_not_allowed" || reason === "retry_not_queued" || reason === "task_not_queued") {
+        throw new WorkspaceError("Task action is not available for this task", 409);
+      }
+      console.warn("workspace_task_action_failed", { runId: run.id, name: error instanceof Error ? error.name : "unknown" });
+      throw new WorkspaceError("Task action failed", 409);
+    }
   });
 
   app.post("/api/client/workspace/runs/:runId/cancel", async c => {

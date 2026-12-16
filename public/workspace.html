@@ -13,7 +13,7 @@
   <a class="skip-link" href="#main-content" data-i18n="skip">تخطي إلى المحتوى</a>
   <div class="app-shell">
     <header class="app-topbar">
-      <button class="ws-btn app-menu" id="menu-toggle" data-size="icon" data-variant="ghost" aria-label="القائمة" aria-expanded="false" data-i18n-aria="menu">
+      <button class="ws-btn app-menu" id="menu-toggle" data-size="icon" data-variant="ghost" aria-label="القائمة" aria-expanded="false" aria-controls="sidebar" data-i18n-aria="menu">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <a class="app-brand" href="/workspace">
@@ -22,8 +22,8 @@
       </a>
       <div class="app-top-actions">
         <span class="ws-badge" data-tone="brand" id="tenant-badge" dir="auto" hidden></span>
-        <button class="ws-btn" data-size="sm" data-variant="secondary" id="lang-toggle" type="button">EN</button>
-        <button class="ws-btn" data-size="icon" data-variant="ghost" id="theme-toggle" type="button" aria-label="المظهر">
+        <button class="ws-btn" data-size="sm" data-variant="secondary" id="lang-toggle" type="button" data-i18n-aria="langToggle">EN</button>
+        <button class="ws-btn" data-size="icon" data-variant="ghost" id="theme-toggle" type="button" aria-label="المظهر" data-i18n-aria="theme">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
         </button>
         <a class="ws-btn" data-size="sm" data-variant="ghost" href="/client" data-i18n="portal">البوابة</a>
@@ -32,9 +32,9 @@
     </header>
 
     <div class="app-body">
-      <aside class="app-sidebar" id="sidebar" aria-label="مساحة العمل">
-        <nav class="app-nav" id="app-nav" aria-label="الأقسام"></nav>
-        <section class="conversation-rail" id="conversation-rail" aria-label="المحادثات" hidden></section>
+      <aside class="app-sidebar" id="sidebar" aria-label="مساحة العمل" data-i18n-aria="workspace">
+        <nav class="app-nav" id="app-nav" aria-label="الأقسام" data-i18n-aria="navSections"></nav>
+        <section class="conversation-rail" id="conversation-rail" aria-label="المحادثات" data-i18n-aria="conversations" hidden></section>
         <p class="app-sidebar-note" id="sidebar-note" data-i18n="privacyNote">
           كل محادثة خاصة بصاحبها داخل المنشأة. لا تُشارك ذاكرة المالك أو المنشأة الأخرى معك.
         </p>

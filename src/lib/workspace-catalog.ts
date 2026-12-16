@@ -61,6 +61,29 @@ function agentAvailability(profile: AgentProfile, capabilities: Awaited<ReturnTy
   return { status: "unavailable" as const, reason: "unverified" };
 }
 
+/** Known profile ids only; profiles are responsibilities on the one Mizan runtime. */
+export function isWorkspaceAgentId(value: string): boolean {
+  return AGENT_PROFILES.some(profile => profile.id === value);
+}
+
+/**
+ * Check whether a conversation may be created with this agent profile.
+ * `mizan` is the always-available default; every other profile is resolved
+ * through the same real capability discovery used by the catalog.
+ */
+export async function workspaceAgentAvailability(
+  env: WorkspaceEnv, user: SessionUser, role: OwnerRole, agentId: string,
+): Promise<{ status: "available" | "unavailable"; reason: string | null }> {
+  if (!isWorkspaceAgentId(agentId)) return { status: "unavailable", reason: "unknown_agent" };
+  if (agentId === "mizan") return { status: "available", reason: null };
+  const catalog = await workspaceCatalog(env, user, role);
+  if (catalog.source_status !== "available") return { status: "unavailable", reason: catalog.source_status };
+  const agent = catalog.agents.find(entry => entry.id === agentId);
+  return agent
+    ? { status: agent.status === "available" ? "available" : "unavailable", reason: agent.reason ?? null }
+    : { status: "unavailable", reason: "unknown_agent" };
+}
+
 export async function workspaceCatalog(env: WorkspaceEnv, user: SessionUser, role: OwnerRole) {
   const actor = { channel: "dashboard", sender: user.id, role, conversationId: "owner:" + user.id };
   const context = await buildRuntimeContext(env, user.tenantSlug, actor);

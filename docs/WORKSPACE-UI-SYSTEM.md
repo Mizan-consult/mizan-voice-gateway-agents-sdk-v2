@@ -144,6 +144,40 @@ legacy Glass Box Operation list. Legacy call/task detail panels may keep using
 - Unknown ids, other tenants' ids and guessed ids all read as the same
   "unavailable" state (the API returns 404 for all of them).
 
+## Workspace application shell (`public/js/workspace-app.js`)
+
+`public/workspace.html` + `public/js/workspace-app.js` +
+`public/css/workspace-app.css` implement the authenticated `/workspace`
+application with the same tokens and primitives:
+
+- **Shell/navigation:** route hash (`#home`, `#chat`, `#search`, `#tasks`,
+  `#glassbox`, `#files`, `#knowledge`, `#tools`, `#skills`, `#agents`,
+  `#memory`, `#voice`, `#settings`), bilingual Arabic RTL / English LTR labels
+  via `data-i18n` and `data-i18n-aria`, and a mobile drawer (`aria-controls`,
+  `aria-expanded`, focus trap, Escape close with focus restore, `inert` main).
+- **Chat:** catalog-driven agent selector (unavailable agents disabled with
+  their reason; shared-runtime note), conversation agent badge, messages,
+  run notice, activity timeline (`timeline activity-list`) with evidence chips
+  and task-proposal confirmation actions, idempotent send retry reusing
+  `client_message_id`, explicit cancel and reconnect state. Run history is
+  hydrated from stored events (`/runs/:id/history`) and live updates come from
+  stored-event SSE.
+- **Tasks:** owner-scoped chat run list with state filter and "load more"
+  keyset pagination, run detail (`kv`, stored activity/task actions) beside
+  the existing unified execution record and Glass Box evidence.
+- **Search / Knowledge:** debounced text search with scope select, stale
+  response guard and explicit "text mode, not semantic" copy; knowledge list
+  with add/edit forms. Delete and upload are displayed as unsupported.
+- **Files:** artifact list with source availability chips, "load more",
+  detail pane with metadata/checksum/source/verification, sandboxed card and
+  preview iframes (`sandbox=""`, `referrerpolicy="no-referrer"`), text preview
+  via `<pre>` + `textContent`, email delivery form only when supported, and an
+  explicit "file upload not available" notice.
+- **States and a11y:** `role="status"`/`aria-live` for loading and run state,
+  `role="alert"` for failures, visible `:focus-visible` rings, 44px coarse
+  pointer targets, `dir="auto"` text inputs, LTR isolation for ids/emails, and
+  logical properties for RTL/LTR layout.
+
 ## Extension slots for the other workstreams
 
 - **Glass Box**: new status, recovery, evidence and source-state codes render
@@ -159,10 +193,12 @@ legacy Glass Box Operation list. Legacy call/task detail panels may keep using
   `allow-same-origin`, and artifact HTML is never injected into the origin.
   Download links point at the authenticated, tenant-scoped `/content` route and
   email delivery only exists when the reference says it is supported.
-- **Streaming**: the support conversation polls (5s) and states that. If a
-  streaming endpoint is added, render partial text in `.ws-turn` with an explicit
-  "streaming" indicator and reconcile with the stored message; do not fake token
-  streaming.
+- **Streaming**: the `/workspace` chat consumes the stored-event SSE stream
+  (`/api/client/workspace/runs/:id/events`) with `Last-Event-ID`/`after`
+  resume and sequence deduplication; it hydrates stored history on open and
+  reconciles the final message from storage, showing explicit
+  working/reconnecting/failed/cancelled states. The support conversation polls
+  (5s) and states that. Do not add simulated progress or fake token streaming.
 
 ## Accessibility
 
@@ -177,8 +213,15 @@ legacy Glass Box Operation list. Legacy call/task detail panels may keep using
 
 ## Not supported (shown honestly)
 
-- No server push or SSE; no live token streaming in the workspace chat.
+- The support conversation has no server push/SSE and polls instead; the
+  `/workspace` chat uses stored-event SSE with explicit reconnect, never
+  invented progress.
 - No approval action from the Glass Box record view.
+- No knowledge delete or document upload in the Workspace UI; no artifact
+  upload (files come from executed tasks/messages).
 - No PDF, image or audio rendering inside the artifact card; HTML artifacts
   render only through the sandboxed `/preview` frame, never in the app origin.
+- Email delivery reports provider acceptance only; recipient delivery is not
+  claimed, and the control is absent when the reference says email is
+  unsupported.
 - No client-side call recording or caller microphone storage.
