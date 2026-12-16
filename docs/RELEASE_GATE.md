@@ -1,11 +1,18 @@
 # Automated release gate
 
+> Historical note (2026-12-16): the old test suite and its automated workflows
+> are retired. The current `package.json` has no `release:gate` script; the
+> active `.github/workflows/deploy.yml` validation runs `npm run build` (Wrangler
+> dry-run bundle), and production deployment follows the existing read-only
+> production schema readiness check. The historical gate description below is
+> retained for context only.
+
 The previous CI gate checked for historical evidence filenames instead of using
 successful CI checks. It also required SIP/PBX and payment verification for a
 browser-only release, and an ignored staging configuration that was absent in CI.
 This blocked deployment even when TypeScript, tests and the bundle had passed.
 
-`npm run release:gate` now runs, in order:
+Historically, `npm run release:gate` ran, in order:
 
 1. `npm run typecheck`
 2. `npm test`

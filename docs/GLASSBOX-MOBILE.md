@@ -12,5 +12,26 @@ Commit 6911a332b0ad947cbfbe1fd12165e1723202e159 introduced cellular admission de
 - Call duration is server-session duration, not PSTN billed duration. No historical heartbeat snapshots or physical answer/playback evidence inferred.
 - Future gated transcripts require a documented notice and lawful processing basis, tenant policy, trusted per-call evidence, redaction and deletion/retention design, with revocation; never infer permission from device enrollment, contact consent or caller number.
 
+## Outcome classification (2026-12-16)
+
+Mobile call evidence also returns `outcome_classification`, kept separate from
+business/provider evidence:
+
+- `completed`: server session only (`end_reason='completed'`), never proof of a
+  CRM/Desk/business action.
+- `failed`: abandoned/failed/error server outcome or explicit device
+  `provider_error` event; a normal caller hangup stays `caller_hung_up`.
+- `callback`: server handoff flag or device `handoff_requested`; callback review
+  only, not transfer and not proof of contact.
+- `transfer`: reserved for verified live-transfer evidence; live transfer is not
+  implemented, so `transfer_status` stays `not_implemented` and
+  `transfer_verified` / `business_action_verified` stay `false`.
+- `unknown`: unavailable, conflicting, legacy or unclassifiable sources.
+
+The Glass Box call panel renders this classification with an explicit note that
+live human transfer is not implemented and the label does not prove a business
+action. Proof: `node --import ./tests/ts-register.mjs --test tests/test-call-cycle.test.mjs`.
+See [Dummy test-call cycle](CALL_CYCLE.md).
+
 ## Boundaries
 This PR changes only Glass Box read projection/UI and docs. No live voice transport, provider, receipt producer, billing, device registry, workflow, schema or deployment change. No canonical ID mapping added. Authentication and tenant authorization remain in existing Glass Box API. Missing optional source is unavailable, not zero. Device event free-form detail/outcome, credentials and reasoning are not selected. Optional outgoing TTS archive remains as-is and disabled by default.

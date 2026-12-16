@@ -168,17 +168,26 @@ not prerequisites for testing these three connectors.
 
 ## Verification
 
-`npm run test:zoho` exercises real SQLite migrations, encrypted credentials, OAuth
-renewal/cache/rejection, region checks, tenant isolation, actual Worker auth/routes,
-CRM/Desk writes and reconciliation, duplicate prevention, and the actual Bookings
-execution path with mocked provider I/O. `npm run test:zoho:browser` tests the real
-portal/auth/API/SQLite with mocked provider transport in Chromium.
+The historical `npm run test:zoho` and `npm run test:zoho:browser` scripts
+described in older revisions are retired and are not present in the current
+`package.json`. Current focused checks are:
 
-The dedicated **Zoho integration checks** workflow runs typecheck, Zoho tests,
-asset verification, an isolated Wrangler dry-run and browser acceptance. The
-existing production release gate is unchanged in strength. On the main baseline,
-its unrelated clip test fails (`s01_t3 !== s01`), addressed separately by PR #37.
-See [verification evidence](evidence/zoho-integrations-2026-11-21.json).
+```sh
+npm run typecheck
+npm run build
+node --import ./tests/ts-register.mjs --test tests/test-call-cycle.test.mjs
+node --import ./tests/ts-register.mjs --test tests/zoho-owner-execution.test.mjs tests/zoho-billing-scope.test.mjs
+```
+
+`tests/test-call-cycle.test.mjs` applies real migrations to isolated SQLite D1
+and mocks only provider HTTP. It proves one dummy CRM record and one dummy Desk
+record, receipt replay without duplicate writes, separate `completed` / `failed`
+/ `callback` / no-transfer classification, tenant isolation, and privacy-safe
+Glass Box execution/call evidence. The owner-execution and billing-scope tests
+cover the remaining CRM/Desk and billing authorization/receipt paths. The old
+`evidence/zoho-integrations-2026-11-21.json` entry is historical evidence, not a
+current release gate. See [Dummy test-call cycle](CALL_CYCLE.md) for the full
+flow and entry points.
 
 ## Official references checked
 

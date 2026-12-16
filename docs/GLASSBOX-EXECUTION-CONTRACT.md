@@ -131,7 +131,7 @@ tenant override from a body or query string.
 | `glassbox-events.ts` | `local-1` payload: tenant, product, operation/interaction IDs, state, outcome, timestamp | No transcript, prompt, tool argument, credential or PII. The payload is not projected by the workspace reader. Kept unchanged. |
 | `tracing.ts` | Langfuse span attributes | Before this change the writer accepted arbitrary attributes from call sites; today's call sites are metadata-only, but the boundary was trust-based. Now `sanitizeTraceAttributes` allowlists keys and values, so a future call site cannot export prompt text, tool arguments or provider payloads. |
 | `operational-metrics.ts` | Latency percentiles | Numeric only. |
-| `glassbox-mobile.ts` | Whitelisted device event types, device status, server outcome counters | Never selects `detail`/`outcome`, device secrets or the raw admission IP key. |
+| `glassbox-mobile.ts` | Whitelisted device event types, device status, server outcome counters, conservative `outcome_classification` | Never selects `detail`/`outcome`, device secrets or the raw admission IP key. `completed` is server-session only, `callback` is review-only, `transfer_status` stays `not_implemented`, and `business_action_verified` stays `false`. See [Dummy test-call cycle](CALL_CYCLE.md). |
 | `glassbox-tts.ts` | Optional outgoing Mizan TTS frames | Tenant-policy gated, no caller microphone audio, no regeneration. |
 | `background.ts` | `call_turns.transcript_redacted` | Stored through `redactPII`; Glass Box withholds cellular and conflicting-channel transcripts. |
 

@@ -78,6 +78,8 @@ the end button and iframe removal release their reservations.
   not add a destructive job that periodically deletes call history or pending
   Zoho operations. Check the actual deployed trigger after an authorized rollout.
 
-This PR is separate from Zoho integration #38 and clip repair #37. The existing
-release gate still encounters the baseline clip regression until #37 is applied;
-the dedicated lifecycle workflow verifies this patch without weakening that gate.
+This PR is separate from Zoho integration #38 and clip repair #37. The historical
+release gate and lifecycle workflow described above are retired. Current focused
+checks are `npm run typecheck`, `npm run build`, and the targeted tests documented
+in [Dummy test-call cycle](CALL_CYCLE.md), including idempotent `end_session`
+close handling and provider receipt replay.
