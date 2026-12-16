@@ -13,9 +13,9 @@ const date = (iso: string) => iso.replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC')
 
 const kindLabels: Record<ExecutionKind, string> = { tool: 'أداة', task: 'مهمة', queue: 'طابور', subagent: 'وكيل فرعي' };
 const statusLabels: Record<ExecutionStatus, string> = {
-  pending: 'بانتظار', running: 'قيد التنفيذ', awaiting_approval: 'بانتظار الموافقة',
-  awaiting_delivery: 'بانتظار التسليم', succeeded: 'نجح', failed: 'فشل', blocked: 'متوقف',
-  cancelled: 'ملغي', unknown: 'غير مؤكد',
+  pending: 'بانتظار', attempted: 'محاولة مسجلة', running: 'قيد التنفيذ', awaiting_approval: 'بانتظار الموافقة',
+  awaiting_delivery: 'بانتظار التسليم', succeeded: 'نجح', failed: 'فشل', uncertain: 'غير مؤكدة',
+  blocked: 'متوقف', cancelled: 'ملغي', unknown: 'غير معروف',
 };
 const recoveryLabels: Record<ExecutionRecovery, string> = {
   retryable: 'قابلة لإعادة المحاولة', terminal: 'نهائية', manual_review: 'تحتاج مراجعة',
@@ -27,7 +27,7 @@ const receiptLabels: Record<ReceiptState, string> = {
 };
 const sourceLabels: Record<SourceState, string> = { available: 'متاح', unavailable: 'غير متاح', partial: 'جزئي' };
 const outcomeLabels: Record<string, string> = {
-  queued: 'في الانتظار', running: 'جارٍ التنفيذ', awaiting_review: 'بانتظار المراجعة',
+  queued: 'في الانتظار', execution_claimed: 'تم تسجيل المطالبة بالتنفيذ', running: 'جارٍ التنفيذ', awaiting_review: 'بانتظار المراجعة',
   approved_local_output: 'ناتج محلي معتمد؛ لم يُسلّم', publishing: 'جارٍ النشر',
   delivery_confirmed: 'تسليم مؤكد من المزود', delivery_unverified: 'التسليم غير مؤكد',
   execution_failed: 'تعذر التنفيذ', execution_timeout: 'انتهت المهلة', empty_result: 'ناتج فارغ',
@@ -83,6 +83,8 @@ export function executionPanel(result: ExecutionEvidence, options: { admin: bool
     + '<section><h2>تغطية المصادر</h2><ul>' + sources + '</ul>'
     + '<p>«غير متاح» يعني أن المصدر تعذر قراءته، وليس صفرًا.</p></section>'
     + '<section><h2>الأحداث</h2><ul>' + (cards || '<li>لا توجد أحداث مطابقة في المصادر المتاحة.</li>') + '</ul>'
-    + (result.truncated ? '<p>تظهر أحدث الأحداث فقط؛ استخدم المعرّف أو الوقت لتصفية أقدمها.</p>' : '')
+    + (result.next_cursor
+      ? '<p>' + link(path + '?' + new URLSearchParams({ ...(options.admin ? { tenant: options.tenant } : {}), exec_kind: options.kind, cursor: result.next_cursor }).toString(), 'الصفحة التالية (أقدم)') + '</p>'
+      : result.truncated ? '<p>تظهر أحدث الأحداث فقط؛ استخدم المعرّف أو الوقت لتصفية أقدمها.</p>' : '')
     + '</section></main></html>';
 }

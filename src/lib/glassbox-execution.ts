@@ -19,11 +19,13 @@ export const EXECUTION_SCHEMA_VERSION = 'glassbox.execution.v1' as const;
 export type ExecutionKind = 'tool' | 'task' | 'queue' | 'subagent';
 export type ExecutionStatus =
   | 'pending'
+  | 'attempted'
   | 'running'
   | 'awaiting_approval'
   | 'awaiting_delivery'
   | 'succeeded'
   | 'failed'
+  | 'uncertain'
   | 'blocked'
   | 'cancelled'
   | 'unknown';
@@ -70,12 +72,15 @@ export interface ExecutionEvidence {
   source_status: Record<ExecutionKind, SourceState>;
   events: ExecutionEvent[];
   truncated: boolean;
+  /** Opaque, tenant+filter scoped cursor for the next older page; null when not truncated. */
+  next_cursor: string | null;
 }
 
 export interface ExecutionQuery {
   kind?: ExecutionKind | 'all';
   id?: string | null;
-  before?: number;
+  before?: number | null;
+  cursor?: string | null;
   limit?: number;
 }
 
@@ -83,11 +88,13 @@ export interface ExecutionQuery {
 // verified; it never implies the business outcome reached the recipient.
 export const STATUS_SEMANTICS: Record<ExecutionStatus, string> = {
   pending: 'Accepted but not started; waiting for a worker, provider or approval window.',
+  attempted: 'An attempt or durable claim was recorded, but no start or terminal result is proven.',
   running: 'Claimed or in flight. No terminal result is asserted.',
   awaiting_approval: 'Local execution produced a result that needs an owner decision.',
   awaiting_delivery: 'Approved locally but not yet published or sent.',
   succeeded: 'The execution step finished and, where applicable, a provider receipt exists.',
   failed: 'Execution failed or a receipt could not be reconciled.',
+  uncertain: 'An external side effect may exist, or the receipt is missing/mismatched. Reconcile before retrying.',
   blocked: 'Cannot start because a required executor or configuration is missing.',
   cancelled: 'Rejected or cancelled before completion.',
   unknown: 'The stored state is missing, conflicting or not verifiable.',
@@ -261,6 +268,38 @@ async function stableId(prefix: 'evt' | 'trc', ...parts: string[]): Promise<stri
   return prefix + '_' + Array.from(new Uint8Array(bytes).slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+const CURSOR_PREFIX = 'gbxc1_';
+
+export interface ExecutionCursorPoint {
+  occurred_at: string;
+  event_id: string;
+}
+
+/**
+ * Opaque keyset cursor. It is scoped to the authenticated tenant and the
+ * requested kind/filter; a cursor replayed under another tenant or kind is
+ * rejected. The cursor is only a pagination hint and never grants access.
+ */
+export function decodeExecutionCursor(cursor: string, tenant: string, kind: ExecutionKind | 'all'): ExecutionCursorPoint | null {
+  if (typeof cursor !== 'string' || !cursor.startsWith(CURSOR_PREFIX) || cursor.length > 512) return null;
+  try {
+    const body = cursor.slice(CURSOR_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = body + '='.repeat((4 - body.length % 4) % 4);
+    const parsed = JSON.parse(atob(padded)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    if (parsed.v !== 1 || parsed.t !== tenant || parsed.k !== kind) return null;
+    if (typeof parsed.o !== 'string' || !ISO.test(parsed.o) || typeof parsed.e !== 'string' || !EVENT_ID.test(parsed.e)) return null;
+    return { occurred_at: parsed.o, event_id: parsed.e };
+  } catch {
+    return null;
+  }
+}
+
+export function encodeExecutionCursor(tenant: string, kind: ExecutionKind | 'all', point: ExecutionCursorPoint): string {
+  const raw = JSON.stringify({ v: 1, t: tenant, k: kind, o: point.occurred_at, e: point.event_id });
+  return CURSOR_PREFIX + btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '');
+}
+
 function iso(seconds: unknown): string | null {
   return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 && seconds < 4_102_444_800
     ? new Date(seconds * 1000).toISOString()
@@ -288,10 +327,10 @@ function taskState(state: string, failure: string | null, delivery: string | nul
     case 'review': return { status: 'awaiting_approval', outcome: 'awaiting_review', recovery: 'not_applicable', evidence: 'complete', receipt: 'none' };
     case 'approved': return { status: 'awaiting_delivery', outcome: 'approved_local_output', recovery: 'not_applicable', evidence: 'complete', receipt: 'none' };
     case 'publishing': return { status: 'running', outcome: 'publishing', recovery: 'unknown', evidence: 'partial', receipt: 'unverified' };
-    case 'check_delivery': return { status: 'unknown', outcome: 'delivery_unverified', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
+    case 'check_delivery': return { status: 'uncertain', outcome: 'delivery_unverified', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
     case 'published': return delivery
       ? { status: 'succeeded', outcome: 'delivery_confirmed', recovery: 'not_applicable', evidence: 'complete', receipt: 'accepted' }
-      : { status: 'unknown', outcome: 'delivery_unverified', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
+      : { status: 'uncertain', outcome: 'delivery_unverified', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
     case 'failed': {
       const retryable = failure === 'execution_timeout' || failure === 'execution_failed' || failure === 'empty_result';
       return { status: 'failed', outcome: failure === 'execution_timeout' ? 'timed_out' : failure === 'empty_result' ? 'empty_result' : 'execution_failed', recovery: retryable ? 'retryable' : 'manual_review', evidence: 'complete', receipt: 'none' };
@@ -411,7 +450,7 @@ async function queueEvents(db: D1Database, tenant: string, before: number, limit
       product: 'voice',
       kind: 'queue',
       operation: 'queue.background.' + String(row.event_type),
-      status: processed ? 'succeeded' : exhausted ? 'failed' : 'pending',
+      status: processed ? 'succeeded' : exhausted ? 'failed' : attempts ? 'attempted' : 'pending',
       outcome_code: processed ? 'processed' : exhausted ? 'retry_exhausted' : attempts ? 'retry_scheduled' : 'queued',
       recovery: processed ? 'not_applicable' : exhausted ? 'manual_review' : 'retryable',
       occurred_at: occurred,
@@ -437,16 +476,29 @@ function toolState(state: string, expired: boolean, exportStatus: string | null,
       const verified = exportStatus === 'confirmed' && !!exportId && (actionId === null || actionId === exportId);
       return verified
         ? { status: 'succeeded', outcome: 'receipt_confirmed', recovery: 'not_applicable', evidence: 'complete', receipt: 'confirmed' }
-        : { status: 'unknown', outcome: 'receipt_mismatch', recovery: 'manual_review', evidence: 'partial', receipt: exportStatus ? 'unverified' : 'none' };
+        : { status: 'uncertain', outcome: 'receipt_mismatch', recovery: 'manual_review', evidence: 'partial', receipt: exportStatus ? 'unverified' : 'none' };
     }
-    case 'unconfirmed': return { status: 'unknown', outcome: 'reconciliation_required', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
+    case 'unconfirmed': return { status: 'uncertain', outcome: 'reconciliation_required', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
     case 'failed': return { status: 'failed', outcome: 'execution_failed', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
     case 'cancelled': return { status: 'cancelled', outcome: 'cancelled', recovery: 'terminal', evidence: 'complete', receipt: 'none' };
     default: return { status: 'unknown', outcome: 'unknown_state', recovery: 'unknown', evidence: 'partial', receipt: 'unavailable' };
   }
 }
 
-async function toolEvents(db: D1Database, tenant: string, before: number, limit: number): Promise<ExecutionEvent[]> {
+function integrationActionState(state: string, externalId: string | null): TaskState {
+  switch (state) {
+    case 'pending': return { status: 'attempted', outcome: 'execution_claimed', recovery: 'unknown', evidence: 'partial', receipt: 'none' };
+    case 'confirmed':
+      return externalId
+        ? { status: 'succeeded', outcome: 'receipt_confirmed', recovery: 'not_applicable', evidence: 'complete', receipt: 'confirmed' }
+        : { status: 'uncertain', outcome: 'receipt_missing', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
+    case 'failed': return { status: 'failed', outcome: 'execution_failed', recovery: 'retryable', evidence: 'complete', receipt: 'none' };
+    case 'uncertain': return { status: 'uncertain', outcome: 'reconciliation_required', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
+    default: return { status: 'unknown', outcome: 'unknown_state', recovery: 'unknown', evidence: 'partial', receipt: 'unavailable' };
+  }
+}
+
+async function toolEvents(db: D1Database, tenant: string, before: number, limit: number): Promise<{ events: ExecutionEvent[]; integrationAvailable: boolean }> {
   const now = Math.floor(Date.now() / 1000);
   const actions = (await db.prepare(`SELECT a.id,a.session_id,a.conversation_id,a.service,a.state,a.external_id,a.expires_at,a.updated_at,
       z.status AS export_status, z.external_id AS export_external_id
@@ -505,7 +557,7 @@ async function toolEvents(db: D1Database, tenant: string, before: number, limit:
       product: 'voice',
       kind: 'tool',
       operation: 'tool.' + String(row.service) + '.export',
-      status: confirmed ? (receipt ? 'succeeded' : 'unknown') : 'running',
+      status: confirmed ? (receipt ? 'succeeded' : 'uncertain') : 'running',
       outcome_code: confirmed ? (receipt ? 'receipt_confirmed' : 'receipt_missing') : 'export_pending',
       recovery: confirmed ? (receipt ? 'not_applicable' : 'manual_review') : 'unknown',
       occurred_at: occurred,
@@ -517,14 +569,64 @@ async function toolEvents(db: D1Database, tenant: string, before: number, limit:
       redactions: [],
     });
   }
-  return events;
+  let integrationAvailable = true;
+  try {
+    // Generic external integration action ledger. One logical action per
+    // (tenant, provider, idempotency_key): retries mutate the same row, so
+    // state events share a trace and never produce a second receipt ref.
+    const integrations = (await db.prepare(`SELECT provider,operation,idempotency_key,state,external_id,updated_at
+      FROM integration_actions WHERE tenant_slug=? AND updated_at<=?
+      ORDER BY updated_at DESC,provider,idempotency_key LIMIT ?`).bind(tenant, before, limit).all<Row>()).results;
+    for (const row of integrations) {
+      const occurred = iso(row.updated_at);
+      const provider = typeof row.provider === 'string' && PROVIDER.test(row.provider) ? row.provider : null;
+      if (!occurred || !provider) continue;
+      const key = String(row.idempotency_key);
+      const externalId = row.state === 'confirmed' && typeof row.external_id === 'string' && RECEIPT_ID.test(row.external_id) ? row.external_id : null;
+      const state = integrationActionState(String(row.state), externalId);
+      const opCode = code(row.operation);
+      const operation = opCode && ('tool.' + provider + '.' + opCode).length <= 64 ? 'tool.' + provider + '.' + opCode : 'tool.' + provider + '.custom';
+      const receipt = state.receipt === 'confirmed' && externalId ? externalId : null;
+      events.push({
+        schema_version: EXECUTION_SCHEMA_VERSION,
+        event_id: await stableId('evt', 'integration', tenant, provider, key, String(row.state), String(row.updated_at), externalId ?? ''),
+        trace_id: await stableId('trc', 'integration', tenant, provider, key),
+        parent_event_id: null,
+        // No mizan.workspace.v1 kind exists for generic integration actions;
+        // the stable trace groups attempts without guessing a workspace id.
+        execution_id: null,
+        tenant_scope: tenant,
+        customer_scope: null,
+        product: 'company',
+        kind: 'tool',
+        operation,
+        status: state.status,
+        outcome_code: state.outcome,
+        recovery: state.recovery,
+        occurred_at: occurred,
+        evidence: state.evidence,
+        attempt: null,
+        provider: receipt
+          ? { provider, receipt_id: receipt, state: 'confirmed' }
+          : state.receipt === 'unverified'
+            ? { provider, receipt_id: null, state: 'unverified' }
+            : null,
+        result_refs: receipt ? [receipt] : [],
+        artifact_ids: [],
+        redactions: [],
+      });
+    }
+  } catch {
+    integrationAvailable = false;
+  }
+  return { events, integrationAvailable };
 }
 
 // ---------------------------------------------------------------------------
 // Authorization-aware reader
 // ---------------------------------------------------------------------------
 
-async function authorized(db: D1Database, user: SessionUser, admin: boolean, requestedTenant: string | null): Promise<string | null> {
+export async function glassboxTenantScope(db: D1Database, user: SessionUser, admin: boolean, requestedTenant: string | null): Promise<string | null> {
   const role = admin ? 'super_admin' : 'clinic_admin';
   if (user.role !== role) return null;
   // The tenant is the signed session's tenant. A requested tenant is only a
@@ -544,12 +646,17 @@ export async function executionEvidence(
   requestedTenant: string | null,
   query: ExecutionQuery = {},
 ): Promise<ExecutionEvidence | null> {
-  const tenant = await authorized(env.DB, user, admin, requestedTenant);
+  const tenant = await glassboxTenantScope(env.DB, user, admin, requestedTenant);
   if (!tenant) return null;
   const kind = query.kind ?? 'all';
   const limit = Number.isSafeInteger(query.limit) && query.limit! > 0 && query.limit! <= 200 ? query.limit! : 50;
-  const before = Number.isSafeInteger(query.before) && query.before! > 0 ? query.before! : Math.floor(Date.now() / 1000);
-  const fetchLimit = query.id ? 200 : Math.min(200, Math.max(limit * 4, 50));
+  const cursor = query.cursor ? decodeExecutionCursor(query.cursor, tenant, kind) : null;
+  if (query.cursor && !cursor) return null;
+  const cursorSeconds = cursor ? Math.floor(Date.parse(cursor.occurred_at) / 1000) : null;
+  const before = cursorSeconds !== null
+    ? cursorSeconds
+    : Number.isSafeInteger(query.before) && query.before! > 0 ? query.before! : Math.floor(Date.now() / 1000);
+  const fetchLimit = query.id || query.cursor ? 200 : Math.min(200, Math.max(limit * 5, 60));
   const source_status: Record<ExecutionKind, SourceState> = { tool: 'available', task: 'available', queue: 'available', subagent: 'available' };
   const events: ExecutionEvent[] = [];
   // Subagent rows are company tasks with a parent link, so one task read
@@ -567,8 +674,11 @@ export async function executionEvidence(
     // background_events has no tenant column, so processed history is partial.
     source_status.queue = 'partial';
   } catch { source_status.queue = 'unavailable'; }
-  try { events.push(...await toolEvents(env.DB, tenant, before, fetchLimit)); }
-  catch { source_status.tool = 'unavailable'; }
+  try {
+    const tools = await toolEvents(env.DB, tenant, before, fetchLimit);
+    events.push(...tools.events);
+    if (!tools.integrationAvailable) source_status.tool = 'partial';
+  } catch { source_status.tool = 'unavailable'; }
 
   const unique = new Map<string, ExecutionEvent>();
   for (const event of events) {
@@ -577,12 +687,22 @@ export async function executionEvidence(
     unique.set(event.event_id, event);
   }
   const sorted = [...unique.values()].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.event_id.localeCompare(a.event_id));
+  const remaining = cursor
+    ? sorted.filter(event => event.occurred_at < cursor.occurred_at
+      || (event.occurred_at === cursor.occurred_at && event.event_id < cursor.event_id))
+    : sorted;
+  const page = remaining.slice(0, limit);
+  const truncated = remaining.length > limit;
+  const last = page[page.length - 1];
   return {
     schema_version: EXECUTION_SCHEMA_VERSION,
     tenant_scope: tenant,
     generated_at: new Date().toISOString(),
     source_status,
-    events: sorted.slice(0, limit),
-    truncated: sorted.length > limit,
+    events: page,
+    truncated,
+    next_cursor: truncated && last
+      ? encodeExecutionCursor(tenant, kind, { occurred_at: last.occurred_at, event_id: last.event_id })
+      : null,
   };
 }

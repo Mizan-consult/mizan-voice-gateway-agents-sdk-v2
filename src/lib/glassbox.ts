@@ -1,7 +1,10 @@
 import { listTtsClips, getTtsClip } from './glassbox-tts';
 import { mobileCallEvidence } from './glassbox-mobile';
-import { executionEvidence, type ExecutionKind } from './glassbox-execution';
+import { executionEvidence, decodeExecutionCursor, type ExecutionKind } from './glassbox-execution';
 import { executionPanel } from './glassbox-execution-panel';
+import { improvementEvidence } from './glassbox-improvement';
+import { usageSummary, USAGE_PERIODS, type UsagePeriod } from './glassbox-usage';
+import { auditEvidence } from './glassbox-audit';
 import type { SessionUser } from './auth';
 import { redactPII } from './crypto';
 
@@ -173,17 +176,43 @@ export async function glassboxApi(req:Request,env:Env,user:SessionUser,admin:boo
  const execSuffix=url.pathname.split('/glassbox')[1];
  const executionPath=execSuffix==='/executions'?'json' as const:execSuffix==='/executions/workspace'?'panel' as const:null;
  if(executionPath){
-  if([...params.keys()].some(k=>!['tenant','exec_kind','id','before'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
+  if([...params.keys()].some(k=>!['tenant','exec_kind','id','before','cursor'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
   const requested=params.get('tenant');
   if(requested!==null&&(!admin||!/^[a-z0-9][a-z0-9-]{1,62}$/.test(requested)))return json({error:'Invalid tenant'},400);
-  const execKind=params.get('exec_kind')??'all',id=params.get('id'),before=Number(params.get('before')??Math.floor(Date.now()/1000));
-  if(!['all','tool','task','queue','subagent'].includes(execKind)||id!==null&&!validId(id)||!Number.isSafeInteger(before)||before<0)return json({error:'Invalid filter'},400);
+  const execKind=params.get('exec_kind')??'all',id=params.get('id'),cursor=params.get('cursor');
+  const beforeParam=params.get('before');
+  const before=beforeParam===null?undefined:Number(beforeParam);
+  if(!['all','tool','task','queue','subagent'].includes(execKind)||id!==null&&!validId(id)||(beforeParam!==null&&(!Number.isSafeInteger(before)||before!<0))||(cursor!==null&&beforeParam!==null))return json({error:'Invalid filter'},400);
+  const scopeTenant=admin?(requested??user.tenantSlug):user.tenantSlug;
+  if(cursor!==null&&!decodeExecutionCursor(cursor,scopeTenant,execKind as ExecutionKind|'all'))return json({error:'Invalid cursor'},400);
   try{
-   const result=await executionEvidence(env,user,admin,requested,{kind:execKind as ExecutionKind|'all',id,before,limit:100});
+   const result=await executionEvidence(env,user,admin,requested,{kind:execKind as ExecutionKind|'all',id,before:before??null,cursor,limit:100});
    if(!result)return json({error:'Forbidden'},403);
    if(executionPath==='json')return json(result);
-   return new Response(executionPanel(result,{admin,tenant:result.tenant_scope,kind:execKind,id,before}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
+   return new Response(executionPanel(result,{admin,tenant:result.tenant_scope,kind:execKind,id,before:before??Math.floor(Date.now()/1000)}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
   }catch{return json({source_status:'unavailable',events:null},503);}
+ }
+ const evidencePath=execSuffix==='/improvements'?'improvements':execSuffix==='/usage-summary'?'usage':execSuffix==='/audit'?'audit':null;
+ if(evidencePath){
+  const allowed=evidencePath==='usage'?['tenant','period']:evidencePath==='audit'?['tenant','before','limit']:['tenant'];
+  if([...params.keys()].some(k=>!allowed.includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
+  const requested=params.get('tenant');
+  if(requested!==null&&(!admin||!/^[a-z0-9][a-z0-9-]{1,62}$/.test(requested)))return json({error:'Invalid tenant'},400);
+  if(evidencePath==='improvements'){
+   const result=await improvementEvidence(env,user,admin,requested);
+   return result?json(result):json({error:'Forbidden'},403);
+  }
+  if(evidencePath==='usage'){
+   const period=(params.get('period')??'30d') as UsagePeriod;
+   if(!USAGE_PERIODS.includes(period))return json({error:'Invalid period'},400);
+   const result=await usageSummary(env,user,admin,requested,period);
+   return result?json(result):json({error:'Forbidden'},403);
+  }
+  const beforeParam=params.get('before'),limitParam=params.get('limit');
+  const before=beforeParam===null?undefined:Number(beforeParam),limit=limitParam===null?undefined:Number(limitParam);
+  if(beforeParam!==null&&(!Number.isSafeInteger(before)||before!<0)||limitParam!==null&&(!Number.isSafeInteger(limit)||limit!<1||limit!>200))return json({error:'Invalid filter'},400);
+  const result=await auditEvidence(env,user,admin,requested,{before:before??null,limit});
+  return result?json(result):json({error:'Forbidden'},403);
  }
  if([...params.keys()].some(k=>!['tenant','kind','id','q','before','clip'].includes(k))||[...params.keys()].some(k=>params.getAll(k).length!==1)||(!admin&&params.has('tenant')))return json({error:'Invalid query'},400);
  const slug=admin?(params.get('tenant')??user.tenantSlug):user.tenantSlug;

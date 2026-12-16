@@ -56,11 +56,13 @@ reported as fixed redaction labels, never copied.
 | Status | Meaning |
 |---|---|
 | `pending` | Accepted but not started; waiting for a worker, provider or approval window. |
+| `attempted` | A durable claim or attempt exists, but no start or terminal result is proven. |
 | `running` | Claimed or in flight. No terminal result is asserted. |
 | `awaiting_approval` | Local execution produced a result that needs an owner decision. |
 | `awaiting_delivery` | Approved locally but not yet published or sent. |
 | `succeeded` | The execution step finished and, where applicable, a provider receipt exists. |
 | `failed` | Execution failed or a receipt could not be reconciled. |
+| `uncertain` | An external side effect may exist, or the receipt is missing/mismatched. Reconcile before retrying. |
 | `blocked` | Cannot start because a required executor or configuration is missing. |
 | `cancelled` | Rejected or cancelled before completion. |
 | `unknown` | Stored state is missing, conflicting or not verifiable. |
@@ -103,7 +105,7 @@ message bodies and result text are never projected.
 | task | `company_tasks`, `company_audit` | Current state event plus lifecycle audit rows. `review` = awaiting approval, `approved` = awaiting delivery, `published` without `delivery_id` = unknown/unverified. |
 | subagent | `company_tasks.parent_id` | Child tasks are subagent executions; trace follows the parent chain up to 16 levels. No child rows exist until the backend writes `parent_id`; none are invented. |
 | queue | `voice_background_outbox`, `background_events` | Processed marker = succeeded. Attempts < 12 = retryable. Attempts >= 12 = failed/manual review. The cap mirrors `recoverCallJobs`. |
-| tool | `owner_business_actions`, `zoho_exports` | Owner action state joined to the same-connection-revision provider receipt. Confirmed action without a matching receipt = unknown/manual review. Actor, briefs and arguments are never selected. |
+| tool | `owner_business_actions`, `zoho_exports`, `integration_actions` | Owner action state joined to the same-connection-revision provider receipt. Confirmed action without a matching receipt = uncertain/manual review. Generic integration actions project provider/operation codes, idempotency-scoped traces and receipt refs only; request hashes, error bodies and arguments are never selected. Actor, briefs and arguments are never selected. |
 
 If a source query fails, `source_status[kind] = "unavailable"` and the other
 sources still return. Unavailable is not zero.
@@ -115,8 +117,25 @@ sources still return. Unavailable is not zero.
 - `GET .../executions/workspace` renders the self-contained panel.
 
 Query parameters: `exec_kind` (`all`, `tool`, `task`, `queue`, `subagent`),
-`id` (exact event, trace or execution ID), `before` (epoch seconds), `tenant` (admin
-selector only, must equal the session tenant).
+`id` (exact event, trace or execution ID), `before` (epoch seconds), `cursor`
+(opaque keyset cursor returned as `next_cursor`), `tenant` (admin selector only,
+must equal the session tenant). `cursor` and `before` are mutually exclusive.
+The cursor is scoped to the tenant and `exec_kind`; replay under another tenant
+or filter is rejected with `400`.
+
+Additive evidence endpoints (same authorization and tenant rule):
+
+- `GET .../glassbox/improvements` → `glassbox.improvement.v1` counts and codes
+  from the learning tables. Rule text, fingerprints, session IDs and reviewer
+  identities are never returned; `applied` is `not_recorded` because no table
+  records whether an approved learning reached live calls.
+- `GET .../glassbox/usage-summary?period=7d|30d|90d` →
+  `glassbox.usage.v1` numeric metrics with `confirmed`, `estimated` or
+  `unavailable` status. It is not a billing source: no prices or invoices.
+- `GET .../glassbox/audit?before=&limit=` → `glassbox.audit.v1` sanitized
+  `company_audit` records: pseudonymous `audit_id`, fixed actor role, task
+  execution link, state and time. Raw actor ids, briefs and results are never
+  returned.
 
 The tenant is always `SessionUser.tenantSlug` from the signed `__Host-`
 session. The reader re-checks current membership, role and tenant suspension.
@@ -129,7 +148,7 @@ tenant override from a body or query string.
 | Writer | What it emits | Finding |
 |---|---|---|
 | `glassbox-events.ts` | `local-1` payload: tenant, product, operation/interaction IDs, state, outcome, timestamp | No transcript, prompt, tool argument, credential or PII. The payload is not projected by the workspace reader. Kept unchanged. |
-| `tracing.ts` | Langfuse span attributes | Before this change the writer accepted arbitrary attributes from call sites; today's call sites are metadata-only, but the boundary was trust-based. Now `sanitizeTraceAttributes` allowlists keys and values, so a future call site cannot export prompt text, tool arguments or provider payloads. |
+| `tracing.ts` | Langfuse span attributes | Before this change the writer accepted arbitrary attributes from call sites; today's call sites are metadata-only, but the boundary was trust-based. Now `sanitizeTraceAttributes` allowlists keys and values, so a future call site cannot export prompt text, tool arguments or provider payloads. `executionTraceAttributes` exports only event/trace IDs and fixed codes. |
 | `operational-metrics.ts` | Latency percentiles | Numeric only. |
 | `glassbox-mobile.ts` | Whitelisted device event types, device status, server outcome counters, conservative `outcome_classification` | Never selects `detail`/`outcome`, device secrets or the raw admission IP key. `completed` is server-session only, `callback` is review-only, `transfer_status` stays `not_implemented`, and `business_action_verified` stays `false`. See [Dummy test-call cycle](CALL_CYCLE.md). |
 | `glassbox-tts.ts` | Optional outgoing Mizan TTS frames | Tenant-policy gated, no caller microphone audio, no regeneration. |
