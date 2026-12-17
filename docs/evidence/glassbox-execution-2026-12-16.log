@@ -1,0 +1,61 @@
+# Glass Box execution evidence - 2026-12-16
+Branch: work/glassbox-execution-evidence-20261216 (base main c5b7f43)
+
+## npm run typecheck
+exit=0
+
+## focused tests
+✔ every endpoint Voice calls exists in the commercial contract (1.593765ms)
+✔ listEntitlements sends the service token and the opaque tenant header (40.497653ms)
+✔ a response for another tenant is refused (0.724032ms)
+✔ malformed or partial responses are unavailable, never trusted (2.783786ms)
+✔ an error status or a network failure returns null (1.615266ms)
+✔ no configured origin or token means no call at all (0.299099ms)
+✔ a local slug is never sent as a commercial tenant id (1.068895ms)
+✔ listUsage and listGlassBoxEvents validate their item shapes (1.988912ms)
+✔ tool events: attempted, succeeded and uncertain come from stored rows, not from generated text (69.561608ms)
+✔ retries of one logical action share a trace and never create a second receipt (29.076395ms)
+✔ ordering and opaque cursor: pages are stable, non-overlapping and tenant/filter scoped (39.806188ms)
+✔ tenant isolation: A cannot see B rows, suspended tenants and wrong roles are denied (31.209273ms)
+✔ task lifecycle states map explicitly and generated output is not success (28.162138ms)
+✔ queue retries track attempts and exhausted work is manual review (39.590264ms)
+✔ unavailable sources are reported, never zero (36.31173ms)
+✔ improvement evidence exposes only counts and codes, never rule text or reviewer identities (59.610616ms)
+✔ usage summary separates stored, estimated and unavailable metrics without prices (40.117691ms)
+✔ sanitized audit keeps role and pseudonymous id, never the raw actor or brief (42.385836ms)
+✔ Langfuse boundary: only IDs and fixed codes pass; prompts, arguments and transcripts are dropped (1.580631ms)
+✔ no caller microphone audio source exists in the execution projections (124.331258ms)
+✔ schema fixture: voice recorded (3.119493ms)
+✔ schema fixture: standalone task (0.249054ms)
+✔ schema fixture: hub execution (0.29489ms)
+✔ schema fixture: legacy alias on wire (0.238375ms)
+✔ schema fixture: delivery missing evidence (0.414454ms)
+✔ schema fixture: accepted not delivered (0.174766ms)
+✔ schema fixture: recorded with delivery reference (0.329275ms)
+✔ schema fixture: interaction absent (0.1822ms)
+✔ schema fixture: failed with success code (1.452701ms)
+✔ schema fixture: confirmed delivery (0.315339ms)
+✔ authorization fixture: mapped tenant (0.247452ms)
+✔ authorization fixture: forged local slug (0.163775ms)
+✔ authorization fixture: mapping unavailable (0.136726ms)
+✔ a saved event carries only sanitized codes and its payload matches (32.210112ms)
+✔ an unmapped or mismatched tenant is never stored (37.136698ms)
+✔ tenant isolation: each tenant only sees its own events (37.31382ms)
+✔ an exact replay is a no-op and a conflicting payload is rejected (35.638672ms)
+✔ free text, prompts and URLs are rejected by the shape (0.287356ms)
+✔ tests/test-call-cycle.test.mjs (802.068234ms)
+✔ tests/workspace-app.test.mjs (680.245562ms)
+✔ tests/workspace-contract.test.mjs (967.164822ms)
+ℹ tests 41
+ℹ suites 0
+ℹ pass 41
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1819.578967
+
+## npm run build (Wrangler dry-run)
+env.SMART_TURN_TENANT ("mizan-hq")                                                 Environment Variable      
+
+--dry-run: exiting now.

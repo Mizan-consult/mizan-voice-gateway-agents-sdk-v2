@@ -8,7 +8,7 @@
 import type { Attributes } from "@opentelemetry/api";
 
 const SAFE_TRACE_KEY = /^langfuse\.(?:session\.id|trace\.name|trace\.tags|trace\.metadata\.[a-z0-9_]+|environment|observation\.(?:type|level|model\.name|prompt\.(?:name|version)|metadata\.[a-z0-9_]+|usage_details|input|output))$/;
-const SAFE_TRACE_VALUE = /^[A-Za-z0-9._:/@-]{1,80}$/;
+const SAFE_TRACE_VALUE = /^[A-Za-z0-9._:/@_-]{1,80}$/;
 
 function numericObject(text: string): boolean {
   try {
@@ -55,4 +55,25 @@ export function sanitizeTraceAttributes(attributes: Attributes): Attributes {
   const dropped = Object.keys(attributes).length - Object.keys(safe).length;
   if (dropped > 0) console.warn("Langfuse attributes dropped", { dropped });
   return safe;
+}
+
+/**
+ * Operator-only correlation metadata for a sanitized execution event.
+ * Only stable IDs and fixed outcome codes cross into Langfuse metadata; the
+ * event payload, customer scope, provider receipt and any free text never do.
+ */
+export function executionTraceAttributes(event: {
+  event_id: string;
+  trace_id: string;
+  kind: string;
+  status: string;
+  outcome_code: string;
+}): Attributes {
+  return sanitizeTraceAttributes({
+    "langfuse.trace.metadata.event_id": event.event_id,
+    "langfuse.trace.metadata.trace_id": event.trace_id,
+    "langfuse.trace.metadata.kind": event.kind,
+    "langfuse.trace.metadata.status": event.status,
+    "langfuse.trace.metadata.outcome_code": event.outcome_code,
+  });
 }
