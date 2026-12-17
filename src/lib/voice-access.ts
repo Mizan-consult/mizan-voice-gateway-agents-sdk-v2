@@ -98,6 +98,43 @@ export async function reserveVoiceCall(db: D1Database, slug: string, ipKey: stri
   return { sessionId, token: await signCallTicket({slug,sessionId,origin,exp:now+60,...(device ? {device} : {})},secret), expiresIn:60,
     endToken:await signEndTicket({slug,sessionId,origin,exp:now+MAX_CALL_SECONDS+120},secret) };
 }
+/**
+ * Why an admission was refused: the same counters the admission statement
+ * checks, read after the refusal. Owners see the numbers; callers keep the
+ * single generic error.
+ */
+export async function voiceAdmissionDiagnostics(db: D1Database, slug: string, ipKey: string, period: string) {
+  const now = Math.floor(Date.now()/1000);
+  const tenant = await db.prepare(`SELECT status, max_concurrent_sessions FROM tenants WHERE slug=?`).bind(slug)
+    .first<{status:string; max_concurrent_sessions:number}>();
+  const row = await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM voice_admissions WHERE tenant_slug=?1 AND expires_at>?2 AND state IN ('reserved','connected')) AS concurrent,
+      (SELECT COUNT(*) FROM voice_admissions WHERE tenant_slug=?1 AND created_at>?3) AS tenant_hourly,
+      (SELECT COUNT(*) FROM voice_admissions WHERE ip_key=?4 AND created_at>?3) AS ip_hourly,
+      (SELECT COUNT(*) FROM voice_admissions WHERE ip_key=?4 AND created_at>?5) AS ip_daily,
+      (SELECT COALESCE(SUM(CASE WHEN started_at IS NULL AND expires_at<=?2 THEN 0 ELSE COALESCE(used_seconds,reserved_seconds) END),0)
+         FROM usage_reservations WHERE tenant_slug=?1 AND period=?6) AS committed_seconds,
+      (SELECT monthly_seconds FROM tenant_billing WHERE tenant_slug=?1) AS monthly_seconds,
+      (SELECT json_extract(limits_json,'$.voice_seconds') FROM tenant_entitlements
+         WHERE tenant_slug=?1 AND product='voice' ORDER BY revision DESC LIMIT 1) AS entitled_seconds,
+      (SELECT json_extract(limits_json,'$.concurrent_calls') FROM tenant_entitlements
+         WHERE tenant_slug=?1 AND product='voice' ORDER BY revision DESC LIMIT 1) AS entitled_concurrent`)
+    .bind(slug, now, now-3600, ipKey, now-86400, period)
+    .first<{concurrent:number; tenant_hourly:number; ip_hourly:number; ip_daily:number; committed_seconds:number;
+      monthly_seconds:number|null; entitled_seconds:number|null; entitled_concurrent:number|null}>();
+  return {
+    tenant_status: tenant?.status ?? 'missing',
+    concurrent: Number(row?.concurrent ?? 0),
+    max_concurrent: tenant?.max_concurrent_sessions ?? 0,
+    entitled_concurrent: row?.entitled_concurrent ?? null,
+    tenant_admissions_last_hour: Number(row?.tenant_hourly ?? 0),
+    ip_admissions_last_hour: Number(row?.ip_hourly ?? 0),
+    ip_admissions_last_day: Number(row?.ip_daily ?? 0),
+    committed_seconds: Number(row?.committed_seconds ?? 0),
+    monthly_seconds: row?.monthly_seconds ?? null,
+    entitled_seconds: row?.entitled_seconds ?? null,
+  };
+}
 export async function claimVoiceCall(db: D1Database, slug: string, sessionId: string, device?: DeviceAdmission, selfServe = false): Promise<boolean> {
   const now = Math.floor(Date.now()/1000);
   const results = await db.batch([db.prepare(`UPDATE voice_admissions SET state = 'connected', expires_at = ? +

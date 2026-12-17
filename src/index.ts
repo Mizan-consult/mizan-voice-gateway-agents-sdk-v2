@@ -65,7 +65,7 @@ import { integrationsApi, integrationsAdminApi, type IntegrationsApiEnv } from '
 
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
-import { UUID, privateVoiceKey, reserveVoiceCall, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
+import { UUID, privateVoiceKey, reserveVoiceCall, voiceAdmissionDiagnostics, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
 import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants, reviewDeviceCallback } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
@@ -431,7 +431,9 @@ async function handleApi(
       // concurrent call cannot slip between the check and the reservation.
       const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,tenant.max_concurrent_sessions,url.origin,env.SESSION_SECRET,
         10, undefined, tenant.plan_tier === 'self_serve', 20, env.ENTITLEMENTS_ENFORCED === 'true');
-      return ticket ? json(ticket) : json({error:"Call capacity or usage budget exceeded"},429,{"Retry-After":"60"});
+      if (ticket) return json(ticket);
+      const detail = await voiceAdmissionDiagnostics(env.DB, tenant.slug, ipKey, new Date().toISOString().slice(0,7));
+      return json({error:"Call capacity or usage budget exceeded", detail},429,{"Retry-After":"60"});
     }
     if(path==='/api/voice/end' && request.method==='POST') {
       const body=await request.json<{slug?:unknown;sessionId?:unknown;endToken?:unknown}>();
