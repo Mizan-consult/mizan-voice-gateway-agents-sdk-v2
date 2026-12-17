@@ -44,6 +44,7 @@ import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {CENTRAL_LEGAL, centralLegalTarget} from "./lib/central-legal";
 import { widgetScript } from "./lib/widget-script";
 import { centralAuthStart, centralAuthCallback } from "./lib/central-auth";
+import { httpsOnlyResponse } from "./lib/https-only";
 import {submitQuote,listQuotes,updateQuote} from "./lib/quote-requests";
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
@@ -130,7 +131,9 @@ const securityHeaders = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "microphone=(self), camera=()",
-  "Content-Security-Policy": "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
+  "Content-Security-Policy": "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+  // Only honoured over https; it makes browsers refuse a later plain-http hop.
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
 };
 
 const corsHeaders = {
@@ -150,6 +153,9 @@ const accountMailer = (env: Env) => env.ENVIRONMENT === 'production' && env.MIZA
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    // Keys and customer data never travel over plain http.
+    const insecure = httpsOnlyResponse(request, url, securityHeaders);
+    if (insecure) return insecure;
 
     // The canonical legal documents live on AI Hub. Old links keep working through a
     // permanent redirect instead of a second copy that drifts from the central text.
