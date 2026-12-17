@@ -22,8 +22,13 @@
     logout: ["خروج", "Sign out"],
     privacyNote: ["كل محادثة خاصة بصاحبها داخل المنشأة. لا تُشارك ذاكرة المالك أو المنشأة الأخرى معك.", "Each conversation is private to its owner inside the tenant. Owner and other-tenant memory is never shared with you."],
 
+    theme: ["المظهر", "Appearance"],
+    langToggle: ["تغيير اللغة", "Change language"],
+    navSections: ["أقسام مساحة العمل", "Workspace sections"],
     "nav.home": ["الرئيسية", "Home"],
     "nav.chat": ["المحادثات", "Conversations"],
+    "nav.search": ["البحث", "Search"],
+    "nav.knowledge": ["قاعدة المعرفة", "Knowledge base"],
     "nav.tasks": ["المهام والتنفيذ", "Tasks & runs"],
     "nav.glassbox": ["Glass Box", "Glass Box"],
     "nav.files": ["الملفات والمخرجات", "Files & deliverables"],
@@ -75,6 +80,7 @@
     receipt: ["الإيصال", "Receipt"],
     none: ["لا يوجد", "None"],
     privateBadge: ["خاص بك", "Private to you"],
+    evidence: ["الأدلة", "Evidence"],
     motionHint: ["الردود تأتي من تنفيذ فعلي. لا تُعرض أدوات غير قابلة للتنفيذ.", "Replies come from real execution. Tools that cannot run are not shown as available."],
 
     "home.title": ["مساحة عمل ميزان", "Mizan Workspace"],
@@ -112,6 +118,169 @@
     "files.subtitle": ["مخرجات محفوظة ببيانات وصفية وإيصال وتسليم صريح.", "Stored deliverables with metadata, verification and explicit delivery."],
     "files.none": ["لا توجد مخرجات محفوظة بعد.", "No stored deliverables yet."],
     "files.previewUnavailable": ["المعاينة غير متاحة لهذا النوع.", "Preview is not available for this kind."],
+    "files.sources": ["مصادر الملفات", "Artifact sources"],
+    "files.tasks": ["المهام", "Tasks"],
+    "files.messages": ["الرسائل", "Messages"],
+    "files.truncated": ["عُرضت أحدث الملفات فقط؛ توجد ملفات أقدم.", "Only the newest files are shown; older files exist."],
+    "files.detail": ["تفاصيل الملف", "Artifact detail"],
+    "files.card": ["بطاقة الملف", "Artifact card"],
+    "files.cardUnavailable": ["تعذر تحميل بطاقة الملف.", "Could not load the artifact card."],
+    "files.open": ["عرض التفاصيل", "View details"],
+    "files.email": ["تسليم بالبريد الإلكتروني", "Email delivery"],
+    "files.emailTo": ["بريد المستلم", "Recipient email"],
+    "files.emailSubject": ["الموضوع (اختياري)", "Subject (optional)"],
+    "files.emailSend": ["إرسال الملف بالبريد", "Send file by email"],
+    "files.emailUnavailable": ["تسليم البريد غير مهيأ لهذا الحساب؛ التنزيل متاح فقط.", "Email delivery is not configured for this account; download only."],
+    "files.emailSending": ["جارٍ إرسال طلب التسليم…", "Sending delivery request…"],
+    "files.emailResult": ["نتيجة التسليم", "Delivery result"],
+    "files.emailError": ["تعذر قراءة نتيجة التسليم من الخادم.", "Could not read the delivery result from the server."],
+    "files.emailNetwork": ["تعذر الاتصال بخدمة التسليم.", "Could not reach the delivery service."],
+    "files.providerAccepted": ["قبل المزود الطلب", "Provider accepted the request"],
+    "files.providerNotAccepted": ["لم يؤكد المزود القبول", "Provider did not confirm acceptance"],
+    "files.deliveryConfirmed": ["وصول المستلم مؤكد", "Recipient delivery confirmed"],
+    "files.deliveryUnconfirmed": ["وصول المستلم غير مؤكد", "Recipient delivery is not confirmed"],
+    "files.retryable": ["يمكن إعادة المحاولة", "Retryable"],
+    "files.emailNote.accepted": ["قبلت خدمة البريد الرسالة؛ وصولها للمستلم غير مؤكد.", "The mail transport accepted the message; recipient delivery is not confirmed."],
+    "files.emailNote.not_configured": ["خدمة البريد غير مهيأة؛ لم يُرسل شيء.", "The mail transport is not configured. Nothing was sent."],
+    "files.emailNote.rate_limited": ["تم بلوغ حد إرسال الملفات بالساعة لهذه المنشأة.", "Hourly artifact email limit reached for this tenant."],
+    "files.emailNote.rejected": ["لم تقبل خدمة البريد الرسالة؛ لم يُسلَّم شيء.", "The mail message was not accepted. Nothing was delivered."],
+    "files.noUpload": ["رفع الملفات غير متاح في مساحة العمل؛ الملفات تأتي من المهام والرسائل المنفذة.", "File upload is not available in Workspace; files come from executed tasks and messages."],
+    "files.sourceNotAuthorized": ["غير مصرح", "Not authorized"],
+    "files.verification": ["التحقق", "Verification"],
+    "files.loadingOlder": ["جارٍ تحميل الملفات الأقدم…", "Loading older files…"],
+    "files.previewTitle": ["معاينة الملف", "Artifact preview"],
+    "files.source": ["المصدر", "Source"],
+    "files.checksum": ["البصمة", "Checksum"],
+    "artifact.report": ["تقرير", "Report"],
+    "artifact.document": ["مستند", "Document"],
+    "artifact.receipt": ["إيصال", "Receipt"],
+    "artifact.transcript": ["نص مكالمة", "Transcript"],
+    "artifact.audio": ["صوت", "Audio"],
+    "artifact.other": ["ملف", "Other"],
+
+    "delivery.accepted": ["قُبل الطلب", "Request accepted"],
+    "delivery.rejected": ["رُفض الطلب", "Request rejected"],
+    "delivery.not_configured": ["غير مهيأ", "Not configured"],
+    "delivery.rate_limited": ["تم تجاوز الحد المؤقت", "Rate limited"],
+    "delivery.sending": ["قيد الإرسال", "Sending"],
+    "delivery.uncertain": ["غير مؤكد", "Uncertain"],
+
+    "search.title": ["البحث في مساحة العمل", "Search workspace"],
+    "search.subtitle": ["بحث نصي ضمن معرفة المنشأة والمكالمات المسجلة. لا يدّعي البحث الدلالي.", "Text search across tenant knowledge and recorded calls. It does not claim semantic search."],
+    "search.placeholder": ["ابحث بالاسم أو النص (حرفان على الأقل)", "Search by name or text (at least 2 characters)"],
+    "search.scope": ["النطاق", "Scope"],
+    "search.scope.all": ["الكل", "All"],
+    "search.scope.knowledge": ["المعرفة", "Knowledge"],
+    "search.scope.calls": ["المكالمات", "Calls"],
+    "search.submit": ["ابحث", "Search"],
+    "search.minChars": ["اكتب حرفين على الأقل للبحث.", "Enter at least 2 characters to search."],
+    "search.empty": ["لا توجد نتائج مطابقة.", "No matching results."],
+    "search.results": ["النتائج", "Results"],
+    "search.kind.knowledge": ["معرفة", "Knowledge"],
+    "search.kind.call": ["مكالمة", "Call"],
+    "search.kind.tenant": ["منشأة", "Tenant"],
+    "search.openKnowledge": ["فتح في قاعدة المعرفة", "Open in knowledge base"],
+    "search.callHint": ["تفاصيل المكالمة الكاملة في سجل المكالمات بالبوابة.", "Full call details remain in the Portal call log."],
+    "search.loading": ["جارٍ البحث…", "Searching…"],
+    "search.queryTooLong": ["الحد الأقصى 120 حرفًا.", "Maximum 120 characters."],
+
+    "knowledge.title": ["قاعدة المعرفة", "Knowledge base"],
+    "knowledge.subtitle": ["المعلومات المعتمدة التي يستخدمها ميزان في الإجابات. الإضافة والتعديل متاحان؛ الحذف ورفع الملفات غير متاحين بعد.", "Approved facts Mizan uses in answers. Adding and editing are available; deletion and file upload are not yet available."],
+    "knowledge.entries": ["بنود المعرفة", "Knowledge entries"],
+    "knowledge.category": ["التصنيف", "Category"],
+    "knowledge.content": ["المحتوى", "Content"],
+    "knowledge.add": ["إضافة بند", "Add entry"],
+    "knowledge.edit": ["تعديل", "Edit"],
+    "knowledge.save": ["حفظ التعديل", "Save changes"],
+    "knowledge.cancelEdit": ["إلغاء التعديل", "Cancel edit"],
+    "knowledge.empty": ["لا توجد بنود معرفة لهذه المنشأة بعد.", "No knowledge entries for this tenant yet."],
+    "knowledge.added": ["تمت إضافة بند المعرفة.", "Knowledge entry added."],
+    "knowledge.updated": ["تم حفظ التعديل.", "Knowledge entry updated."],
+    "knowledge.editing": ["تعديل البند", "Editing entry"],
+    "knowledge.limits": ["الحذف ورفع المستندات غير مدعومين في واجهة مساحة العمل الحالية؛ استخدم البوابة لإدارة الملفات.", "Deleting entries and uploading documents are not supported in this Workspace UI; use the Portal for file management."],
+    "knowledge.loadError": ["تعذر تحميل قاعدة المعرفة لهذا الحساب.", "The knowledge base could not be loaded for this account."],
+    "knowledge.roleUnavailable": ["قاعدة المعرفة غير متاحة لدور حسابك الحالي.", "The knowledge base is not available for your current account role."],
+
+    "agent.select": ["الوكيل", "Agent"],
+    "agent.current": ["الوكيل الحالي", "Current agent"],
+    "agent.runtimeNote": ["كل الوكلاء على نفس تشغيل ميزان وهويته. يُحفظ اختيار الوكيل على المحادثة؛ الدور الحالي ينفّذه تشغيل ميزان المشترك.", "All agents share the same Mizan runtime and identity. The agent choice is stored on the conversation; the current turn executes on the shared Mizan runtime."],
+    "agent.unavailableInCatalog": ["تعذر قراءة قائمة الوكلاء الآن؛ الوكيل الافتراضي متاح.", "The agent catalog could not be loaded; the default agent is available."],
+    "agent.unknown": ["وكيل غير معروف", "Unknown agent"],
+    "agent.reason.unknown_agent": ["وكيل غير معروف.", "Unknown agent."],
+    "agent.reason.unavailable": ["غير متاح.", "Unavailable."],
+    "agent.reason.unverified": ["غير متحقق.", "Unverified."],
+    "agent.reason.browser_node_unconfigured": ["عقدة المتصفح غير مهيأة.", "The browser node is not configured."],
+    "agent.mizan": ["ميزان", "Mizan"],
+    "agent.mizanPurpose": ["المساعد العام للمحادثة وتخطيط الخطوات.", "General conversation and planning assistant."],
+
+    "activity.empty": ["لا توجد أحداث محفوظة لهذا التنفيذ بعد.", "No stored events for this run yet."],
+    "activity.evidence": ["الدليل", "Evidence"],
+    "activity.taskBrief": ["المطلوب", "Brief"],
+    "activity.taskStart": ["بدء المهمة المقترحة", "Start proposed task"],
+    "activity.taskRetry": ["تأكيد إعادة المحاولة", "Confirm retry"],
+    "activity.taskActionSending": ["جارٍ تسجيل المهمة…", "Recording task…"],
+    "activity.taskActionFailed": ["تعذر تنفيذ إجراء المهمة.", "The task action failed."],
+    "activity.taskActionNotAllowed": ["إجراء المهمة غير متاح لحسابك أو لإعداد المنشأة.", "The task action is not allowed for this account or tenant setup."],
+    "activity.taskActionUnavailable": ["المهمة غير متاحة الآن: قد لا تكون مؤهلة أو تجاوزت حد المهام.", "The task is unavailable now: it may not be eligible or may have reached the task limit."],
+    "activity.taskActionDone": ["تم تسجيل الطلب في عقد المهام.", "The request was recorded in the task contract."],
+    "taskState.queued": ["في الانتظار", "Queued"],
+    "taskState.running": ["قيد التنفيذ", "Running"],
+    "taskState.review": ["النتيجة جاهزة للمراجعة", "Ready for review"],
+    "taskState.approved": ["تمت الموافقة", "Approved"],
+    "taskState.rejected": ["مرفوضة", "Rejected"],
+    "taskState.failed": ["فشلت المهمة", "Task failed"],
+    "taskState.blocked": ["المهمة متوقفة لوجود عائق", "Task blocked"],
+    "taskState.publishing": ["جارٍ التحقق من النشر", "Verifying publication"],
+    "taskState.check_delivery": ["التسليم غير مؤكد", "Delivery unconfirmed"],
+    "taskState.published": ["النشر مسجل", "Publication recorded"],
+    "taskFailure.executor_unconfigured": ["منفذ المهمة غير مهيأ", "Task executor is not configured"],
+    "taskFailure.execution_failed": ["تعذر تنفيذ المهمة", "Task execution failed"],
+    "taskFailure.execution_timeout": ["انتهت مهلة التنفيذ", "Task execution timed out"],
+    "taskFailure.empty_result": ["لم يرجع المنفذ نتيجة", "The executor returned no result"],
+    "taskFailure.delivery_unknown": ["نتيجة التسليم تحتاج مراجعة", "Delivery outcome needs review"],
+    "activity.taskOpen": ["فتح سجل التنفيذ", "Open execution record"],
+    "activity.proposalUnavailable": ["تأكيد هذا الاقتراح غير متاح من مساحة العمل؛ استخدم البوابة.", "Confirming this proposal is not available from Workspace; use the Portal."],
+    "activity.eventHistory": ["سجل أحداث محفوظ", "Stored event history"],
+    "run.errorCode": ["رمز سبب الفشل", "Failure code"],
+    "run.noErrorCode": ["لا يوجد رمز سبب مسجل.", "No failure code was stored."],
+    "run.retrySendKept": ["تعذر الإرسال. النص محفوظ؛ إعادة المحاولة ستستخدم نفس المعرّف ولن تكرر الرسالة.", "Sending failed. Your text is kept; retrying reuses the same message id and will not duplicate it."],
+    "run.statusCheck": ["تحديث الحالة", "Refresh status"],
+    "run.agent": ["الوكيل", "Agent"],
+    "runError.run_timeout": ["انتهت مهلة التنفيذ.", "The run timed out."],
+    "runError.generation_failed": ["تعذر توليد الرد.", "The reply could not be generated."],
+    "runError.interrupted": ["انقطع التنفيذ قبل الاكتمال.", "The run was interrupted before completion."],
+    "runError.empty_result": ["لم يرجع التنفيذ ردًا أو نتيجة.", "The run returned no reply or result."],
+    "runError.empty_history": ["لم يرجع التنفيذ أي أحداث محفوظة.", "The run returned no stored events."],
+    "runError.account_unavailable": ["حساب المنشأة غير متاح للتنفيذ.", "The tenant account is unavailable for execution."],
+    "runError.member_unavailable": ["عضوية المستخدم غير متاحة.", "The user membership is unavailable."],
+    "runError.conversation_missing": ["المحادثة المرتبطة غير موجودة.", "The linked conversation is missing."],
+    "runError.cancelled": ["تم إيقاف التنفيذ.", "The run was stopped."],
+    "runError.unknown": ["سبب الفشل غير معروف.", "The failure reason is unknown."],
+
+    "event.run.started": ["بدأ التنفيذ", "Run started"],
+    "event.run.completed": ["اكتمل التنفيذ", "Run completed"],
+    "event.run.failed": ["فشل التنفيذ", "Run failed"],
+    "event.run.cancelled": ["تم إيقاف التنفيذ", "Run cancelled"],
+    "event.run.state": ["تغيرت حالة التنفيذ", "Run state changed"],
+    "event.stream.timeout": ["انتهت مهلة البث؛ جارٍ إعادة الاتصال", "Stream timed out; reconnecting"],
+    "event.message.started": ["بدأ الرد", "Reply started"],
+
+    "tasks.runs": ["تنفيذات المحادثات", "Workspace chat runs"],
+    "tasks.runsSubtitle": ["حالة حقيقية لكل طلب في محادثاتك مع سجل الأحداث المحفوظ.", "Real state for each request in your conversations with the stored event history."],
+    "tasks.executions": ["سجل التنفيذ الموحد", "Unified execution record"],
+    "tasks.noRuns": ["لا توجد تنفيذات محادثات بعد.", "No workspace chat runs yet."],
+    "tasks.runDetail": ["تفاصيل التنفيذ", "Run detail"],
+    "tasks.openConversation": ["فتح المحادثة", "Open conversation"],
+    "tasks.history": ["سجل الأحداث", "Event history"],
+    "tasks.runHistoryUnavailable": ["تعذر تحميل سجل هذا التنفيذ.", "Could not load this run's history."],
+    "tasks.runsUnavailable": ["تعذر تحميل تنفيذات المحادثات الآن.", "Could not load workspace chat runs now."],
+    "tasks.nextAction": ["الخطوة التالية", "Next action"],
+    "tasks.links": ["الروابط", "Links"],
+    "tasks.eventsStatus": ["حالة الأحداث", "Events status"],
+    "tasks.runsFilter": ["تصفية حالة التنفيذ", "Filter run state"],
+    "tasks.allStates": ["كل الحالات", "All states"],
+    "tasks.status": ["حالة التشغيل", "Run state"],
+    "errors.forbidden": ["هذا الحساب لا يملك صلاحية الوصول إلى مساحة العمل.", "This account does not have access to the Workspace."],
 
     "tools.title": ["الأدوات والتكاملات", "Tools & integrations"],
     "tools.subtitle": ["ما هو مسجل فعليًا في الجلسة، وحالة كل تكامل من الإعداد الحقيقي.", "What is actually registered this session and each integration's real configuration state."],
@@ -188,6 +357,7 @@
     "status.implemented": ["منفذ", "Implemented"],
     "status.unverified": ["غير متحقق", "Unverified"],
     "status.registered": ["مسجل", "Registered"],
+    "status.verified": ["متحقق", "Verified"],
 
     "event.tool.started": ["بدأ أداة", "Tool started"],
     "event.tool.completed": ["اكتملت أداة", "Tool completed"],
@@ -238,12 +408,24 @@
     run: null,
     source: null,
     seenEvents: new Set(),
+    seenSeq: new Set(),
     activity: [],
+    activityRunId: null,
+    taskRun: null,
     sending: false,
     catalog: null,
+    catalogUnavailable: false,
+    workspaceRuns: [],
+    taskRunRequest: 0,
     memoryScope: "all",
     memory: null,
     memoryBefore: null,
+    selectedAgent: "mizan",
+    pendingSend: null,
+    latestRun: null,
+    runActive: false,
+    taskActions: {},
+    menuReturnFocus: null,
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -263,13 +445,76 @@
   };
   const statusLabel = status => DICT["status." + status] ? t("status." + status) : String(status ?? "");
   const tone = status => {
-    if (["succeeded", "available", "configured", "operational", "implemented", "registered", "complete"].includes(status)) return "ok";
+    if (["succeeded", "available", "configured", "operational", "implemented", "registered", "complete", "verified", "accepted"].includes(status)) return "ok";
     if (["failed", "unavailable", "blocked"].includes(status)) return "danger";
     if (["uncertain", "awaiting_approval", "awaiting_delivery", "partial", "unverified", "cancelled", "cancel_requested"].includes(status)) return "warn";
     if (["running", "queued", "streaming"].includes(status)) return "info";
     return "neutral";
   };
   const badge = (status, label) => `<span class="ws-badge" data-tone="${tone(status)}">${esc(label ?? statusLabel(status))}</span>`;
+
+  const FALLBACK_AGENT = { id: "mizan", label: { ar: "ميزان", en: "Mizan" }, purpose: { ar: "المساعد العام للمحادثة وتخطيط الخطوات.", en: "General conversation and planning assistant." }, status: "available", reason: null, runtime: "mizan-agent-runtime", delegation: "company_tasks.parent_id" };
+  const agentList = () => {
+    const agents = state.catalog?.agents;
+    return Array.isArray(agents) && agents.length ? agents : [FALLBACK_AGENT];
+  };
+  const agentInfo = id => agentList().find(agent => agent.id === id) || null;
+  const agentLabel = id => {
+    if (!id) return t("agent.unknown");
+    const agent = agentInfo(id);
+    if (!agent) return `${t("agent.unknown")} (${id})`;
+    return agent.label?.[state.lang] || agent.label?.ar || agent.id;
+  };
+  const agentPurpose = agent => agent?.purpose?.[state.lang] || agent?.purpose?.ar || "";
+  const runErrorLabel = code => DICT["runError." + code] ? t("runError." + code) : t("runError.unknown");
+  const deliveryStateLabel = value => DICT["delivery." + value] ? t("delivery." + value) : String(value ?? "");
+  const agentReasonLabel = reason => DICT["agent.reason." + reason] ? t("agent.reason." + reason) : String(reason ?? "");
+  const taskStateLabel = task => task?.state && DICT["taskState." + task.state] ? t("taskState." + task.state) : (task?.stateLabel || task?.state || "");
+  const taskFailureLabel = task => !task?.failure_code ? "" : DICT["taskFailure." + task.failure_code] ? t("taskFailure." + task.failure_code) : (task.failureLabel || task.failure_code);
+  const artifactKindLabel = kind => DICT["artifact." + kind] ? t("artifact." + kind) : String(kind || t("artifact.other"));
+  const verificationLabel = status => status === "verified" ? t("status.verified") : status === "unavailable" ? t("status.unavailable") : t("status.unverified");
+  const errorMessage = error => error?.status === 403 ? t("errors.forbidden") : (error?.message || t("error"));
+  const safeDecode = value => { try { return decodeURIComponent(value || ""); } catch { return value || ""; } };
+
+  function evidenceHtml(evidence) {
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return "";
+    const entries = Object.entries(evidence)
+      .filter(([, value]) => ["string", "number", "boolean"].includes(typeof value) && String(value) !== "")
+      .slice(0, 8);
+    if (!entries.length) return "";
+    return entries.map(([key, value]) => `<span class="code ltr">${esc(key)}: ${esc(value)}</span>`).join("");
+  }
+
+  /** Map one stored/streamed executor event to a truthful activity row. */
+  function activityFromEvent(event) {
+    const type = String(event.type || "");
+    const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload) ? event.payload : {};
+    const seq = Number.isSafeInteger(Number(event.seq)) ? Number(event.seq) : null;
+    const base = { seq, type, payload, time: event.created_at ?? null };
+    if (type === "message.delta") return null;
+    if (type === "run.started") return { ...base, label: t("event.run.started"), detail: payload.run_id ? String(payload.run_id) : "" };
+    if (type === "message.started") return { ...base, label: t("event.message.started"), detail: payload.message_id ? String(payload.message_id) : "" };
+    if (type === "tool.started") return { ...base, label: t("event.tool.started"), detail: payload.tool ? String(payload.tool) : "" };
+    if (type === "tool.completed") return { ...base, label: t("event.tool.completed"), detail: payload.tool ? String(payload.tool) : "", evidence: payload.evidence && typeof payload.evidence === "object" ? payload.evidence : null };
+    if (type === "tool.failed") return { ...base, label: t("event.tool.failed"), detail: [payload.tool, payload.reason].filter(Boolean).map(String).join(" · "), tone: "danger" };
+    if (type === "task.proposed") {
+      const action = payload.action === "start" || payload.action === "retry"
+        ? { action: payload.action, skill: typeof payload.skill === "string" ? payload.skill : "", brief: typeof payload.brief === "string" ? payload.brief : "", id: typeof payload.id === "string" ? payload.id : "" }
+        : null;
+      return { ...base, label: t("event.task.proposed"), detail: [payload.action, payload.skill || payload.id].filter(Boolean).map(String).join(" · "), action };
+    }
+    if (type === "outbound.proposed") return { ...base, label: t("event.outbound.proposed"), detail: [payload.id, payload.channel].filter(Boolean).map(String).join(" · "), note: t("activity.proposalUnavailable") };
+    if (type === "messenger.proposed") return { ...base, label: t("event.messenger.proposed"), detail: payload.id ? String(payload.id) : "", note: t("activity.proposalUnavailable") };
+    if (type === "task.observed") return { ...base, label: t("event.task.observed"), detail: [payload.task_id, payload.state].filter(Boolean).map(String).join(" · ") };
+    if (type === "report.ready") return { ...base, label: t("event.report.ready"), detail: payload.skill ? String(payload.skill) : "" };
+    if (type === "approval.requested") return { ...base, label: t("event.approval.requested"), detail: payload.count !== undefined && payload.count !== null ? String(payload.count) : "", note: t("activity.proposalUnavailable") };
+    if (type === "run.completed") return { ...base, label: t("event.run.completed"), detail: payload.message_id ? String(payload.message_id) : "" };
+    if (type === "run.failed") return { ...base, label: t("event.run.failed"), detail: [payload.code, payload.message_id].filter(Boolean).map(String).join(" · "), tone: "danger" };
+    if (type === "run.cancelled") return { ...base, label: t("event.run.cancelled"), detail: [payload.reason, payload.message_id].filter(Boolean).map(String).join(" · "), tone: "warn" };
+    if (type === "run.state") return { ...base, label: t("event.run.state"), detail: payload.state ? String(payload.state) : "" };
+    if (type === "stream.timeout") return { ...base, label: t("event.stream.timeout"), detail: payload.state ? String(payload.state) : "", tone: "warn" };
+    return { ...base, label: type || "event", detail: "" };
+  }
 
   class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 
@@ -308,6 +553,7 @@
   function applyLang() {
     document.documentElement.lang = state.lang === "ar" ? "ar" : "en";
     document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
+    document.title = state.lang === "ar" ? "مساحة عمل ميزان" : "Mizan Workspace";
     document.querySelectorAll("[data-i18n]").forEach(node => { node.textContent = t(node.dataset.i18n); });
     document.querySelectorAll("[data-i18n-aria]").forEach(node => { node.setAttribute("aria-label", t(node.dataset.i18nAria)); });
     const toggle = $("#lang-toggle");
@@ -320,6 +566,8 @@
   const ICONS = {
     home: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>',
     chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    knowledge: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
     tasks: '<path d="M5 6h14M5 12h14M5 18h9"/><circle cx="3" cy="6" r=".6"/><circle cx="3" cy="12" r=".6"/><circle cx="3" cy="18" r=".6"/>',
     glassbox: '<path d="M4 7h16v12H4zM8 7V4h8v3"/><path d="M8 12h8M8 16h5"/>',
     files: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4"/>',
@@ -334,8 +582,8 @@
   const icon = name => `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
   const NAV = [
-    { group: "main", items: ["home", "chat"] },
-    { group: "work", items: ["tasks", "glassbox", "files", "prospects"] },
+    { group: "main", items: ["home", "chat", "search"] },
+    { group: "work", items: ["tasks", "glassbox", "files", "knowledge", "prospects"] },
     { group: "build", items: ["tools", "skills", "agents", "memory", "voice", "settings"] },
   ];
 
@@ -349,11 +597,13 @@
   }
 
   function navigate(view, arg) {
-    location.hash = "#" + view + (arg ? "/" + encodeURIComponent(arg) : "");
-    closeSidebar();
+    const target = "#" + view + (arg ? "/" + encodeURIComponent(arg) : "");
+    if (location.hash === target) route();
+    else location.hash = target;
+    closeSidebar(true);
   }
 
-  const ROUTES = { home: showHome, chat: showChat, tasks: showTasks, glassbox: showGlassbox, files: showFiles, prospects: showProspects, tools: showTools, skills: showSkills, agents: showAgents, memory: showMemory, voice: showVoice, settings: showSettings };
+  const ROUTES = { home: showHome, chat: showChat, search: showSearch, tasks: showTasks, glassbox: showGlassbox, files: showFiles, knowledge: showKnowledge, prospects: showProspects, tools: showTools, skills: showSkills, agents: showAgents, memory: showMemory, voice: showVoice, settings: showSettings };
 
   function route() {
     stopStream();
@@ -361,11 +611,14 @@
     const [view, ...rest] = raw.split("/");
     state.view = ROUTES[view] ? view : "home";
     state.routeToken += 1;
+    const token = state.routeToken;
     renderNav();
     renderRail();
-    ROUTES[state.view](rest.join("/") || null, state.routeToken).catch(error => {
-      if (error instanceof ApiError) toast(error.message, "danger");
-      else console.error(error);
+    ROUTES[state.view](rest.join("/") || null, token).catch(error => {
+      if (token !== state.routeToken) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      if (!(error instanceof ApiError)) console.error(error);
+      setMain(token, errorBox(errorMessage(error), state.view));
     });
   }
 
@@ -373,11 +626,33 @@
     if (token === state.routeToken) main().innerHTML = html;
   }
 
-  function closeSidebar() {
+  const isMobileNav = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 900px)").matches;
+
+  function openSidebar() {
     const sidebar = $("#sidebar");
     if (!sidebar) return;
+    if (!sidebar.classList.contains("open")) state.menuReturnFocus = document.activeElement;
+    sidebar.classList.add("open");
+    $("#menu-toggle")?.setAttribute("aria-expanded", "true");
+    if (isMobileNav()) main()?.setAttribute("inert", "");
+    const first = sidebar.querySelector("button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])");
+    if (first && typeof first.focus === "function") first.focus();
+  }
+
+  function closeSidebar(restoreFocus = false) {
+    const sidebar = $("#sidebar");
+    if (!sidebar) return;
+    const wasOpen = sidebar.classList.contains("open");
     sidebar.classList.remove("open");
     $("#menu-toggle")?.setAttribute("aria-expanded", "false");
+    main()?.removeAttribute("inert");
+    sidebar.removeAttribute("inert");
+    if (restoreFocus && wasOpen && isMobileNav()) {
+      const target = $("#menu-toggle");
+      if (target && typeof target.focus === "function") target.focus();
+      else if (state.menuReturnFocus && typeof state.menuReturnFocus.focus === "function") state.menuReturnFocus.focus();
+    }
+    state.menuReturnFocus = null;
   }
 
   async function renderRail() {
@@ -385,25 +660,24 @@
     if (!rail) return;
     if (state.view !== "chat") { rail.hidden = true; return; }
     rail.hidden = false;
-    if (!rail.dataset.bound) {
-      rail.dataset.bound = "1";
-      rail.innerHTML = `
-        <div class="rail-head"><h2>${esc(t("conversations"))}</h2><button class="ws-btn" data-size="sm" data-variant="secondary" id="new-conversation" type="button">+ ${esc(t("newConversation"))}</button></div>
-        <div class="field rail-search"><input id="conversation-search" type="search" placeholder="${esc(t("search"))}" aria-label="${esc(t("search"))}"></div>
-        <div class="conversation-list" id="conversation-list"></div>
-        <button class="ws-btn" data-size="sm" data-variant="ghost" id="conversation-more" type="button" hidden>${esc(t("loadMore"))}</button>`;
-      $("#new-conversation").addEventListener("click", () => navigate("chat"));
-      let debounce = null;
-      $("#conversation-search").addEventListener("input", event => {
-        clearTimeout(debounce);
-        debounce = setTimeout(() => {
-          state.conversationsQuery = event.target.value.trim();
-          state.conversationsBefore = null;
-          loadConversations(true);
-        }, 250);
-      });
-      $("#conversation-more").addEventListener("click", () => loadConversations(false));
-    }
+    rail.setAttribute("aria-label", t("conversations"));
+    const previousQuery = state.conversationsQuery;
+    rail.innerHTML = `
+      <div class="rail-head"><h2>${esc(t("conversations"))}</h2><button class="ws-btn" data-size="sm" data-variant="secondary" id="new-conversation" type="button">+ ${esc(t("newConversation"))}</button></div>
+      <div class="field rail-search"><input id="conversation-search" type="search" placeholder="${esc(t("search"))}" aria-label="${esc(t("search"))}" value="${esc(previousQuery)}"></div>
+      <div class="conversation-list" id="conversation-list"></div>
+      <button class="ws-btn" data-size="sm" data-variant="ghost" id="conversation-more" type="button" hidden>${esc(t("loadMore"))}</button>`;
+    $("#new-conversation").addEventListener("click", () => navigate("chat"));
+    let debounce = null;
+    $("#conversation-search").addEventListener("input", event => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        state.conversationsQuery = event.target.value.trim();
+        state.conversationsBefore = null;
+        loadConversations(true);
+      }, 250);
+    });
+    $("#conversation-more").addEventListener("click", () => loadConversations(false));
     await loadConversations(true);
   }
 
@@ -422,7 +696,7 @@
       state.conversations = reset ? data.conversations : [...state.conversations, ...data.conversations];
       state.conversationsBefore = data.next_before;
       list.innerHTML = state.conversations.length
-        ? state.conversations.map(conversation => `<button type="button" data-conversation="${esc(conversation.id)}" ${state.active?.id === conversation.id ? 'aria-current="true"' : ""}><span class="conv-title">${esc(conversation.title || t("newConversation"))}</span><span class="conv-meta">${esc(fmtTime(conversation.updated_at))} · ${esc(conversation.state === "archived" ? t("archive") : conversation.agent)}</span></button>`).join("")
+        ? state.conversations.map(conversation => `<button type="button" data-conversation="${esc(conversation.id)}" ${state.active?.id === conversation.id ? 'aria-current="true"' : ""}><span class="conv-title">${esc(conversation.title || t("newConversation"))}</span><span class="conv-meta">${esc(fmtTime(conversation.updated_at))} · ${esc(conversation.state === "archived" ? t("archive") : agentLabel(conversation.agent))}</span></button>`).join("")
         : `<p class="conv-empty">${esc(t("noConversations"))}</p>`;
       list.querySelectorAll("[data-conversation]").forEach(button => button.addEventListener("click", () => navigate("chat", button.dataset.conversation)));
       $("#conversation-more").hidden = !state.conversationsBefore;
@@ -445,6 +719,14 @@
       : status === "failed" ? t("status.failed") : status === "cancelled" ? t("status.cancelled")
       : status === "done" ? t("status.done") : t("status.idle");
     node.innerHTML = `<span class="dot"></span><span>${esc(label)}</span>`;
+  }
+
+  function runChatStatus(run, active = false) {
+    if (active || ["queued", "running"].includes(run?.state)) return "streaming";
+    if (run?.state === "succeeded") return "done";
+    if (run?.state === "failed" || run?.state === "interrupted") return "failed";
+    if (run?.state === "cancelled") return "cancelled";
+    return "idle";
   }
 
   function sortedMessages() {
@@ -471,10 +753,181 @@
     if (list) list.scrollTop = list.scrollHeight;
   }
 
+  function taskActionKey(runId, seq) {
+    return String(runId || "") + ":" + String(seq || "");
+  }
+
+  function activityListHtml(items, runId, options = {}) {
+    if (!Array.isArray(items) || !items.length) {
+      return options.empty ? `<p class="muted activity-empty">${esc(t("activity.empty"))}</p>` : "";
+    }
+    return `<ol class="timeline activity-list">${items.map(item => {
+      const key = runId && item.seq !== null && item.seq !== undefined ? taskActionKey(runId, item.seq) : "";
+      const actionState = key ? state.taskActions[key] : null;
+      const canAct = item.type === "task.proposed" && item.action && item.seq !== null && item.seq !== undefined && runId;
+      const evidence = evidenceHtml(item.evidence);
+      const taskAction = canAct ? `
+        <div class="activity-action">
+          ${item.action.brief ? `<p class="activity-brief"><span class="muted">${esc(t("activity.taskBrief"))}:</span> ${esc(item.action.brief)}</p>` : ""}
+          <div class="row">
+            <button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-task-action="${esc(runId)}" data-event-seq="${esc(item.seq)}" ${actionState?.state === "pending" ? 'disabled aria-busy="true"' : ""}>${esc(t(item.action.action === "start" ? "activity.taskStart" : "activity.taskRetry"))}</button>
+            ${actionState?.state === "pending" ? `<span class="muted" role="status">${esc(t("activity.taskActionSending"))}</span>` : ""}
+          </div>
+          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))} · <span class="mono ltr">${esc(actionState.task.failure_code)}</span>` : ""}</p>` : ""}
+          ${actionState?.state === "error" ? `<p class="task-action-result" data-tone="danger" role="alert">${esc(t("activity.taskActionFailed"))} · ${esc(actionState.message || "")}</p>` : ""}
+        </div>` : "";
+      return `<li data-tone="${esc(item.tone || "info")}">
+        <strong>${esc(item.label)}</strong>
+        ${item.detail ? ` <span class="mono ltr">${esc(item.detail)}</span>` : ""}
+        ${item.time ? `<small>${esc(fmtTime(item.time))}</small>` : ""}
+        ${evidence ? `<div class="chips activity-evidence">${evidence}</div>` : ""}
+        ${item.note ? `<span class="activity-note">${esc(item.note)}</span>` : ""}
+        ${taskAction}
+      </li>`;
+    }).join("")}</ol>`;
+  }
+
   function renderActivity() {
     const node = $("#chat-activity");
     if (!node) return;
-    node.innerHTML = state.activity.slice(-30).map(item => `<div><strong>${esc(item.label)}</strong>${item.detail ? ` <span class="mono">${esc(item.detail)}</span>` : ""}</div>`).join("");
+    node.innerHTML = activityListHtml(state.activity, state.activityRunId || state.run?.id || null, { empty: false });
+  }
+
+  function refreshTaskActivity(runId) {
+    if (state.run?.id === runId || state.activityRunId === runId) renderActivity();
+    const taskActivity = $("#task-run-activity");
+    if (taskActivity && state.taskRun?.run?.id === runId) {
+      taskActivity.innerHTML = activityListHtml(state.taskRun.items, runId, { empty: true });
+    }
+  }
+
+  async function confirmTaskProposal(runId, seq) {
+    const key = taskActionKey(runId, seq);
+    if (state.taskActions[key]?.state === "pending") return;
+    state.taskActions[key] = { state: "pending" };
+    refreshTaskActivity(runId);
+    try {
+      const data = await api(`/api/client/workspace/runs/${encodeURIComponent(runId)}/tasks`, {
+        method: "POST",
+        body: { event_seq: seq },
+      });
+      state.taskActions[key] = { state: "done", task: data.task };
+      toast(t("activity.taskActionDone"), "ok");
+    } catch (error) {
+      const message = error?.status === 403 ? t("activity.taskActionNotAllowed")
+        : error?.status === 409 ? t("activity.taskActionUnavailable")
+        : (error?.message || t("activity.taskActionFailed"));
+      state.taskActions[key] = { state: "error", message };
+      toast(t("activity.taskActionFailed"), "danger");
+    }
+    refreshTaskActivity(runId);
+  }
+
+  function bindTaskActions(root) {
+    if (!root || root.dataset.taskBound === "1") return;
+    root.dataset.taskBound = "1";
+    root.addEventListener("click", event => {
+      const button = event.target.closest("[data-task-action]");
+      if (!button || button.disabled) return;
+      const runId = button.dataset.taskAction;
+      const seq = Number(button.dataset.eventSeq);
+      if (!runId || !Number.isSafeInteger(seq) || seq < 1) return;
+      confirmTaskProposal(runId, seq);
+    });
+  }
+
+  function agentOptionsHtml(selected) {
+    return agentList().map(agent => {
+      const available = agent.status === "available";
+      const label = agent.label?.[state.lang] || agent.label?.ar || agent.id;
+      const reason = !available ? ` — ${t("status.unavailable")}${agent.reason ? `: ${agentReasonLabel(agent.reason)}` : ""}` : "";
+      return `<option value="${esc(agent.id)}" ${available ? "" : "disabled"} ${agent.id === selected ? "selected" : ""}>${esc(label + reason)}</option>`;
+    }).join("");
+  }
+
+  function selectedAgentSafe() {
+    const agents = agentList();
+    const current = agents.find(agent => agent.id === state.selectedAgent && agent.status === "available");
+    if (current) return current;
+    const fallback = agents.find(agent => agent.id === "mizan" && agent.status === "available") || agents.find(agent => agent.status === "available") || FALLBACK_AGENT;
+    state.selectedAgent = fallback.id;
+    return fallback;
+  }
+
+  function agentBarHtml() {
+    if (state.active) {
+      return `<div class="chat-agent-bar">
+        <span class="ws-chip">${esc(t("agent.current"))}: ${esc(agentLabel(state.active.agent))}</span>
+        <span class="muted small">${esc(t("agent.runtimeNote"))}</span>
+      </div>`;
+    }
+    const selected = selectedAgentSafe();
+    return `<div class="chat-agent-bar">
+      <label class="field chat-agent-field">${esc(t("agent.select"))}
+        <select id="agent-select" name="agent" aria-describedby="agent-purpose">${agentOptionsHtml(selected.id)}</select>
+      </label>
+      <p class="muted small" id="agent-purpose">${esc(agentPurpose(selected))}</p>
+      <p class="muted small" id="agent-runtime-note">${esc(t(state.catalogUnavailable ? "agent.unavailableInCatalog" : "agent.runtimeNote"))}</p>
+    </div>`;
+  }
+
+  function refreshAgentBar() {
+    const node = $("#chat-agent-bar");
+    if (!node) return;
+    node.innerHTML = agentBarHtml();
+    const select = $("#agent-select");
+    if (select) {
+      select.addEventListener("change", () => {
+        state.selectedAgent = select.value;
+        const agent = selectedAgentSafe();
+        const purpose = $("#agent-purpose");
+        if (purpose) purpose.textContent = agentPurpose(agent);
+      });
+    }
+  }
+
+  function renderRunNotice(run) {
+    const node = $("#run-notice");
+    if (!node) return;
+    if (!run) { node.innerHTML = ""; return; }
+    if (["queued", "running"].includes(run.state)) {
+      node.innerHTML = `<div class="run-notice" data-tone="info" role="status"><span>${esc(t(run.state === "queued" ? "status.queued" : "status.running"))}</span><span class="mono ltr">${esc(run.id || "")}</span></div>`;
+      return;
+    }
+    if (run.state === "failed") {
+      const code = run.error_code || "";
+      node.innerHTML = `<div class="alert" data-tone="danger"><span>${esc(t("status.failed"))}: ${esc(code ? runErrorLabel(code) : t("run.noErrorCode"))}${code ? ` · <span class="mono ltr">${esc(t("run.errorCode"))}: ${esc(code)}</span>` : ""}</span><a class="ws-btn" data-size="sm" data-variant="secondary" href="#tasks">${esc(t("tasks.runDetail"))}</a></div>`;
+      return;
+    }
+    if (run.state === "cancelled") {
+      node.innerHTML = `<div class="run-notice" data-tone="warn" role="status">${esc(runErrorLabel("cancelled"))} <span class="mono ltr">${esc(run.id || "")}</span></div>`;
+      return;
+    }
+    if (run.state === "interrupted") {
+      node.innerHTML = `<div class="run-notice" data-tone="warn" role="status">${esc(runErrorLabel("interrupted"))} <span class="mono ltr">${esc(run.id || "")}</span></div>`;
+      return;
+    }
+    node.innerHTML = "";
+  }
+
+  async function fetchRunHistory(runId) {
+    const items = [];
+    const seqs = new Set();
+    let after = 0;
+    let run = null;
+    for (let page = 0; page < 10; page += 1) {
+      const data = await api(`/api/client/workspace/runs/${encodeURIComponent(runId)}/history?limit=200&after=${after}`);
+      if (data.run) run = data.run;
+      for (const event of data.events || []) {
+        if (seqs.has(event.seq)) continue;
+        seqs.add(event.seq);
+        const item = activityFromEvent(event);
+        if (item) items.push(item);
+      }
+      if (!data.next_after) break;
+      after = data.next_after;
+    }
+    return { items, seqs, run };
   }
 
   function renderChatLayout() {
@@ -483,16 +936,19 @@
         <section class="chat-layout" aria-label="${esc(t("nav.chat"))}">
           <div class="chat-head">
             <h1 id="chat-title">${esc(state.active?.title || t("newConversation"))}</h1>
-            <span class="chat-status" id="chat-status" data-state="idle"></span>
+            <span class="chat-status" id="chat-status" data-state="idle" role="status" aria-live="polite"></span>
             <div class="ws-toolbar">
               <button class="ws-btn" data-size="sm" data-variant="ghost" id="rename-conversation" type="button" ${state.active ? "" : "disabled"}>${esc(t("rename"))}</button>
               <button class="ws-btn" data-size="sm" data-variant="ghost" id="archive-conversation" type="button" ${state.active ? "" : "disabled"}>${esc(t("archive"))}</button>
             </div>
           </div>
-          <div class="messages" id="messages" aria-live="polite"></div>
-          <div class="chat-activity" id="chat-activity" aria-live="polite"></div>
+          <div id="chat-agent-bar"></div>
+          <div class="messages" id="messages" role="log" aria-live="polite" aria-label="${esc(t("conversations"))}"></div>
+          <div id="run-notice" aria-live="polite"></div>
+          <div class="chat-activity" id="chat-activity" aria-live="polite" aria-label="${esc(t("activity"))}"></div>
+          <div class="alert" id="chat-send-error" role="alert" hidden><span id="chat-send-error-text"></span><button class="ws-btn" data-size="sm" data-variant="secondary" id="retry-send" type="button">${esc(t("retry"))}</button></div>
           <form class="composer" id="composer">
-            <textarea id="composer-input" placeholder="${esc(t("composerPlaceholder"))}" maxlength="8000" rows="2" aria-label="${esc(t("composerPlaceholder"))}"></textarea>
+            <textarea id="composer-input" placeholder="${esc(t("composerPlaceholder"))}" maxlength="8000" rows="2" dir="auto" aria-label="${esc(t("composerPlaceholder"))}"></textarea>
             <div class="composer-actions">
               <span class="muted">${esc(t("sendHint"))} · ${esc(t("motionHint"))}</span>
               <button class="ws-btn" data-size="sm" data-variant="secondary" id="cancel-run" type="button" hidden>${esc(t("cancelRun"))}</button>
@@ -506,26 +962,44 @@
           <div class="ws-card"><h3>${esc(t("privateBadge"))}</h3><p class="mono ltr">${esc(state.user?.tenantSlug || "")} / ${esc(state.user?.id || "")}</p></div>
         </aside>
       </div>`;
+    refreshAgentBar();
     renderChatMessages();
     renderActivity();
-    chatStatus("idle");
+    renderRunNotice(state.latestRun);
+    chatStatus(runChatStatus(state.latestRun, state.runActive));
+    bindTaskActions($("#chat-activity"));
     $("#composer").addEventListener("submit", event => { event.preventDefault(); sendMessage(); });
     $("#composer-input").addEventListener("keydown", event => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); sendMessage(); }
     });
     $("#cancel-run").addEventListener("click", cancelRun);
+    $("#retry-send").addEventListener("click", () => sendMessage({ retry: true }));
     $("#rename-conversation").addEventListener("click", renameConversation);
     $("#archive-conversation").addEventListener("click", archiveConversation);
   }
 
-  async function showChat(id, token) {
+  async function showChat(rawId, token) {
+    const id = rawId ? safeDecode(rawId) : null;
     setMain(token, skeleton());
+    try {
+      await loadCatalog();
+      state.catalogUnavailable = false;
+    } catch {
+      state.catalogUnavailable = true;
+    }
+    if (token !== state.routeToken) return;
     if (!id) {
       state.active = null;
       state.messages = [];
       state.messagesBefore = null;
       state.activity = [];
-      if (token === state.routeToken) renderChatLayout();
+      state.activityRunId = null;
+      state.latestRun = null;
+      state.run = null;
+      state.runActive = false;
+      state.taskActions = {};
+      state.pendingSend = null;
+      renderChatLayout();
       return;
     }
     try {
@@ -538,11 +1012,53 @@
       state.messages = page.messages;
       state.messagesBefore = page.next_before;
       state.activity = [];
+      state.activityRunId = null;
+      state.latestRun = conversation.latest_run || null;
+      state.run = conversation.latest_run ? { id: conversation.latest_run.id } : null;
+      state.runActive = false;
+      state.taskActions = {};
+      if (state.pendingSend && state.pendingSend.conversationId !== state.active.id) state.pendingSend = null;
       renderChatLayout();
-      if (conversation.latest_run && ["queued", "running"].includes(conversation.latest_run.state)) attachRun(conversation.latest_run.id, true);
-      else if (conversation.latest_run) chatStatus(conversation.latest_run.state === "succeeded" ? "done" : conversation.latest_run.state === "cancelled" ? "cancelled" : conversation.latest_run.state === "failed" ? "failed" : "idle");
+      if (conversation.latest_run) await hydrateRun(conversation.latest_run, token);
     } catch (error) {
-      setMain(token, errorBox(error.message, "chat"));
+      if (token !== state.routeToken) return;
+      setMain(token, errorBox(errorMessage(error), "chat"));
+    }
+  }
+
+  async function hydrateRun(latest, token) {
+    const runId = latest.id;
+    state.run = { id: runId };
+    state.activityRunId = runId;
+    state.activity = [];
+    state.latestRun = latest;
+    state.seenSeq = new Set();
+    state.seenEvents = new Set();
+    renderActivity();
+    renderRunNotice(latest);
+    try {
+      const { items, seqs, run } = await fetchRunHistory(runId);
+      if (token !== state.routeToken) return;
+      state.activity = items;
+      state.seenSeq = seqs;
+      if (run) state.latestRun = run;
+      renderActivity();
+      renderRunNotice(state.latestRun);
+      if (["queued", "running"].includes(state.latestRun.state)) {
+        const lastSeq = seqs.size ? Math.max(...seqs) : 0;
+        attachRun(runId, state.latestRun, lastSeq);
+      } else {
+        state.runActive = false;
+        chatStatus(runChatStatus(state.latestRun));
+      }
+    } catch (error) {
+      if (token !== state.routeToken) return;
+      toast(t("tasks.runHistoryUnavailable"), "danger");
+      if (["queued", "running"].includes(latest.state)) attachRun(runId, latest, 0);
+      else {
+        state.runActive = false;
+        chatStatus(runChatStatus(latest));
+      }
     }
   }
 
@@ -565,60 +1081,139 @@
 
   async function ensureConversation(text) {
     if (state.active) return state.active;
-    const conversation = await api("/api/client/workspace/conversations", { method: "POST", body: { title: text.slice(0, 60) } });
+    let conversation;
+    try {
+      conversation = await api("/api/client/workspace/conversations", {
+        method: "POST",
+        body: { title: text.slice(0, 60), agent: state.selectedAgent || "mizan" },
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        state.selectedAgent = "mizan";
+        state.catalog = null;
+        try { await loadCatalog(); state.catalogUnavailable = false; } catch { state.catalogUnavailable = true; }
+        refreshAgentBar();
+        toast(t("agent.unavailableInCatalog"), "danger");
+      }
+      throw error;
+    }
     state.active = conversation;
     history.replaceState(null, "", "#chat/" + conversation.id);
     const title = $("#chat-title");
     if (title) title.textContent = conversation.title;
+    refreshAgentBar();
     renderRail();
     return conversation;
   }
 
-  async function sendMessage() {
-    const input = $("#composer-input");
-    const text = input?.value.trim() || "";
-    if (!text || state.sending) return;
+  function showSendError(message) {
+    const box = $("#chat-send-error");
+    const text = $("#chat-send-error-text");
+    if (!box || !text) return;
+    text.textContent = message;
+    box.hidden = false;
+  }
+
+  function hideSendError() {
+    const box = $("#chat-send-error");
+    if (box) box.hidden = true;
+  }
+
+  async function sendMessage(options = {}) {
+    if (state.sending) return;
     if (state.source) { toast(t("status.streaming")); return; }
+    const input = $("#composer-input");
+    let body = "";
+    let clientMessageId = "";
+    if (options.retry && state.pendingSend) {
+      body = state.pendingSend.body;
+      clientMessageId = state.pendingSend.clientMessageId;
+    } else {
+      body = input?.value.trim() || "";
+      if (!body) return;
+      const pending = state.pendingSend;
+      const reuse = pending && pending.body === body && (!pending.conversationId || !state.active || pending.conversationId === state.active.id);
+      clientMessageId = reuse ? pending.clientMessageId : crypto.randomUUID();
+      state.pendingSend = { body, clientMessageId, conversationId: state.active?.id || null };
+    }
+    if (!body || !clientMessageId) return;
     state.sending = true;
-    const button = $("#send-message");
-    if (button) button.setAttribute("aria-busy", "true");
+    hideSendError();
+    const sendButton = $("#send-message");
+    const retryButton = $("#retry-send");
+    for (const button of [sendButton, retryButton]) {
+      if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+    }
     try {
       if (!state.active) {
         if (!main().querySelector("#composer")) renderChatLayout();
-        await ensureConversation(text);
+        await ensureConversation(body);
+      }
+      if (state.pendingSend && state.pendingSend.clientMessageId === clientMessageId) {
+        state.pendingSend.conversationId = state.active.id;
       }
       const result = await api(`/api/client/workspace/conversations/${encodeURIComponent(state.active.id)}/messages`, {
         method: "POST",
-        body: { body: text, client_message_id: crypto.randomUUID() },
+        body: { body, client_message_id: clientMessageId },
       });
-      if (input) input.value = "";
+      state.pendingSend = null;
+      if (input && (!options.retry || input.value.trim() === body)) input.value = "";
       if (!state.messages.some(message => message.id === result.message.id)) state.messages.push(result.message);
       renderChatMessages();
-      attachRun(result.run.id, false);
+      state.latestRun = result.run;
+      state.run = { id: result.run.id };
+      state.activity = [];
+      state.activityRunId = result.run.id;
+      state.seenSeq = new Set();
+      state.seenEvents = new Set();
+      state.taskActions = {};
+      renderActivity();
+      renderRunNotice(result.run);
+      if (["queued", "running"].includes(result.run.state)) {
+        state.runActive = true;
+        attachRun(result.run.id, result.run, 0);
+      } else {
+        state.runActive = false;
+        chatStatus(runChatStatus(result.run));
+      }
     } catch (error) {
-      toast(error.message, "danger");
+      const message = errorMessage(error);
+      showSendError(message + " — " + t("run.retrySendKept"));
+      toast(message, "danger");
     } finally {
       state.sending = false;
-      if (button) button.removeAttribute("aria-busy");
+      for (const button of [sendButton, retryButton]) {
+        if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
+      }
+      if (sendButton && state.runActive) sendButton.disabled = true;
     }
   }
 
-  function attachRun(runId, resume) {
+  function attachRun(runId, run = null, afterSeq = 0) {
     stopStream();
     state.run = { id: runId };
+    state.activityRunId = runId;
+    state.runActive = true;
     state.seenEvents = new Set();
-    state.activity = [];
+    if (run) { state.latestRun = run; renderRunNotice(run); }
     renderActivity();
+    hideSendError();
     chatStatus("streaming");
-    const source = new EventSource(`/api/client/workspace/runs/${encodeURIComponent(runId)}/events`);
+    const source = new EventSource(`/api/client/workspace/runs/${encodeURIComponent(runId)}/events?after=${encodeURIComponent(afterSeq || 0)}`);
     state.source = source;
-    source.onopen = () => chatStatus("streaming");
+    source.onopen = () => { if (state.source === source) chatStatus("streaming"); };
     source.onerror = async () => {
+      if (state.source !== source) return;
       chatStatus("reconnecting");
       try {
-        const run = await api("/api/client/workspace/runs/" + encodeURIComponent(runId));
-        if (TERMINAL.includes(run.state)) { stopStream(); await reconcileChat(); }
-      } catch { /* EventSource retries with Last-Event-ID */ }
+        const current = await api("/api/client/workspace/runs/" + encodeURIComponent(runId));
+        if (state.source !== source) return;
+        if (TERMINAL.includes(current.state)) {
+          state.source = null;
+          source.close();
+          await finishRun(current);
+        }
+      } catch { /* EventSource retries with Last-Event-ID from stored events. */ }
     };
     for (const type of RUN_EVENTS) {
       source.addEventListener(type, event => handleRunEvent(type, event, source));
@@ -627,7 +1222,6 @@
     if (cancel) cancel.hidden = false;
     const send = $("#send-message");
     if (send) send.disabled = true;
-    if (resume) chatStatus("streaming");
   }
 
   function parseEvent(event) {
@@ -635,30 +1229,32 @@
   }
 
   function handleRunEvent(type, event, source) {
-    const key = type + ":" + (event.lastEventId || "");
-    if (event.lastEventId && state.seenEvents.has(key)) return;
-    if (event.lastEventId) state.seenEvents.add(key);
+    if (state.source !== source) return;
+    const seq = Number(event.lastEventId);
+    const hasSeq = Number.isSafeInteger(seq) && seq > 0;
+    if (hasSeq) {
+      if (state.seenSeq.has(seq)) return;
+      state.seenSeq.add(seq);
+    } else {
+      const key = type + ":" + (event.data || "");
+      if (state.seenEvents.has(key)) return;
+      state.seenEvents.add(key);
+    }
     const data = parseEvent(event);
     if (type === "message.started") {
       ensureStreamBubble(data.message_id, true);
     } else if (type === "message.delta") {
       appendDelta(data.message_id, data.text || "");
-    } else if (type === "tool.started" || type === "tool.completed" || type === "tool.failed") {
-      addActivity(t("event." + type), data.tool || "");
-    } else if (type === "task.proposed") {
-      addActivity(t("event.task.proposed"), data.skill || data.id || "");
-    } else if (type === "outbound.proposed" || type === "messenger.proposed") {
-      addActivity(t("event." + type), data.id || "");
-    } else if (type === "task.observed") {
-      addActivity(t("event.task.observed"), (data.task_id || "") + " · " + (data.state || ""));
-    } else if (type === "report.ready") {
-      addActivity(t("event.report.ready"), data.skill || "");
-    } else if (type === "approval.requested") {
-      addActivity(t("event.approval.requested"), String(data.count ?? ""));
-    } else if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") {
-      finishRun(type === "run.completed" ? "succeeded" : type === "run.cancelled" ? "cancelled" : "failed");
-    } else if (type === "run.state") {
-      if (TERMINAL.includes(data.state)) finishRun(data.state);
+    }
+    if (type !== "message.delta") {
+      const item = activityFromEvent({ type, payload: data, seq: hasSeq ? seq : null, created_at: Math.floor(Date.now() / 1000) });
+      if (item) { state.activity.push(item); renderActivity(); }
+    }
+    if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") {
+      const runState = type === "run.completed" ? "succeeded" : type === "run.cancelled" ? "cancelled" : "failed";
+      finishRun({ id: state.run?.id, state: runState, error_code: data.code ?? null }).catch(() => {});
+    } else if (type === "run.state" && TERMINAL.includes(data.state)) {
+      finishRun({ id: state.run?.id, state: data.state }).catch(() => {});
     } else if (type === "stream.timeout") {
       chatStatus("reconnecting");
     }
@@ -688,19 +1284,39 @@
     scrollToBottom();
   }
 
-  function addActivity(label, detail) {
-    state.activity.push({ label, detail });
-    renderActivity();
-  }
-
-  async function finishRun(runState) {
+  async function finishRun(known = null) {
+    const runId = known?.id || state.run?.id;
+    const conversationId = state.active?.id;
     stopStream();
-    chatStatus(runState === "succeeded" ? "done" : runState === "cancelled" ? "cancelled" : "failed");
+    state.runActive = false;
+    chatStatus(runChatStatus(known || state.latestRun));
     const cancel = $("#cancel-run");
     if (cancel) cancel.hidden = true;
     const send = $("#send-message");
-    if (send) send.disabled = false;
-    await reconcileChat();
+    if (send && !state.sending) send.disabled = false;
+    if (runId) {
+      const [runResult, historyResult] = await Promise.allSettled([
+        api("/api/client/workspace/runs/" + encodeURIComponent(runId)),
+        fetchRunHistory(runId),
+      ]);
+      if (state.run?.id !== runId && state.activityRunId !== runId) return;
+      if (runResult.status === "fulfilled") state.latestRun = runResult.value;
+      else if (known) state.latestRun = { ...(state.latestRun || {}), ...known };
+      if (historyResult.status === "fulfilled") {
+        state.activity = historyResult.value.items;
+        state.seenSeq = historyResult.value.seqs;
+        if (historyResult.value.run) state.latestRun = historyResult.value.run;
+      }
+      // The terminal SSE event can arrive just before finalizeRun updates the
+      // run row. Never downgrade a known terminal state back to running.
+      if (known?.state && TERMINAL.includes(known.state) && (!state.latestRun || !TERMINAL.includes(state.latestRun.state))) {
+        state.latestRun = { ...(state.latestRun || {}), ...known };
+      }
+      renderActivity();
+      renderRunNotice(state.latestRun);
+      chatStatus(runChatStatus(state.latestRun || known));
+    }
+    if (state.view === "chat" && state.active?.id === conversationId) await reconcileChat();
   }
 
   async function reconcileChat() {
@@ -711,6 +1327,7 @@
         api("/api/client/workspace/conversations/" + encodeURIComponent(id)),
         api(`/api/client/workspace/conversations/${encodeURIComponent(id)}/messages?limit=30`),
       ]);
+      if (state.active?.id !== id) return;
       state.active = conversation.conversation;
       state.messages = page.messages;
       state.messagesBefore = page.next_before;
@@ -718,16 +1335,16 @@
       const title = $("#chat-title");
       if (title) title.textContent = state.active.title || t("newConversation");
       loadConversations(true);
-    } catch (error) { toast(error.message, "danger"); }
+    } catch (error) { toast(errorMessage(error), "danger"); }
   }
 
   async function cancelRun() {
     if (!state.run?.id) return;
     try {
       const run = await api(`/api/client/workspace/runs/${encodeURIComponent(state.run.id)}/cancel`, { method: "POST", body: {} });
-      if (TERMINAL.includes(run.state)) await finishRun(run.state);
-      else toast(t("cancelRun"), "neutral");
-    } catch (error) { toast(error.message, "danger"); }
+      if (TERMINAL.includes(run.state)) await finishRun(run);
+      else { renderRunNotice(run); toast(t("cancelRun"), "neutral"); }
+    } catch (error) { toast(errorMessage(error), "danger"); }
   }
 
   async function renameConversation() {
@@ -773,32 +1390,375 @@
     main().querySelectorAll("[data-nav-inline]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.navInline)));
   }
 
+  // --- Knowledge ----------------------------------------------------------
+
+  async function showKnowledge(highlight, token) {
+    setMain(token, skeleton());
+    let editingId = null;
+    let entries = [];
+
+    function entryForm(entry) {
+      return `<form class="ws-card form-grid knowledge-edit" data-knowledge-form="${esc(entry.id)}">
+        <label class="field">${esc(t("knowledge.category"))}<input name="category" maxlength="50" value="${esc(entry.category || "general")}" required></label>
+        <label class="field" style="grid-column:1/-1">${esc(t("knowledge.content"))}<textarea name="faq_text" maxlength="10000" dir="auto" required>${esc(entry.faq_text || "")}</textarea></label>
+        <div class="row"><button class="ws-btn" data-size="sm" data-variant="primary" type="submit">${esc(t("knowledge.save"))}</button><button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-knowledge-cancel>${esc(t("knowledge.cancelEdit"))}</button></div>
+      </form>`;
+    }
+
+    function render() {
+      if (token !== state.routeToken) return;
+      setMain(token, `
+        ${pageHead(t("knowledge.title"), t("knowledge.subtitle"))}
+        <form class="ws-card form-grid" id="knowledge-form">
+          <label class="field">${esc(t("knowledge.category"))}<input name="category" maxlength="50" placeholder="general" value="general"></label>
+          <label class="field" style="grid-column:1/-1">${esc(t("knowledge.content"))}<textarea name="faq_text" maxlength="10000" dir="auto" required></textarea></label>
+          <div class="row"><button class="ws-btn" data-variant="primary" type="submit">${esc(t("knowledge.add"))}</button></div>
+        </form>
+        <p class="notice">${esc(t("knowledge.limits"))}</p>
+        <h2 class="section-title">${esc(t("knowledge.entries"))}</h2>
+        <div class="list" id="knowledge-list">${entries.length ? entries.map(entry => {
+          if (entry.id === editingId) return entryForm(entry);
+          return `<article class="list-item knowledge-item" data-knowledge-id="${esc(entry.id)}" tabindex="-1">
+            <div class="li-head"><h3>${esc(entry.category || "general")}</h3><div class="row"><span class="mono ltr">${esc(fmtTime(entry.updated_at))}</span><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-knowledge-edit="${esc(entry.id)}">${esc(t("knowledge.edit"))}</button></div></div>
+            <p class="knowledge-text">${esc(entry.faq_text || "")}</p>
+            <p class="mono ltr">${esc(entry.id)}</p>
+          </article>`;
+        }).join("") : emptyState(t("knowledge.empty"))}</div>`);
+
+      const form = $("#knowledge-form");
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        const faqText = String(data.get("faq_text") || "").trim();
+        if (!faqText) { toast(t("knowledge.loadError"), "danger"); return; }
+        const button = form.querySelector('button[type="submit"]');
+        if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+        try {
+          await api("/api/client/knowledge", {
+            method: "POST",
+            body: { category: String(data.get("category") || "").trim() || "general", faq_text: faqText },
+          });
+          toast(t("knowledge.added"), "ok");
+          await refresh();
+        } catch (error) {
+          toast(errorMessage(error), "danger");
+        } finally {
+          if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
+        }
+      });
+
+      main().querySelectorAll("[data-knowledge-edit]").forEach(button => button.addEventListener("click", () => {
+        editingId = button.dataset.knowledgeEdit;
+        render();
+      }));
+      main().querySelectorAll("[data-knowledge-cancel]").forEach(button => button.addEventListener("click", () => {
+        editingId = null;
+        render();
+      }));
+      main().querySelectorAll("[data-knowledge-form]").forEach(formNode => formNode.addEventListener("submit", async event => {
+        event.preventDefault();
+        const data = new FormData(formNode);
+        const faqText = String(data.get("faq_text") || "").trim();
+        const category = String(data.get("category") || "").trim();
+        if (!faqText || !category) { toast(t("knowledge.loadError"), "danger"); return; }
+        const button = formNode.querySelector('button[type="submit"]');
+        if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+        try {
+          await api("/api/client/knowledge/" + encodeURIComponent(formNode.dataset.knowledgeForm), {
+            method: "PUT",
+            body: { category, faq_text: faqText },
+          });
+          editingId = null;
+          toast(t("knowledge.updated"), "ok");
+          await refresh();
+        } catch (error) {
+          toast(errorMessage(error), "danger");
+        } finally {
+          if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
+        }
+      }));
+
+      if (highlight) {
+        const targetId = safeDecode(highlight);
+        const target = [...main().querySelectorAll("[data-knowledge-id]")].find(node => node.dataset.knowledgeId === targetId);
+        if (target) {
+          target.classList.add("is-highlight");
+          target.scrollIntoView({ block: "center" });
+          target.focus({ preventScroll: true });
+        }
+      }
+    }
+
+    async function refresh() {
+      try {
+        const data = await api("/api/client/knowledge");
+        if (token !== state.routeToken) return;
+        entries = Array.isArray(data.entries) ? data.entries : [];
+        render();
+      } catch (error) {
+        if (token !== state.routeToken) return;
+        const message = error?.status === 403 ? t("knowledge.roleUnavailable") : t("knowledge.loadError");
+        setMain(token, `${pageHead(t("knowledge.title"), t("knowledge.subtitle"))}${errorBox(message, "knowledge")}<p class="notice">${esc(t("knowledge.limits"))}</p>`);
+      }
+    }
+
+    await refresh();
+  }
+
+  // --- Search -------------------------------------------------------------
+
+  async function showSearch(arg, token) {
+    const initial = arg ? safeDecode(arg) : "";
+    let requestSeq = 0;
+    let debounce = null;
+    setMain(token, `
+      ${pageHead(t("search.title"), t("search.subtitle"))}
+      <form class="ws-card search-form" id="workspace-search-form" role="search">
+        <label class="field search-query">${esc(t("search.placeholder"))}<input id="workspace-search-input" type="search" name="q" value="${esc(initial)}" maxlength="120" dir="auto" autocomplete="off" placeholder="${esc(t("search.placeholder"))}"></label>
+        <label class="field">${esc(t("search.scope"))}<select id="workspace-search-scope" name="scope"><option value="all">${esc(t("search.scope.all"))}</option><option value="knowledge">${esc(t("search.scope.knowledge"))}</option><option value="calls">${esc(t("search.scope.calls"))}</option></select></label>
+        <button class="ws-btn" data-variant="primary" type="submit">${esc(t("search.submit"))}</button>
+      </form>
+      <p class="muted small search-note">${esc(t("search.subtitle"))}</p>
+      <div id="search-status" class="search-status" role="status" aria-live="polite"></div>
+      <div id="search-results" class="list" aria-live="polite"></div>`);
+
+    const form = $("#workspace-search-form");
+    const input = $("#workspace-search-input");
+    const scope = $("#workspace-search-scope");
+    const status = $("#search-status");
+    const results = $("#search-results");
+
+    function setStatus(text, toneName = "") {
+      status.textContent = text || "";
+      status.dataset.tone = toneName;
+    }
+
+    function resultRow(hit) {
+      const kind = String(hit.kind || "");
+      const kindLabel = DICT["search.kind." + kind] ? t("search.kind." + kind) : kind;
+      const action = kind === "knowledge"
+        ? `<button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-open-knowledge="${esc(hit.id)}">${esc(t("search.openKnowledge"))}</button>`
+        : kind === "call" ? `<span class="faint">${esc(t("search.callHint"))}</span>` : "";
+      return `<article class="list-item search-result">
+        <div class="li-head"><h3>${esc(hit.title || kindLabel)}</h3>${badge("neutral", kindLabel)}</div>
+        <p class="wrap">${esc(hit.detail || "")}</p>
+        <p class="muted small">${esc(fmtTime(hit.timestamp))}</p>
+        ${action ? `<div class="row">${action}</div>` : ""}
+      </article>`;
+    }
+
+    async function runSearch() {
+      clearTimeout(debounce);
+      const query = input.value.trim();
+      const current = ++requestSeq;
+      results.removeAttribute("aria-busy");
+      if (query.length < 2) {
+        results.innerHTML = "";
+        setStatus(t("search.minChars"), "warn");
+        return;
+      }
+      if (query.length > 120) {
+        results.innerHTML = "";
+        setStatus(t("search.queryTooLong"), "warn");
+        return;
+      }
+      setStatus(t("search.loading"));
+      results.setAttribute("aria-busy", "true");
+      results.innerHTML = skeleton();
+      try {
+        const params = new URLSearchParams({ q: query, scope: scope.value });
+        const data = await api("/api/client/search?" + params);
+        if (current !== requestSeq || token !== state.routeToken) return;
+        const rows = Array.isArray(data.results) ? data.results : [];
+        results.removeAttribute("aria-busy");
+        setStatus("");
+        results.innerHTML = rows.length ? rows.map(resultRow).join("") : emptyState(t("search.empty"));
+        results.querySelectorAll("[data-open-knowledge]").forEach(button => button.addEventListener("click", () => navigate("knowledge", button.dataset.openKnowledge)));
+      } catch (error) {
+        if (current !== requestSeq || token !== state.routeToken) return;
+        results.removeAttribute("aria-busy");
+        setStatus("");
+        const message = error?.status === 403 ? t("errors.forbidden") : (error?.message || t("error"));
+        results.innerHTML = `<div class="alert" role="alert"><span>${esc(message)}</span><button class="ws-btn" data-size="sm" data-variant="secondary" id="search-retry" type="button">${esc(t("retry"))}</button></div>`;
+        $("#search-retry")?.addEventListener("click", runSearch);
+      }
+    }
+
+    form.addEventListener("submit", event => { event.preventDefault(); runSearch(); });
+    input.addEventListener("input", () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(runSearch, 350);
+    });
+    scope.addEventListener("change", runSearch);
+    if (initial.trim()) runSearch();
+  }
+
   // --- Executions ---------------------------------------------------------
+
+  function runItemHtml(run) {
+    return `<article class="list-item run-item">
+      <div class="li-head"><h3>${esc(run.conversation_title || t("newConversation"))}</h3><div class="row">${run.cancel_requested ? `<span class="ws-chip">${esc(t("cancelRun"))}</span>` : ""}${badge(run.state, statusLabel(run.state))}</div></div>
+      <p>${esc(t("run.agent"))}: ${esc(agentLabel(run.conversation_agent))} · ${esc(fmtTime(run.created_at))}${run.finished_at ? " → " + esc(fmtTime(run.finished_at)) : ""}</p>
+      ${run.state === "failed" ? `<p class="run-error">${esc(t("run.errorCode"))}: <span class="mono ltr">${esc(run.error_code || "—")}</span> · ${esc(runErrorLabel(run.error_code))}</p>` : ""}
+      <p class="mono ltr">${esc(run.id)}</p>
+      <div class="row"><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-run-open="${esc(run.id)}">${esc(t("tasks.runDetail"))}</button><a class="ws-btn" data-size="sm" data-variant="ghost" href="#chat/${encodeURIComponent(run.conversation_id)}">${esc(t("tasks.openConversation"))}</a></div>
+    </article>`;
+  }
+
+  function renderTasksRunDetail() {
+    const detail = $("#run-detail");
+    if (!detail || !state.taskRun?.run) return;
+    const run = state.taskRun.run;
+    detail.innerHTML = `<article class="ws-card stack">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(t("tasks.runDetail"))}</h3>${badge(run.state, statusLabel(run.state))}</div>
+      <dl class="kv">
+        <dt>ID</dt><dd class="mono ltr">${esc(run.id)}</dd>
+        <dt>${esc(t("run.agent"))}</dt><dd>${esc(agentLabel(run.conversation_agent))}</dd>
+        <dt>${esc(t("tasks.openConversation"))}</dt><dd><a href="#chat/${encodeURIComponent(run.conversation_id)}">${esc(run.conversation_title || run.conversation_id)}</a></dd>
+        <dt>${esc(t("tasks.status"))}</dt><dd>${esc(statusLabel(run.state))}</dd>
+        ${run.error_code ? `<dt>${esc(t("run.errorCode"))}</dt><dd><span class="mono ltr">${esc(run.error_code)}</span> · ${esc(runErrorLabel(run.error_code))}</dd>` : ""}
+        <dt>${esc(t("tasks.links"))}</dt><dd class="mono ltr">${esc(run.conversation_id)}</dd>
+      </dl>
+      ${["queued", "running"].includes(run.state) ? `<div class="row"><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-run-refresh="${esc(run.id)}">${esc(t("run.statusCheck"))}</button></div>` : ""}
+      <h4 class="section-title">${esc(t("tasks.history"))}</h4>
+      <div id="task-run-activity">${activityListHtml(state.taskRun.items, run.id, { empty: true })}</div>
+    </article>`;
+  }
+
+  async function openTasksRun(runId) {
+    const detail = $("#run-detail");
+    if (!detail) return;
+    const request = ++state.taskRunRequest;
+    const route = state.routeToken;
+    detail.innerHTML = skeleton();
+    try {
+      const { items, run } = await fetchRunHistory(runId);
+      if (request !== state.taskRunRequest || route !== state.routeToken) return;
+      const summary = (state.workspaceRuns || []).find(item => item.id === runId) || {};
+      state.taskRun = { run: { ...summary, ...(run || {}) }, items };
+      renderTasksRunDetail();
+    } catch (error) {
+      if (request !== state.taskRunRequest || route !== state.routeToken) return;
+      detail.innerHTML = errorBox(errorMessage(error), "tasks");
+    }
+  }
 
   async function showTasks(_arg, token) {
     setMain(token, skeleton());
-    const data = await api("/api/client/workspace/executions?limit=20");
+    const [runsResult, execResult] = await Promise.allSettled([
+      api("/api/client/workspace/runs?limit=20"),
+      api("/api/client/workspace/executions?limit=20"),
+    ]);
     if (token !== state.routeToken) return;
-    const executions = data.executions;
+    if (runsResult.status === "rejected" && execResult.status === "rejected") {
+      setMain(token, errorBox(errorMessage(runsResult.reason), "tasks"));
+      return;
+    }
+    const runsData = runsResult.status === "fulfilled" ? runsResult.value : null;
+    const execData = execResult.status === "fulfilled" ? execResult.value : null;
+    state.workspaceRuns = Array.isArray(runsData?.runs) ? runsData.runs : [];
+    state.taskRun = null;
+    const executions = execData?.executions;
     setMain(token, `
       ${pageHead(t("tasks.title"), t("tasks.subtitle"))}
-      <div class="row" style="margin-block-end:12px">${badge(data.source_status || "unavailable")}${Object.entries(data.sources || {}).map(([kind, status]) => `<span class="ws-chip" aria-pressed="false">${esc(kind)}: ${esc(status === "available" ? t("status.available") : t("status.unavailable"))}</span>`).join("")}</div>
-      <div class="list" id="execution-list">${!Array.isArray(executions) ? emptyState(t("glassbox.unavailable")) : executions.length ? executions.map(executionItem).join("") : emptyState(t("empty"))}</div>
-      <div id="execution-detail" style="margin-block-start:16px"></div>
-      ${data.next_before ? `<div class="older-row" style="margin-block-start:12px"><button class="ws-btn" data-size="sm" data-variant="ghost" id="executions-more">${esc(t("loadMore"))}</button></div>` : ""}`);
-    $("#execution-list").addEventListener("click", event => {
-      const button = event.target.closest("[data-execution]");
-      if (button) openExecution(button.dataset.execution);
+      <section class="tasks-section" aria-labelledby="tasks-runs-title">
+        <div class="section-head">
+          <div><h2 id="tasks-runs-title" class="section-title">${esc(t("tasks.runs"))}</h2><p class="muted">${esc(t("tasks.runsSubtitle"))}</p></div>
+          <label class="field compact-field">${esc(t("tasks.runsFilter"))}<select id="runs-state-filter"><option value="">${esc(t("tasks.allStates"))}</option>${["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].map(stateName => `<option value="${stateName}">${esc(statusLabel(stateName))}</option>`).join("")}</select></label>
+        </div>
+        ${runsData ? `<div class="list" id="runs-list">${runsData.runs.length ? runsData.runs.map(runItemHtml).join("") : emptyState(t("tasks.noRuns"))}</div><div class="older-row"><button class="ws-btn" data-size="sm" data-variant="ghost" id="runs-more" type="button" ${runsData.next_before ? "" : "hidden"}>${esc(t("loadMore"))}</button></div>` : errorBox(t("tasks.runsUnavailable"), "tasks")}
+        <div id="run-detail" style="margin-block-start:16px"></div>
+      </section>
+      <section class="tasks-section" aria-labelledby="tasks-executions-title">
+        <h2 id="tasks-executions-title" class="section-title">${esc(t("tasks.executions"))}</h2>
+        ${execData ? `<div class="row" style="margin-block-end:12px">${badge(execData.source_status || "unavailable")}${Object.entries(execData.sources || {}).map(([kind, status]) => `<span class="ws-chip" aria-pressed="false">${esc(kind)}: ${esc(status === "available" ? t("status.available") : t("status.unavailable"))}</span>`).join("")}</div><div class="list" id="execution-list">${!Array.isArray(executions) ? emptyState(t("glassbox.unavailable")) : executions.length ? executions.map(executionItem).join("") : emptyState(t("empty"))}</div>${execData.next_before ? `<div class="older-row" style="margin-block-start:12px"><button class="ws-btn" data-size="sm" data-variant="ghost" id="executions-more">${esc(t("loadMore"))}</button></div>` : ""}` : errorBox(t("glassbox.unavailable"), "tasks")}
+        <div id="execution-detail" style="margin-block-start:16px"></div>
+      </section>`);
+
+    const runsList = $("#runs-list");
+    if (runsList) {
+      runsList.addEventListener("click", event => {
+        const button = event.target.closest("[data-run-open]");
+        if (button) openTasksRun(button.dataset.runOpen);
+      });
+    }
+    bindTaskActions($("#run-detail"));
+    $("#run-detail")?.addEventListener("click", event => {
+      const button = event.target.closest("[data-run-refresh]");
+      if (button) openTasksRun(button.dataset.runRefresh);
     });
+
+    let listFilterSeq = 0;
+    const runsMore = $("#runs-more");
+    if (runsMore) {
+      runsMore.dataset.before = runsData.next_before || "";
+      runsMore.addEventListener("click", async () => {
+        runsMore.disabled = true;
+        runsMore.setAttribute("aria-busy", "true");
+        const filterSeq = listFilterSeq;
+        try {
+          const params = new URLSearchParams({ limit: "20", before: runsMore.dataset.before });
+          const filter = $("#runs-state-filter")?.value || "";
+          if (filter) params.set("state", filter);
+          const older = await api("/api/client/workspace/runs?" + params);
+          if (token !== state.routeToken || filterSeq !== listFilterSeq) return;
+          state.workspaceRuns = [...(state.workspaceRuns || []), ...(older.runs || [])];
+          $("#runs-list")?.insertAdjacentHTML("beforeend", (older.runs || []).map(runItemHtml).join(""));
+          if (!older.next_before) runsMore.hidden = true;
+          else runsMore.dataset.before = older.next_before;
+        } catch (error) {
+          if (token === state.routeToken && filterSeq === listFilterSeq) toast(errorMessage(error), "danger");
+        } finally {
+          runsMore.disabled = false;
+          runsMore.removeAttribute("aria-busy");
+        }
+      });
+    }
+
+    $("#runs-state-filter")?.addEventListener("change", async event => {
+      if (!runsList) return;
+      const filterSeq = ++listFilterSeq;
+      const filter = event.target.value;
+      runsList.innerHTML = skeleton();
+      if (runsMore) runsMore.hidden = true;
+      state.taskRun = null;
+      state.taskRunRequest += 1;
+      const detail = $("#run-detail");
+      if (detail) detail.innerHTML = "";
+      try {
+        const params = new URLSearchParams({ limit: "20" });
+        if (filter) params.set("state", filter);
+        const data = await api("/api/client/workspace/runs?" + params);
+        if (token !== state.routeToken || filterSeq !== listFilterSeq) return;
+        state.workspaceRuns = data.runs || [];
+        runsList.innerHTML = state.workspaceRuns.length ? state.workspaceRuns.map(runItemHtml).join("") : emptyState(t("tasks.noRuns"));
+        if (runsMore) {
+          runsMore.dataset.before = data.next_before || "";
+          runsMore.hidden = !data.next_before;
+        }
+      } catch (error) {
+        if (token !== state.routeToken || filterSeq !== listFilterSeq) return;
+        runsList.innerHTML = errorBox(t("tasks.runsUnavailable"), "tasks");
+      }
+    });
+
+    const execList = $("#execution-list");
+    if (execList) {
+      execList.addEventListener("click", event => {
+        const button = event.target.closest("[data-execution]");
+        if (button) openExecution(button.dataset.execution);
+      });
+    }
     const more = $("#executions-more");
     if (more) {
-      more.dataset.before = data.next_before;
+      more.dataset.before = execData.next_before;
       more.addEventListener("click", async () => {
         try {
           const older = await api("/api/client/workspace/executions?limit=20&before=" + encodeURIComponent(more.dataset.before));
-          $("#execution-list").insertAdjacentHTML("beforeend", (older.executions || []).map(executionItem).join(""));
+          if (token !== state.routeToken) return;
+          execList?.insertAdjacentHTML("beforeend", (older.executions || []).map(executionItem).join(""));
           if (!older.next_before) more.remove(); else more.dataset.before = older.next_before;
-        } catch (error) { toast(error.message, "danger"); }
+        } catch (error) { toast(errorMessage(error), "danger"); }
       });
     }
   }
@@ -873,42 +1833,290 @@
 
   // --- Files --------------------------------------------------------------
 
+  const sourceStatusLabel = value => value === "available" ? t("status.available")
+    : value === "not_authorized" ? t("files.sourceNotAuthorized")
+    : t("status.unavailable");
+
   async function showFiles(_arg, token) {
     setMain(token, skeleton());
-    const data = await api("/api/client/artifacts?limit=20");
-    if (token !== state.routeToken) return;
-    const artifacts = data.artifacts || [];
-    setMain(token, `
-      ${pageHead(t("files.title"), t("files.subtitle"))}
-      <p class="muted">${esc(fmtTime(data.generated_at))} · ${esc(data.tenant_scope || "")}</p>
-      <div class="list">${artifacts.length ? artifacts.map(artifactItem).join("") : emptyState(t("files.none"))}</div>
-      <div id="artifact-preview" style="margin-block-start:16px"></div>`);
-    main().querySelectorAll("[data-preview]").forEach(button => button.addEventListener("click", () => previewArtifact(button.dataset.preview)));
-  }
+    let artifacts = [];
+    let truncated = false;
+    let sources = null;
+    let selectedId = null;
+    let detailData = null;
+    let detailError = "";
+    let cardHtml = null;
+    let cardError = false;
+    let deliveryOutcome = null;
+    let deliveryError = "";
 
-  function artifactItem(artifact) {
-    const canDownload = artifact.retrieval?.available !== false;
-    const canPreview = artifact.preview?.available === true;
-    const delivery = artifact.delivery?.supported?.length ? ` · ${esc(t("receipt"))}: ${esc(artifact.delivery.supported.join(" / "))}` : "";
-    return `<article class="list-item">
-      <div class="li-head"><h3>${esc(artifact.title)}</h3>${badge(artifact.verification?.status || "unverified")}</div>
-      <p>${esc(artifact.kind)} · ${esc(artifact.mime)} · ${num(artifact.size_bytes)} bytes · ${esc(fmtTime(artifact.created_at))}${delivery}</p>
-      <p class="mono ltr">${esc(artifact.id)}${artifact.links?.execution_id ? " · " + esc(artifact.links.execution_id) : ""}</p>
-      <div class="row">${canDownload ? `<a class="ws-btn" data-size="sm" data-variant="secondary" href="/api/client/artifacts/${encodeURIComponent(artifact.id)}/content" rel="noopener">${esc(t("download"))}</a>` : ""}${canPreview ? `<button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-preview="${esc(artifact.id)}">${esc(t("preview"))}</button>` : ""}${!canDownload && !canPreview ? `<span class="faint">${esc(t("status.unavailable"))}</span>` : ""}</div>
-    </article>`;
-  }
-
-  async function previewArtifact(id) {
-    const target = $("#artifact-preview");
-    target.innerHTML = skeleton();
     try {
-      const response = await fetch(`/api/client/artifacts/${encodeURIComponent(id)}/preview`, { credentials: "same-origin" });
-      if (!response.ok) throw new Error(t("files.previewUnavailable"));
-      const html = await response.text();
-      target.innerHTML = `<div class="ws-card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(t("preview"))}</h3><button class="ws-btn" data-size="sm" data-variant="ghost" type="button" id="close-preview">${esc(t("close"))}</button></div><iframe sandbox="" style="inline-size:100%;block-size:420px;border:1px solid var(--ws-line);border-radius:8px;margin-block-start:8px" title="${esc(t("preview"))}"></iframe></div>`;
-      target.querySelector("iframe").srcdoc = html;
-      $("#close-preview").addEventListener("click", () => { target.innerHTML = ""; });
-    } catch (error) { target.innerHTML = errorBox(error.message, "files"); }
+      const data = await api("/api/client/artifacts?limit=20");
+      if (token !== state.routeToken) return;
+      artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
+      truncated = data.truncated === true;
+      sources = data.sources && typeof data.sources === "object" ? data.sources : null;
+      renderPage();
+    } catch (error) {
+      if (token !== state.routeToken) return;
+      setMain(token, `${pageHead(t("files.title"), t("files.subtitle"))}${errorBox(errorMessage(error), "files")}<p class="notice">${esc(t("files.noUpload"))}</p>`);
+    }
+
+    function artifactItemHtml(artifact) {
+      const canDownload = artifact.retrieval?.available !== false && typeof artifact.retrieval?.href === "string";
+      const canPreview = artifact.preview?.available === true;
+      const verification = artifact.verification?.status || "unverified";
+      const email = Array.isArray(artifact.delivery?.supported) && artifact.delivery.supported.includes("email");
+      const source = artifact.source ? `${artifact.source.type}:${artifact.source.id || ""}` : "—";
+      return `<article class="list-item artifact-item" data-artifact-id="${esc(artifact.id)}">
+        <div class="li-head"><h3>${esc(artifact.title || artifactKindLabel(artifact.kind))}</h3><div class="row">${badge("neutral", artifactKindLabel(artifact.kind))}${badge(verification === "verified" ? "succeeded" : verification, verificationLabel(verification))}</div></div>
+        <p>${esc(artifact.mime || "")} · ${num(artifact.size_bytes)} bytes · ${esc(fmtTime(artifact.created_at))}${email ? " · " + esc(t("files.email")) : ""}</p>
+        <p class="wrap">${esc(t("files.source"))}: <span class="mono ltr">${esc(source)}</span>${artifact.links?.execution_id ? ` · <span class="mono ltr">${esc(artifact.links.execution_id)}</span>` : ""}</p>
+        <p class="mono ltr">${esc(artifact.id)}</p>
+        <div class="row">
+          <button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-artifact-open="${esc(artifact.id)}">${esc(t("files.open"))}</button>
+          ${canDownload ? `<a class="ws-btn" data-size="sm" data-variant="ghost" href="${esc(artifact.retrieval.href)}" rel="noopener" download>${esc(t("download"))}</a>` : ""}
+          ${canPreview ? `<button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-artifact-preview="${esc(artifact.id)}">${esc(t("preview"))}</button>` : `<span class="faint">${esc(t("files.previewUnavailable"))}</span>`}
+        </div>
+      </article>`;
+    }
+
+    function renderList() {
+      const list = $("#artifact-list");
+      if (!list) return;
+      list.innerHTML = artifacts.length ? artifacts.map(artifactItemHtml).join("") : emptyState(t("files.none"));
+      const more = $("#artifact-more");
+      if (more) more.hidden = !truncated;
+      const note = $("#files-truncated");
+      if (note) note.hidden = !truncated;
+    }
+
+    function renderPage() {
+      if (token !== state.routeToken) return;
+      setMain(token, `
+        ${pageHead(t("files.title"), t("files.subtitle"))}
+        <p class="notice">${esc(t("files.noUpload"))}</p>
+        <div class="row files-sources" aria-label="${esc(t("files.sources"))}">
+          <strong>${esc(t("files.sources"))}</strong>
+          ${sources ? Object.entries(sources).map(([name, value]) => `<span class="ws-chip" data-tone="${value === "available" ? "ok" : "warn"}">${esc(name)}: ${esc(sourceStatusLabel(String(value)))}</span>`).join("") : `<span class="faint">${esc(t("status.unavailable"))}</span>`}
+        </div>
+        <p class="notice" id="files-truncated" ${truncated ? "" : "hidden"}>${esc(t("files.truncated"))}</p>
+        <div class="files-layout">
+          <div>
+            <div class="list" id="artifact-list">${artifacts.length ? artifacts.map(artifactItemHtml).join("") : emptyState(t("files.none"))}</div>
+            <div class="older-row" style="margin-block-start:12px"><button class="ws-btn" data-size="sm" data-variant="ghost" id="artifact-more" type="button" ${truncated ? "" : "hidden"}>${esc(t("loadMore"))}</button></div>
+          </div>
+          <div id="artifact-detail" class="artifact-detail" aria-live="polite"></div>
+        </div>`);
+      bindPage();
+    }
+
+    function bindPage() {
+      $("#artifact-list")?.addEventListener("click", async event => {
+        const openButton = event.target.closest("[data-artifact-open]");
+        if (openButton) { await openArtifact(openButton.dataset.artifactOpen); return; }
+        const previewButton = event.target.closest("[data-artifact-preview]");
+        if (previewButton) {
+          const id = previewButton.dataset.artifactPreview;
+          await openArtifact(id);
+          if (selectedId === id && detailData) await loadPreview(id);
+        }
+      });
+      $("#artifact-more")?.addEventListener("click", async () => {
+        const button = $("#artifact-more");
+        if (!button || button.disabled || !artifacts.length) return;
+        const before = Math.min(...artifacts.map(artifact => num(artifact.created_at)));
+        if (!Number.isSafeInteger(before) || before <= 0) return;
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        try {
+          const data = await api(`/api/client/artifacts?limit=20&before=${before}`);
+          if (token !== state.routeToken) return;
+          const known = new Set(artifacts.map(artifact => artifact.id));
+          const fresh = (data.artifacts || []).filter(artifact => !known.has(artifact.id));
+          artifacts = [...artifacts, ...fresh];
+          truncated = data.truncated === true && fresh.length > 0;
+          if (data.sources && typeof data.sources === "object") sources = data.sources;
+          renderList();
+        } catch (error) {
+          toast(errorMessage(error), "danger");
+        } finally {
+          if (button.isConnected) { button.disabled = false; button.removeAttribute("aria-busy"); }
+        }
+      });
+      const detailNode = $("#artifact-detail");
+      detailNode?.addEventListener("click", event => {
+        const previewButton = event.target.closest("[data-artifact-detail-preview]");
+        if (previewButton) loadPreview(previewButton.dataset.artifactDetailPreview);
+      });
+      detailNode?.addEventListener("submit", event => {
+        const form = event.target.closest("#artifact-delivery-form");
+        if (!form) return;
+        event.preventDefault();
+        submitDelivery(form, selectedId);
+      });
+    }
+
+    async function openArtifact(id) {
+      selectedId = id;
+      detailData = null;
+      detailError = "";
+      cardHtml = null;
+      cardError = false;
+      deliveryOutcome = null;
+      deliveryError = "";
+      renderDetail();
+      const detailPromise = api("/api/client/artifacts/" + encodeURIComponent(id));
+      const cardPromise = fetch(`/api/client/artifacts/${encodeURIComponent(id)}/card`, { credentials: "same-origin" })
+        .then(async response => {
+          if (response.status === 401) { location.replace("/login"); throw new ApiError("unauthenticated", 401); }
+          if (!response.ok) throw new Error(t("files.cardUnavailable"));
+          return response.text();
+        });
+      const [detailResult, cardResult] = await Promise.allSettled([detailPromise, cardPromise]);
+      if (token !== state.routeToken || selectedId !== id) return;
+      if (detailResult.status === "fulfilled") detailData = detailResult.value;
+      else detailError = errorMessage(detailResult.reason);
+      if (cardResult.status === "fulfilled") cardHtml = cardResult.value;
+      else cardError = true;
+      renderDetail();
+    }
+
+    function deliveryOutcomeHtml() {
+      if (deliveryError) return `<p class="alert" role="alert">${esc(deliveryError)}</p>`;
+      if (!deliveryOutcome) return "";
+      const outcome = deliveryOutcome;
+      const parts = [
+        `<strong>${esc(t("files.emailResult"))}: ${esc(deliveryStateLabel(outcome.state))}</strong>`,
+        esc(outcome.provider_accepted ? t("files.providerAccepted") : t("files.providerNotAccepted")),
+        esc(outcome.delivery_confirmed ? t("files.deliveryConfirmed") : t("files.deliveryUnconfirmed")),
+        outcome.code ? `<span class="mono ltr">${esc(outcome.code)}</span>` : "",
+        outcome.retryable ? esc(t("files.retryable")) : "",
+      ].filter(Boolean);
+      const noteKey = "files.emailNote." + outcome.state;
+      const note = DICT[noteKey] ? t(noteKey) : (outcome.note || "");
+      return `<div class="delivery-outcome" data-tone="${outcome.state === "accepted" ? "ok" : outcome.retryable ? "warn" : "danger"}">${parts.join(" · ")}${note ? `<p class="faint small">${esc(note)}</p>` : ""}</div>`;
+    }
+
+    function renderDetail() {
+      const node = $("#artifact-detail");
+      if (!node) return;
+      if (!selectedId) { node.innerHTML = ""; return; }
+      if (detailError) { node.innerHTML = errorBox(detailError, "files"); return; }
+      if (!detailData) { node.innerHTML = skeleton(); return; }
+      const artifact = detailData.artifact;
+      const verification = artifact.verification?.status || "unverified";
+      const canDownload = artifact.retrieval?.available !== false && typeof artifact.retrieval?.href === "string";
+      const canPreview = artifact.preview?.available === true;
+      const emailSupported = Array.isArray(artifact.delivery?.supported) && artifact.delivery.supported.includes("email");
+      const deliveryHtml = !emailSupported
+        ? `<p class="notice">${esc(t("files.emailUnavailable"))}</p>`
+        : `<form class="ws-card delivery-form" id="artifact-delivery-form">
+            <h4 class="section-title">${esc(t("files.email"))}</h4>
+            ${artifact.delivery?.note ? `<p class="faint small">${esc(artifact.delivery.note)}</p>` : ""}
+            <div class="form-grid">
+              <label class="field">${esc(t("files.emailTo"))}<input name="to" type="email" dir="ltr" autocomplete="email" required placeholder="name@example.com"></label>
+              <label class="field">${esc(t("files.emailSubject"))}<input name="subject" type="text" maxlength="180" autocomplete="off"></label>
+              <div class="row"><button class="ws-btn" data-variant="secondary" type="submit">${esc(t("files.emailSend"))}</button></div>
+            </div>
+            <div id="delivery-result" role="status" aria-live="polite">${deliveryOutcomeHtml()}</div>
+          </form>`;
+      node.innerHTML = `<article class="ws-card stack artifact-detail-card" data-artifact-id="${esc(artifact.id)}">
+        <div class="row" style="justify-content:space-between">
+          <div><h3 style="margin:0">${esc(artifact.title || artifactKindLabel(artifact.kind))}</h3><p class="muted small">${esc(artifactKindLabel(artifact.kind))} · ${esc(artifact.mime || "")}</p></div>
+          <div class="row">${badge(verification === "verified" ? "succeeded" : verification, verificationLabel(verification))}</div>
+        </div>
+        <div class="row">
+          ${canDownload ? `<a class="ws-btn" data-size="sm" data-variant="secondary" href="${esc(artifact.retrieval.href)}" rel="noopener" download>${esc(t("download"))}</a>` : `<span class="faint">${esc(t("status.unavailable"))}</span>`}
+          ${canPreview ? `<button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-artifact-detail-preview="${esc(artifact.id)}">${esc(t("preview"))}</button>` : `<span class="faint">${esc(t("files.previewUnavailable"))}</span>`}
+        </div>
+        <dl class="kv">
+          <dt>ID</dt><dd class="mono ltr">${esc(artifact.id)}</dd>
+          <dt>${esc(t("files.source"))}</dt><dd>${esc(artifact.source?.type || "")} · <span class="mono ltr">${esc(artifact.source?.id || "")}</span></dd>
+          <dt>${esc(t("files.checksum"))}</dt><dd class="mono ltr">${esc(artifact.checksum?.algorithm || "sha-256")}: ${esc(artifact.checksum?.value || "")}</dd>
+          <dt>${esc(t("files.verification"))}</dt><dd>${esc(verificationLabel(verification))} · ${esc(fmtTime(artifact.verification?.checked_at))}</dd>
+          <dt>${esc(t("tasks.links"))}</dt><dd class="mono ltr">${esc(artifact.links?.execution_id || t("none"))}</dd>
+          <dt>${esc(t("files.email"))}</dt><dd>${emailSupported ? esc(t("status.available")) : esc(t("files.emailUnavailable"))}</dd>
+        </dl>
+        <div class="artifact-card-preview">
+          <h4 class="section-title">${esc(t("files.card"))}</h4>
+          ${cardError ? `<p class="faint" role="status">${esc(t("files.cardUnavailable"))}</p>` : cardHtml !== null ? `<iframe class="artifact-frame" sandbox="" referrerpolicy="no-referrer" title="${esc(t("files.card"))} — ${esc(artifact.title || "")}" srcdoc="${esc(cardHtml)}"></iframe>` : skeleton()}
+        </div>
+        <div id="artifact-preview-region"></div>
+        <div id="artifact-delivery-region">${deliveryHtml}</div>
+      </article>`;
+    }
+
+    async function loadPreview(id) {
+      const region = $("#artifact-preview-region");
+      if (!region || selectedId !== id) return;
+      region.innerHTML = skeleton();
+      try {
+        const response = await fetch(`/api/client/artifacts/${encodeURIComponent(id)}/preview`, { credentials: "same-origin" });
+        if (response.status === 401) { location.replace("/login"); throw new ApiError("unauthenticated", 401); }
+        if (!response.ok) throw new Error(t("files.previewUnavailable"));
+        const type = (response.headers.get("Content-Type") || "").toLowerCase();
+        const text = await response.text();
+        if (selectedId !== id || token !== state.routeToken) return;
+        region.innerHTML = `<div class="artifact-preview-head"><h4 class="section-title">${esc(t("files.previewTitle"))}</h4><button class="ws-btn" data-size="sm" data-variant="ghost" type="button" id="close-artifact-preview">${esc(t("close"))}</button></div><div class="artifact-preview-host"></div>`;
+        const host = region.querySelector(".artifact-preview-host");
+        if (type.includes("html") || detailData?.artifact?.preview?.mode === "sandboxed_html") {
+          const frame = document.createElement("iframe");
+          frame.className = "artifact-frame";
+          frame.setAttribute("sandbox", "");
+          frame.setAttribute("referrerpolicy", "no-referrer");
+          frame.title = t("files.previewTitle") + " — " + String(detailData?.artifact?.title || id);
+          frame.srcdoc = text;
+          host?.append(frame);
+        } else {
+          const pre = document.createElement("pre");
+          pre.className = "artifact-text-preview";
+          pre.setAttribute("dir", "auto");
+          pre.textContent = text;
+          host?.append(pre);
+        }
+        $("#close-artifact-preview")?.addEventListener("click", () => { region.innerHTML = ""; });
+      } catch (error) {
+        if (selectedId === id) region.innerHTML = `<p class="alert" role="alert">${esc(errorMessage(error))}</p>`;
+      }
+    }
+
+    async function submitDelivery(form, artifactId) {
+      if (!artifactId) return;
+      const data = new FormData(form);
+      const to = String(data.get("to") || "").trim();
+      const subject = String(data.get("subject") || "").trim();
+      if (!to) { form.querySelector('input[name="to"]')?.focus(); return; }
+      const button = form.querySelector('button[type="submit"]');
+      const result = $("#delivery-result");
+      deliveryOutcome = null;
+      deliveryError = "";
+      if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+      if (result) result.innerHTML = `<p class="muted" role="status">${esc(t("files.emailSending"))}</p>`;
+      try {
+        const response = await fetch(`/api/client/artifacts/${encodeURIComponent(artifactId)}/deliver`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel: "email", to, ...(subject ? { subject } : {}) }),
+        });
+        if (response.status === 401) { location.replace("/login"); return; }
+        const type = (response.headers.get("Content-Type") || "").toLowerCase();
+        const payload = type.includes("application/json") ? await response.json().catch(() => null) : null;
+        if (payload?.delivery && typeof payload.delivery === "object") {
+          deliveryOutcome = payload.delivery;
+        } else {
+          const serverError = payload && typeof payload.error === "string" ? payload.error : "";
+          deliveryError = serverError || (response.ok ? t("files.emailError") : `${t("files.emailError")} (${response.status})`);
+        }
+        if (result) result.innerHTML = deliveryOutcomeHtml();
+      } catch {
+        deliveryError = t("files.emailNetwork");
+        if (result) result.innerHTML = deliveryOutcomeHtml();
+      } finally {
+        if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
+      }
+    }
   }
 
   // --- Tools, skills, agents ----------------------------------------------
@@ -916,6 +2124,7 @@
   async function loadCatalog() {
     if (state.catalog) return state.catalog;
     state.catalog = await api("/api/client/workspace/catalog");
+    state.catalogUnavailable = false;
     return state.catalog;
   }
 
@@ -947,7 +2156,7 @@
     setMain(token, skeleton());
     const catalog = await loadCatalog();
     if (token !== state.routeToken) return;
-    setMain(token, `${pageHead(t("agents.title"), t("agents.subtitle"))}<div class="card-grid">${(catalog.agents || []).map(agent => `<article class="ws-card"><div class="row" style="justify-content:space-between"><h3>${esc(agent.label[state.lang] || agent.label.ar)}</h3>${badge(agent.status, agent.status === "available" ? t("status.available") : t("status.unavailable"))}</div><p>${esc(agent.purpose[state.lang] || agent.purpose.ar)}</p><dl class="kv" style="margin-block-start:10px"><dt>${esc(t("agents.runtime"))}</dt><dd class="mono ltr">${esc(agent.runtime)}</dd><dt>${esc(t("agents.delegation"))}</dt><dd class="mono ltr">${esc(agent.delegation)}</dd>${agent.reason ? `<dt>${esc(t("status.unavailable"))}</dt><dd class="mono ltr">${esc(agent.reason)}</dd>` : ""}</dl></article>`).join("")}</div>`);
+    setMain(token, `${pageHead(t("agents.title"), t("agents.subtitle"))}<div class="card-grid">${(catalog.agents || []).map(agent => `<article class="ws-card"><div class="row" style="justify-content:space-between"><h3>${esc(agent.label[state.lang] || agent.label.ar)}</h3>${badge(agent.status, agent.status === "available" ? t("status.available") : t("status.unavailable"))}</div><p>${esc(agent.purpose[state.lang] || agent.purpose.ar)}</p><dl class="kv" style="margin-block-start:10px"><dt>${esc(t("agents.runtime"))}</dt><dd class="mono ltr">${esc(agent.runtime)}</dd><dt>${esc(t("agents.delegation"))}</dt><dd class="mono ltr">${esc(agent.delegation)}</dd>${agent.reason ? `<dt>${esc(t("status.unavailable"))}</dt><dd>${esc(agentReasonLabel(agent.reason))} · <span class="mono ltr">${esc(agent.reason)}</span></dd>` : ""}</dl></article>`).join("")}</div>`);
   }
 
   // --- Memory -------------------------------------------------------------
@@ -1133,7 +2342,7 @@
         <article class="ws-card"><h3>${esc(t("settings.account"))}</h3><dl class="kv"><dt>${esc(t("settings.role"))}</dt><dd>${esc(user.role)}</dd><dt>${esc(t("settings.tenant"))}</dt><dd class="mono ltr">${esc(user.tenantSlug)}</dd><dt>Email</dt><dd class="mono ltr">${esc(user.email)}</dd><dt>ID</dt><dd class="mono ltr">${esc(user.id)}</dd></dl></article>
         <article class="ws-card"><h3>${esc(t("settings.language"))}</h3><div class="row"><button class="ws-btn" data-lang-choice="ar">العربية</button><button class="ws-btn" data-lang-choice="en">English</button></div><p style="margin-block-start:8px">${esc(t("home.identityBody"))}</p></article>
         <article class="ws-card"><h3>${esc(t("settings.theme"))}</h3><div class="row"><button class="ws-btn" data-theme-choice="light">${esc(t("settings.light"))}</button><button class="ws-btn" data-theme-choice="dark">${esc(t("settings.dark"))}</button></div></article>
-        <article class="ws-card"><h3>${esc(t("settings.api"))}</h3><ul class="mono ltr" style="margin:0;padding-inline-start:18px;font-size:var(--ws-text-xs)"><li>/api/client/workspace/home</li><li>/api/client/workspace/conversations</li><li>/api/client/workspace/runs/:id/events</li><li>/api/client/workspace/memory</li><li>/api/client/workspace/catalog</li></ul></article>
+        <article class="ws-card"><h3>${esc(t("settings.api"))}</h3><ul class="mono ltr" style="margin:0;padding-inline-start:18px;font-size:var(--ws-text-xs)"><li>/api/client/workspace/home</li><li>/api/client/workspace/conversations</li><li>/api/client/workspace/runs</li><li>/api/client/workspace/runs/:id/events</li><li>/api/client/workspace/runs/:id/history</li><li>/api/client/workspace/memory</li><li>/api/client/workspace/catalog</li><li>/api/client/knowledge</li><li>/api/client/search</li><li>/api/client/artifacts</li></ul></article>
         <article class="ws-card"><h3>${esc(t("settings.signOut"))}</h3><button class="ws-btn" data-variant="danger" id="settings-logout">${esc(t("settings.signOut"))}</button></article>
       </div>`);
     main().querySelectorAll("[data-lang-choice]").forEach(button => button.addEventListener("click", () => { setLang(button.dataset.langChoice); route(); }));
@@ -1164,13 +2373,39 @@
     $("#logout").addEventListener("click", logout);
     $("#menu-toggle").addEventListener("click", () => {
       const sidebar = $("#sidebar");
-      const open = sidebar.classList.toggle("open");
-      $("#menu-toggle").setAttribute("aria-expanded", String(open));
+      if (sidebar?.classList.contains("open")) closeSidebar(true);
+      else openSidebar();
+    });
+    document.addEventListener("keydown", event => {
+      const sidebar = $("#sidebar");
+      if (!sidebar?.classList.contains("open") || !isMobileNav()) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSidebar(true);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = [...sidebar.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')];
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+    window.addEventListener("resize", () => {
+      if (!isMobileNav()) {
+        main()?.removeAttribute("inert");
+        const sidebar = $("#sidebar");
+        sidebar?.classList.remove("open");
+        $("#menu-toggle")?.setAttribute("aria-expanded", "false");
+      }
     });
     window.addEventListener("hashchange", route);
     document.addEventListener("click", event => {
       const retry = event.target.closest("[data-retry]");
-      if (retry) navigate(retry.dataset.retry);
+      if (!retry) return;
+      if (retry.dataset.retry === state.view) route();
+      else navigate(retry.dataset.retry);
     });
   }
 

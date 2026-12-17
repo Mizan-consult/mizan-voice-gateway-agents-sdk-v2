@@ -1,8 +1,9 @@
 # Mizan Workspace application
 
-Status: implemented on branch `feat/workspace-hono-app` as a Hono application
-mounted inside the existing `mizan-voice-gateway` Worker. No production deploy
-was made and none is authorized by this document.
+Status: implemented as a Hono application mounted inside the existing
+`mizan-voice-gateway` Worker, with the workspace experience work on branch
+`work/workspace-experience-20261216`. No production deploy was made and none is
+authorized by this document.
 
 ## What this is
 
@@ -53,14 +54,17 @@ tenant status are re-read from D1 on every request.
 | GET | `/home` | Counts and links for the workspace home |
 | GET | `/catalog` | Registered tools, skills, agents and integrations |
 | POST | `/prospect-questions` | Generate a persona question bank (admin only) |
-| POST | `/conversations` | Create a private conversation |
+| POST | `/conversations` | Create a private conversation; optional `agent` must be available in the catalog (400 malformed, 409 `{error, reason}` unavailable) |
 | GET | `/conversations?before=&limit=&q=` | List/search, keyset pagination |
 | GET | `/conversations/:id` | Conversation + latest run (resume) |
 | PATCH | `/conversations/:id` | Rename / archive |
 | GET | `/conversations/:id/messages?before=&limit=` | Cursor-paginated history |
 | POST | `/conversations/:id/messages` | Submit `{body, client_message_id}` idempotently |
+| GET | `/runs?before=&limit=&state=` | Owner-scoped run list; keyset cursor `<created_at>.<run id>`, optional state filter |
 | GET | `/runs/:id` | Run state |
-| GET | `/runs/:id/events` | SSE stream with `Last-Event-ID` replay |
+| GET | `/runs/:id/history?after=&limit=` | Stored run events as JSON for activity/receipt rendering |
+| GET | `/runs/:id/events` | SSE stream with `Last-Event-ID` replay (also accepts `?after=`) |
+| POST | `/runs/:id/tasks` | Confirm a stored `task.proposed` event `{event_seq}` through the owner-task contract |
 | POST | `/runs/:id/cancel` | Cooperative cancellation |
 | GET/POST | `/memory` | List/create scoped memory |
 | POST | `/memory/share` | Owner-only sanitized promotion to global |
@@ -154,6 +158,70 @@ reconnect, older-message pagination, executions, Glass Box evidence, artifacts,
 tools/skills/agents, memory and settings. Every panel reads a real endpoint;
 unavailable sources are shown as unavailable rather than as empty data.
 
+### Workspace experience behavior and limits
+
+- **Agent selection:** a new conversation shows the catalog agents. Unavailable
+  profiles are disabled and display their real discovery reason; the purpose and
+  the note that all profiles share one Mizan runtime are visible. The selected
+  id is sent on conversation creation and stored on the conversation. The
+  current executor does not switch behavior based on `conversation.agent`: the
+  choice is stored metadata and the turn runs on the shared Mizan runtime. If a
+  create request returns 409 (agent became unavailable), the UI falls back to
+  `mizan`, refreshes the catalog and reports the failure. Existing conversations
+  with unknown/unavailable agent ids still render safely.
+- **Run activity, evidence and recovery:** opening a conversation hydrates
+  stored events from `GET /runs/:id/history` and resumes live SSE from the last
+  stored sequence. Streamed/stored events are deduplicated by sequence and by
+  fallback payload for terminal events without ids. Tool-completed evidence
+  scalars are rendered as chips; no progress or tool activity is simulated.
+  Failed runs show the stored `error_code` (or the explicit "no failure code"
+  text) and a link to Tasks. Cancelled/interrupted runs show their warning
+  state. Reloading a running conversation reuses the stored assistant message
+  and only tails new events.
+- **Task proposals:** a stored `task.proposed` event renders its brief and a
+  Confirm action for `start` or `retry`. The button posts only `{event_seq}`;
+  the server reads the proposal payload from the stored event, never from the
+  client. 403 (tenant/role setup not allowed), 409 (task no longer eligible or
+  limit reached) and other failures are shown inline as errors, not success.
+  Other proposal events (`outbound.proposed`, `messenger.proposed`,
+  `approval.requested`) state that confirmation is not available from
+  Workspace.
+- **Idempotent send/retry:** a failed send keeps the text and pending
+  `client_message_id` in memory and shows an explicit Retry action. Retrying
+  reuses the same id, so the server's unique index deduplicates without a
+  second message or run; starting a new message gets a new id.
+- **Search:** `/api/client/search` in text mode only. The form validates 2–120
+  characters, debounces input (350 ms), ignores stale responses with a request
+  sequence guard, shows loading/empty/error states, and links knowledge hits to
+  their entry. Call hits state that full details remain in the Portal call log;
+  semantic search is explicitly not claimed.
+- **Knowledge:** lists, adds (`POST /api/client/knowledge`) and edits
+  (`PUT /api/client/knowledge/:id`) entries. The employee-role 403 gate is shown
+  as "not available for your role". Deletion and document upload are not
+  supported in this UI and are stated as limitations.
+- **Files & deliverables:** the list shows artifact kind, mime, size,
+  verification, source, execution link and email capability, plus owner source
+  statuses (`available | not_authorized | unavailable`). Selecting an artifact
+  loads `/artifacts/:id` and `/card`: the card HTML is placed only in an
+  `<iframe sandbox="" referrerpolicy="no-referrer">` via escaped `srcdoc`.
+  Preview fetches `/preview`; HTML previews use the same empty sandbox, text
+  previews use `textContent` in a `<pre>`. Email delivery is shown only when
+  `delivery.supported` includes `email`; the form POSTs `/deliver` and reports
+  the returned outcome (`state`, provider acceptance, `delivery_confirmed:
+  false` unless true, code, retryable, note) for 202/429/503/502 and surfaces
+  plain errors. File upload is explicitly not available.
+- **Tasks:** `#tasks` shows owner-scoped chat runs (state filter, keyset
+  "load more", run detail with stored event history/evidence/task actions and a
+  conversation link) alongside the existing unified execution record and
+  Glass Box slots. Concurrent failures are isolated so one unavailable source
+  does not hide the other.
+- **Mobile, RTL/LTR and accessibility:** the shell uses `aria-controls`,
+  `data-i18n-aria` for menu/nav/rail landmarks, a focus-trapped mobile drawer
+  with `inert` main content and Escape focus restore, visible focus rings,
+  logical CSS properties for RTL/LTR, coarse-pointer 44px targets, live regions
+  for status/errors, and reduced-motion handling. Composer and knowledge text
+  inputs use `dir="auto"`; emails and identifiers stay LTR.
+
 ## Security
 
 - Tenant and user from the signed session; no tenant field is accepted.
@@ -172,6 +240,23 @@ unavailable sources are shown as unavailable rather than as empty data.
   interface, but was not executed against a live model in this environment
   (no provider credentials). Storage, replay, idempotency, cancellation of
   queued runs and executor claim-once behavior were executed.
+- Agent profiles are stored conversation metadata on the shared Mizan runtime;
+  the executor does not yet alter its turn behavior from `conversation.agent`.
+  Delegation remains `company_tasks.parent_id`.
+- Knowledge UI does not support delete or document upload (the existing API has
+  list/add/edit routes only); employees receive the existing 403 gate. Use the
+  Portal for file management.
+- Artifact listing has no compound keyset cursor: `before` filters
+  `created_at < before`, and the UI computes `before` from the earliest loaded
+  `created_at`. The UI filters duplicate ids and stops when a page adds nothing,
+  but artifacts sharing that exact second at a page boundary can be skipped.
+- Task proposal confirmation requires `COMPANY_OPERATIONS=enabled`, a role with
+  the `workflow` capability (tenant/platform admin), a stored complete proposal
+  and task capacity/eligibility. Backend tests cover 403/409/404 and the
+  queued/retry paths; the UI displays those failures explicitly.
+- Email delivery reports mail-transport acceptance only; recipient delivery is
+  never asserted (`delivery_confirmed` stays `false` unless the transport
+  proves otherwise).
 - Live Zoho CRM/Desk acceptance requires provider credentials and an isolated
   test organization; no live provider write was performed or claimed.
 - Customer-scope memory exists in storage/API but is not auto-injected into a
@@ -181,12 +266,23 @@ unavailable sources are shown as unavailable rather than as empty data.
   cleaned by the existing scheduled retention job.
 - Cross-repository shared contracts (`Mizan-unified`) were not imported; this
   repo's versioned contracts are reused without a new cross-repo dependency.
+- Browser E2E could not run in this environment because the Playwright Chromium
+  binary is not installed. Verification uses backend D1 tests, static UI
+  invariants, asset sync checks and the offline Worker bundle check; no browser
+  execution is claimed.
+- `npm test` on this branch has one failure in
+  `tests/knowledge-center-mansoura.test.mjs` ("no price is invented: nothing is
+  stored"). The same failure reproduces from a clean `origin/main` archive
+  (`c5b7f43`), so it is pre-existing and unrelated to the workspace changes.
 
 ## Local checks
 
 ```sh
-npm run typecheck            # one pre-existing browser-node.ts error remains
+npm run assets:sync
 npm run assets:check
+npm run typecheck
+npm run bundle:check
 node --import ./tests/ts-register.mjs --test tests/workspace-app.test.mjs
-npm test
+node --test tests/ui-static.test.mjs
+npm test                     # pre-existing knowledge-center-mansoura failure only
 ```
