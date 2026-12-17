@@ -1,0 +1,15 @@
+{
+  "contract": "mizan.tenant-profile.v1",
+  "slug": "mizan-hq",
+  "name": "Mizan HQ",
+  "industry": "general",
+  "status": "active",
+  "plan_tier": "pilot_14d",
+  "max_concurrent_sessions": 1,
+  "theme_color": "#1BA6B8",
+  "domain": "ai.mizanconsult.com",
+  "logo_url": null,
+  "locale": { "default": "ar-EG", "supported": ["ar-EG", "en"] },
+  "knowledge": [],
+  "pending_owner_confirmation": []
+}
