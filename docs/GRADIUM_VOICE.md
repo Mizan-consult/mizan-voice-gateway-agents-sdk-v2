@@ -40,7 +40,6 @@ Official references: <https://docs.gradium.ai/guides/text-to-speech>,
 | `src/lib/tts/gradium.ts` | Gradium TTS adapter: streaming WAV packets, timestamps, timeouts, abort, multiplex-ready |
 | `src/lib/tts/types.ts` | `gradium` provider id and `GRADIUM_*` env fields |
 | `src/lib/tts/index.ts` | Gradium in the provider order and the buffered dispatch |
-| `src/lib/tts/phonon.ts` | On-device (Phonon) provider contract and Cloud/Local mode selection |
 | `src/agent.ts` | Gradium streaming attempt, Glass Box voice/execution/attempt fields, audio-complete event |
 | `src/lib/runtime-config.ts` | `GRADIUM_API_KEY` redaction |
 | `tests/gradium-provider.test.mjs` | Focused unit tests (protocol, ordering, secret hygiene) |
@@ -64,7 +63,6 @@ TTS_FALLBACK_PROVIDER=google   # or elevenlabs, whichever is configured
 GRADIUM_VOICE_ID=<ar-eg voice id>   # one voice for Arabic and English
 GRADIUM_MODEL=default
 GRADIUM_OUTPUT_FORMAT=pcm_24000
-TTS_EXECUTION_MODE=cloud      # cloud | local | auto (see Phonon below)
 ```
 
 Without `TTS_PROVIDER`, the order stays exactly what it was before Gradium
@@ -94,8 +92,8 @@ Android, the browser or an agent prompt):
 - `GRADIUM_API_KEY` (required)
 - `GRADIUM_VOICE_ID` (or a `[vars]` entry: it is not a credential)
 
-`TTS_PROVIDER`, `TTS_FALLBACK_PROVIDER`, `GRADIUM_MODEL`,
-`GRADIUM_OUTPUT_FORMAT` and `TTS_EXECUTION_MODE` are ordinary variables.
+`TTS_PROVIDER`, `TTS_FALLBACK_PROVIDER`, `GRADIUM_MODEL` and
+`GRADIUM_OUTPUT_FORMAT` are ordinary variables.
 
 The Android gateway never receives the key: it talks to the Worker, which
 talks to Gradium. Short-lived direct client connections (Gradium's browser
@@ -109,23 +107,6 @@ token flow) are not used; nothing in Mizan needs them today.
 - Glass Box execution events carry provider, voice, mode, timing and outcome
   only: no text, no audio, no credentials.
 - Provider errors are sanitized: the API key and long tokens are redacted.
-
-## Phonon (on-device) readiness
-
-`src/lib/tts/phonon.ts` defines the local engine contract (`detect`,
-`synthesize`, version fields), the explicit `TTS_EXECUTION_MODE`
-(`cloud`/`local`/`auto`) and a selection helper that falls back to cloud when
-no engine is available. This runtime ships no model and downloads none.
-
-Blockers for shipping local execution:
-
-1. **Licensing**: Phonon 40m checkpoints are CC BY-NC 4.0. Mizan needs a
-   commercial license from Gradium before shipping them.
-2. **Android runtime**: the device would implement the contract over
-   `libptts_ffi.so` (ptts-ffi) with a user-installed model folder; that work
-   is not in this repository yet.
-3. **Arabic checkpoint**: the 40m Arabic model must be evaluated for Egyptian
-   dialect quality before it can replace the cloud path.
 
 ## Verification (actual results)
 

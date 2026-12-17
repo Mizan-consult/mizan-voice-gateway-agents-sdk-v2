@@ -31,7 +31,8 @@ export interface CentralAuthEnv {
 export interface CentralAuthConfig {
   hubOrigin: string;
   clientId: string;
-  clientSecret: string;
+  /** Only for a confidential Hub client; a PKCE-only client has no secret. */
+  clientSecret?: string;
   redirectUri: string;
 }
 
@@ -91,8 +92,8 @@ export function centralAuthConfig(env: CentralAuthEnv, requestUrl: URL): Central
   const hubOrigin = (env.MIZAN_HUB_ORIGIN || "").trim().replace(/\/+$/u, "");
   const clientId = (env.MIZAN_HUB_CLIENT_ID || "").trim();
   const clientSecret = (env.MIZAN_HUB_CLIENT_SECRET || "").trim();
-  if (!/^https:\/\/[^/]+/u.test(hubOrigin) || !clientId || !clientSecret) return null;
-  return { hubOrigin, clientId, clientSecret, redirectUri: new URL("/auth/central/callback", requestUrl).toString() };
+  if (!/^https:\/\/[^/]+/u.test(hubOrigin) || !clientId) return null;
+  return { hubOrigin, clientId, ...(clientSecret ? { clientSecret } : {}), redirectUri: new URL("/auth/central/callback", requestUrl).toString() };
 }
 
 interface PendingLogin { verifier: string; state: string; next: string; exp: number; }
@@ -228,7 +229,7 @@ export async function centralAuthCallback(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_id: config.clientId,
-        client_secret: config.clientSecret,
+        ...(config.clientSecret ? { client_secret: config.clientSecret } : {}),
         code,
         code_verifier: pending.verifier,
         redirect_uri: config.redirectUri,

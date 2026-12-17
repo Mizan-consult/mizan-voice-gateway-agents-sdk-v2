@@ -74,6 +74,13 @@ MIZAN_TELEGRAM_PERSONAL = "enabled"
 MIZAN_META_CHANNELS = "messenger,whatsapp"
 MIZAN_META_APP_ID = "2582418612262877"
 MIZAN_ACCOUNT_ORIGIN = "https://www.mizanconsult.com"
+# Central Mizan sign-in through AI Hub (Google happens on the Hub only).
+CENTRAL_AUTH_ENABLED = "true"
+MIZAN_HUB_ORIGIN = "https://ai.mizanconsult.com"
+MIZAN_HUB_CLIENT_ID = "mizan-voice"
+# Commercial entitlements are enforced at call admission; limits come from
+# tenant_entitlements (no row or no limits means no call).
+ENTITLEMENTS_ENFORCED = "true"
 META_GRAPH_VERSION = "v27.0"
 WHATSAPP_TENANT = "mizan-hq"
 WHATSAPP_PHONE_ID = "1500769083116474"

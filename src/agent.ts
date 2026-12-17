@@ -12,7 +12,6 @@ import { wrapAISDK } from "agents/observability/ai";
 import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
 import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, GRADIUM_DEFAULT_MODEL, elevenLabsTtsKey, gradiumVoiceId, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGradiumSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
-import { requestedExecutionMode } from "./lib/tts/phonon";
 import { libraryClipForSpeech } from "./lib/clips/index";
 import { KEMETONE_MODEL, kemetoneCanSpeak, streamKemetoneSpeech, warmKemetone } from "./lib/tts/kemetone";
 import { createLlmModel, resolveLlmProvider } from "./lib/llm-model";
@@ -105,7 +104,6 @@ export interface Env extends TracingEnv {
   GRADIUM_VOICE_ID?: string;
   GRADIUM_MODEL?: string;
   GRADIUM_OUTPUT_FORMAT?: string;
-  TTS_EXECUTION_MODE?: string;
   KEMETONE_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
   GOOGLE_TTS_STREAM_MODEL?: string;
@@ -1366,7 +1364,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
       connection.send(JSON.stringify({
         type: "status", status: "audio_first_chunk", ttsProvider: provider, ttsMode: mode, ttsModel: model,
-        ttsVoice: this.ttsVoiceLabel(provider), ttsExecution: "cloud", ttsExecutionMode: requestedExecutionMode(this.env), ttsAttempts: [...attemptLog],
+        ttsVoice: this.ttsVoiceLabel(provider), ttsExecution: "cloud", ttsExecutionMode: "cloud", ttsAttempts: [...attemptLog],
         turnToFirstAudioMs, llmMs, ttsToFirstAudioMs, googleFirstAudioMs, googleAttemptMs, llmStreaming: preview
       }));
       connection.send(frame);
@@ -1532,7 +1530,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       connection.send(JSON.stringify({
         type: "status", status: "audio_complete", ttsProvider: audio.provider ?? null,
         ttsVoice: audio.provider ? this.ttsVoiceLabel(audio.provider) : null,
-        ttsExecution: "cloud", ttsExecutionMode: requestedExecutionMode(this.env), ttsAttempts: [...attemptLog],
+        ttsExecution: "cloud", ttsExecutionMode: "cloud", ttsAttempts: [...attemptLog],
         ttsAudioMs: audio.durationMs ?? null
       }));
     } catch { /* the socket may have closed meanwhile; the call record keeps the outcome */ }
