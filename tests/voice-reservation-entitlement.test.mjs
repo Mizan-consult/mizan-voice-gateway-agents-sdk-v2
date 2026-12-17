@@ -59,3 +59,16 @@ test('a suspended entitlement refuses', async () => {
   grant(raw, { voice_seconds: 90000, concurrent_calls: 1 }, 'suspended');
   assert.equal(await reserve(d1), null);
 });
+
+test('diagnostics name the counter that refused the call', async () => {
+  const { raw, d1 } = db();
+  grant(raw, { voice_seconds: 90000, concurrent_calls: 1 });
+  const { voiceAdmissionDiagnostics } = await import('../src/lib/voice-access.ts');
+  assert.ok(await reserve(d1));
+  assert.equal(await reserve(d1), null); // concurrent limit reached
+  const detail = await voiceAdmissionDiagnostics(d1, 'tenant-a', 'ip-1', new Date().toISOString().slice(0,7));
+  assert.equal(detail.concurrent, 1);
+  assert.equal(detail.entitled_concurrent, 1);
+  assert.equal(typeof detail.max_concurrent, 'number');
+  assert.equal(detail.tenant_status, 'active');
+});
