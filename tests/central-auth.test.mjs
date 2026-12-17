@@ -113,6 +113,18 @@ test('a valid callback redeems the code server-to-server and opens a Voice sessi
   assert.equal(location.searchParams.get('state') !== null, true);
 });
 
+test('a PKCE-only Hub client sends no client_secret', async () => {
+  const { raw, db } = seed();
+  raw.exec(`INSERT INTO hub_tenant_links(hub_tenant_id, tenant_slug) VALUES ('hub-tenant-1','tenant-a');
+            INSERT INTO hub_account_links(hub_account_id, user_id) VALUES ('hub-acc-1','u-a');`);
+  const publicClient = env(db, { MIZAN_HUB_CLIENT_SECRET: '' });
+  const { request } = await startAndCallback(publicClient);
+  const { calls, fetcher } = hubStub(identity());
+  const response = await centralAuthCallback(publicClient, request, fetcher);
+  assert.equal(response.status, 302);
+  assert.equal('client_secret' in calls[0].body, false);
+});
+
 test('a mismatched state is refused before any Hub call', async () => {
   const { db } = seed();
   const { request } = await startAndCallback(env(db));
