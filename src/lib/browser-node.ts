@@ -6,16 +6,15 @@ import { currentChatRole, type ChatActor } from "./runtime-context";
 export interface BrowserNodeEnv {
   DB: D1Database;
   MIZAN_BROWSER_NODE_SHA256?: string;
-  MIZAN_BROWSER_CAMPAIGN_UNTIL?: string;
 }
 const hosts = new Set(["example.com","mizanconsult.com","www.mizanconsult.com"]);
 const json = (data:unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 export function browserNodeConfigured(env:BrowserNodeEnv) {
   return /^[a-f0-9]{64}$/.test(env.MIZAN_BROWSER_NODE_SHA256??"");
 }
-const campaignUntil=(env:BrowserNodeEnv)=>Date.parse(env.MIZAN_BROWSER_CAMPAIGN_UNTIL??"");
+/** The node is the switch: access is on while it is configured, with no expiry date. */
 export function browserCampaignActive(env:BrowserNodeEnv) {
-  return browserNodeConfigured(env)&&Date.now()<campaignUntil(env);
+  return browserNodeConfigured(env);
 }
 const trustedHome=(u:URL)=>hosts.has(u.hostname)&&u.pathname==="/"&&!u.search&&!u.hash;
 export function allowedUrl(env:BrowserNodeEnv,value:unknown) {
@@ -87,7 +86,7 @@ export async function browserNodeApi(request:Request,env:BrowserNodeEnv,url:URL,
     if(!evidence||typeof evidence!=="object"||Array.isArray(evidence)||typeof evidence.title!=="string"||typeof evidence.description!=="string"||
       !Array.isArray(evidence.headings)||!evidence.headings.every(x=>typeof x==="string"))return json({error:"Invalid evidence"},400);
     const isTrusted=!campaignJob&&trustedHome(new URL(job.url));
-    if(!isTrusted&&!browserCampaignActive(env))return json({error:"Campaign expired"},409);
+    if(!isTrusted&&!browserCampaignActive(env))return json({error:"Browser node unavailable"},409);
     result={title:redactPII(evidence.title.slice(0,500)),description:redactPII(evidence.description.slice(0,1500)),
       headings:evidence.headings.slice(0,30).map(x=>redactPII((x as string).slice(0,300))),
       source:isTrusted?"android_browser":"public_static_html",
@@ -106,7 +105,7 @@ export async function browserNodeStatus(env:BrowserNodeEnv,slug:string,actor:Cha
   if(!await authorized(env,slug,actor))throw Error("forbidden");
   await schema(env.DB);
   const row=await env.DB.prepare("SELECT seen_at,version FROM hq_browser_node WHERE id=1").first<{seen_at:number;version:string}>();
-  return {connected:!!row&&row.seen_at>Math.floor(Date.now()/1000)-120,lastSeen:row?.seen_at??null,version:row?.version??null,allowedHosts:[...hosts],campaignActive:browserCampaignActive(env),campaignUntil:env.MIZAN_BROWSER_CAMPAIGN_UNTIL??null,scope:browserCampaignActive(env)?"public_https_static_metadata_and_approved_rendering":"read_only_homepage_metadata"};
+  return {connected:!!row&&row.seen_at>Math.floor(Date.now()/1000)-120,lastSeen:row?.seen_at??null,version:row?.version??null,allowedHosts:[...hosts],campaignActive:browserCampaignActive(env),scope:browserCampaignActive(env)?"public_https_static_metadata_and_approved_rendering":"read_only_homepage_metadata"};
 }
 export async function queueBrowserScan(env:BrowserNodeEnv,slug:string,actor:ChatActor,value:unknown) {
   const url=allowedUrl(env,value);

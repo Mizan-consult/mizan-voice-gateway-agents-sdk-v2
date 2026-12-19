@@ -210,6 +210,7 @@
     "agent.reason.unavailable": ["غير متاح.", "Unavailable."],
     "agent.reason.unverified": ["غير متحقق.", "Unverified."],
     "agent.reason.browser_node_unconfigured": ["عقدة المتصفح غير مهيأة.", "The browser node is not configured."],
+    "agent.reason.browser_node_offline": ["عقدة المتصفح متوقفة حالياً.", "The browser node is offline right now."],
     "agent.mizan": ["ميزان", "Mizan"],
     "agent.mizanPurpose": ["المساعد العام للمحادثة وتخطيط الخطوات.", "General conversation and planning assistant."],
 
@@ -470,7 +471,7 @@
   const deliveryStateLabel = value => DICT["delivery." + value] ? t("delivery." + value) : String(value ?? "");
   const agentReasonLabel = reason => DICT["agent.reason." + reason] ? t("agent.reason." + reason) : String(reason ?? "");
   const taskStateLabel = task => task?.state && DICT["taskState." + task.state] ? t("taskState." + task.state) : (task?.stateLabel || task?.state || "");
-  const taskFailureLabel = task => !task?.failure_code ? "" : DICT["taskFailure." + task.failure_code] ? t("taskFailure." + task.failure_code) : (task.failureLabel || task.failure_code);
+  const taskFailureLabel = task => !task?.failure_code ? "" : (state.lang === "ar" && task.failure_detail) ? task.failure_detail : DICT["taskFailure." + task.failure_code] ? t("taskFailure." + task.failure_code) : (task.failureLabel || task.failure_code);
   const artifactKindLabel = kind => DICT["artifact." + kind] ? t("artifact." + kind) : String(kind || t("artifact.other"));
   const verificationLabel = status => status === "verified" ? t("status.verified") : status === "unavailable" ? t("status.unavailable") : t("status.unverified");
   const errorMessage = error => error?.status === 403 ? t("errors.forbidden") : (error?.message || t("error"));
@@ -773,7 +774,7 @@
             <button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-task-action="${esc(runId)}" data-event-seq="${esc(item.seq)}" ${actionState?.state === "pending" ? 'disabled aria-busy="true"' : ""}>${esc(t(item.action.action === "start" ? "activity.taskStart" : "activity.taskRetry"))}</button>
             ${actionState?.state === "pending" ? `<span class="muted" role="status">${esc(t("activity.taskActionSending"))}</span>` : ""}
           </div>
-          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))} · <span class="mono ltr">${esc(actionState.task.failure_code)}</span>` : ""}</p>` : ""}
+          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))}` : ""}</p>` : ""}
           ${actionState?.state === "error" ? `<p class="task-action-result" data-tone="danger" role="alert">${esc(t("activity.taskActionFailed"))} · ${esc(actionState.message || "")}</p>` : ""}
         </div>` : "";
       return `<li data-tone="${esc(item.tone || "info")}">
