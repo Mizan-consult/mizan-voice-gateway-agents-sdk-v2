@@ -7,10 +7,9 @@
 #        mkdir -p ~/.termux/boot && cp termux-boot.sh ~/.termux/boot/ && chmod +x ~/.termux/boot/termux-boot.sh
 #   3. Set NODE_DIR to the checkout (or edit the default below).
 #
-# Stop the node: pkill -f termux-node
+# Control it later with: sh tools/browser-node/node.sh start|stop|status
 # The node polls every 45 s; two minutes after it stops the workspace shows it offline.
 NODE_DIR="${NODE_DIR:-$HOME/mizan/mizan-voice-gateway-agents-sdk-v2}"
 
-termux-wake-lock
 cd "$NODE_DIR" || exit 1
-nohup node tools/browser-node/termux-node.mjs >> "$HOME/browser-node.log" 2>&1 &
+sh tools/browser-node/node.sh start
