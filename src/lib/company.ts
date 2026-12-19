@@ -39,6 +39,16 @@ function executorBinding(role: Role): keyof FleetBindings {
  if(role==='orchestrator'||role==='spec'||role==='quality')return 'COMPANY_THINK';
  return 'COMPANY_PI';
 }
+/** One short Arabic sentence for the owner: why the task failed, without internals. */
+export function failureDetail(error: unknown, code: FailureCode): string {
+ const message = (error instanceof Error ? error.message : String(error ?? "")).slice(0, 500);
+ if(code==='executor_unconfigured')return 'محرك تنفيذ المهمة غير متاح في البيئة الحالية.';
+ if(code==='execution_timeout'||/timeout|timed out/i.test(message))return 'المهمة أخذت وقت أطول من المسموح قبل ما تخلص.';
+ if(code==='empty_result')return 'المحرك خلّص المهمة من غير ما يرجّع أي نتيجة.';
+ if(/no such (table|column)|D1_|SQLITE|database/i.test(message))return 'حصلت مشكلة في قاعدة البيانات أثناء تنفيذ المهمة.';
+ if(/AI|model|inference|binding|harness/i.test(message))return 'موديل الذكاء الاصطناعي مش متاح أو رفض تنفيذ الطلب.';
+ return 'حصل خطأ غير متوقع أثناء تنفيذ المهمة.';
+}
 function roleAvailable(env: CompanyEnv,role: string) {
  if(isBusinessSkill(role))return businessSkillAvailable(env,role);
  return Object.hasOwn(roles,role) && Boolean(env[executorBinding(role as Role)]);
@@ -56,7 +66,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
  if (!await db.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(slug).first()) return reply({error:'المنشأة غير موجودة'},404);
  if(req.method==='GET' && action===''){
   const settings=await db.prepare('SELECT scheduled,page_id,page_name FROM company_settings WHERE tenant_slug=?').bind(slug).first();
-  const rows=await db.prepare('SELECT id,role,brief,state,result,reviewed_by,delivery_id,failure_code FROM company_tasks WHERE tenant_slug=? ORDER BY created_at DESC,rowid DESC LIMIT 50').bind(slug).all();
+  const rows=await db.prepare('SELECT id,role,brief,state,result,reviewed_by,delivery_id,failure_code,failure_detail FROM company_tasks WHERE tenant_slug=? ORDER BY created_at DESC,rowid DESC LIMIT 50').bind(slug).all();
   const manuals=await db.prepare('SELECT name,MAX(revision) AS revision FROM company_manual_versions WHERE tenant_slug=? GROUP BY name').bind(slug).all();
   const unavailableRoles=[...Object.keys(roles),...Object.keys(businessSkillLabels)].filter(role=>!roleAvailable(env,role));
   return reply({settings,businessSkills:businessSkillLabels,reportRoles:Object.keys(reportLabels),tasks:rows.results,manuals:manuals.results,unavailableRoles,preview:env.ENVIRONMENT==='preview'});
@@ -125,7 +135,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
   const job=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).first<{role:Role}>();
   if(!job)return reply({error:'المهمة غير متاحة للاستئناف'},409);
   if(!roleAvailable(env,job.role))return reply({error:'منفّذ المهمة لسه محتاج تهيئة'},503);
-  const changed=await db.prepare("UPDATE company_tasks SET state='queued',failure_code=NULL,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).run();
+  const changed=await db.prepare("UPDATE company_tasks SET state='queued',failure_code=NULL,failure_detail=NULL,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).run();
   return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
  }
  if(action==='publish'){
@@ -181,7 +191,7 @@ export async function runQueuedCompanyTask(env:CompanyEnv,tenantSlug:string,task
 }
 async function executeClaimedCompanyTask(env:CompanyEnv,job:Job,now:Date) {
   if(!roleAvailable(env,job.role)){
-   await env.DB.prepare("UPDATE company_tasks SET state='blocked',failure_code='executor_unconfigured',touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(job.id,job.tenant_slug).run();
+   await env.DB.prepare("UPDATE company_tasks SET state='blocked',failure_code='executor_unconfigured',failure_detail=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(failureDetail(null,'executor_unconfigured'),job.id,job.tenant_slug).run();
    return;
   }
   let failure:FailureCode='execution_failed';
@@ -194,9 +204,9 @@ async function executeClaimedCompanyTask(env:CompanyEnv,job:Job,now:Date) {
     throw Error('Empty result');
    }
    await env.DB.prepare("UPDATE company_tasks SET result=?,state='review',touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(redactPII(output.trim()).slice(0,8000),job.id,job.tenant_slug).run();
-  }catch{
+  }catch(error){
    console.warn('Company task failed',{role:job.role,code:failure});
-   await env.DB.prepare("UPDATE company_tasks SET state='failed',failure_code=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(failure,job.id,job.tenant_slug).run();
+   await env.DB.prepare("UPDATE company_tasks SET state='failed',failure_code=?,failure_detail=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='running'").bind(failure,failureDetail(error,failure),job.id,job.tenant_slug).run();
   }
 }
 async function draftCompanyTask(env:CompanyEnv,job:Job,now:Date) {
