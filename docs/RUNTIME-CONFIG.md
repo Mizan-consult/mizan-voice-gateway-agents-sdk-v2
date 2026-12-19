@@ -130,7 +130,7 @@ the secrets above belong in this repository.
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_MANAGED_PROMPTS` | optional | tracing and managed prompts (`MANAGED_PROMPTS` preview-only) |
 | `ANALYTICS_ACCOUNT_ID`, `ANALYTICS_READ_TOKEN` | optional | Cloudflare analytics API reads |
 | `LEARNING_APPLICATION_TENANT`, `LEARNING_OBSERVATION_TENANT` | optional | learning observation scope |
-| `MIZAN_BROWSER_NODE_SHA256`, `MIZAN_BROWSER_CAMPAIGN_UNTIL` | production | HQ browser node key verifier and campaign expiry |
+| `MIZAN_BROWSER_NODE_SHA256` | production | HQ browser node key verifier; the node's heartbeat is its on/off switch, access no longer expires by date |
 | `INTEGRATION_ALLOWED_HOSTS` | optional | exact HTTPS host allowlist for calendar webhooks |
 
 Variables that only appear in the retired test suite or historical docs are not part of the

@@ -61,8 +61,6 @@ custom_domain = true
 [vars]
 # Public SHA-256 verifier of a random device-local key; never the bearer key itself.
 MIZAN_BROWSER_NODE_SHA256 = "06a32b34893ad489c5aa31a8e146e862038b03f93dd4194aa4c0040a72e69f14"
-# Temporary campaign access, fail closed after this time.
-MIZAN_BROWSER_CAMPAIGN_UNTIL = "2026-12-13T07:30:00Z"
 ZOHO_CRM_OAUTH_REDIRECT_URI = "https://www.mizanconsult.com/api/client/integrations/zoho/crm/oauth/callback"
 ENVIRONMENT = "production"
 COMPANY_OPERATIONS = "enabled"
