@@ -37,6 +37,9 @@ if(process.argv[2]==='--self-test'){
   console.log(JSON.stringify(await scan('https://example.com')));
   process.exit(0);
 }
+// --once runs a single poll cycle and exits (for cron or a manual check);
+// without it the node keeps running until it is stopped (Ctrl+C).
+const once=process.argv[2]==='--once';
 console.log(new Date().toISOString(),'browser node started');
 let lastState='',backoff=45000;
 while(true){
@@ -56,5 +59,6 @@ while(true){
     if(s!==lastState){console.log(new Date().toISOString(),'relay unavailable:',s);lastState=s;}
     backoff=120000;
   }
+  if(once)break;
   await sleep(backoff);
 }

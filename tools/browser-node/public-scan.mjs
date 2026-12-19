@@ -3,7 +3,6 @@ import https from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { parse } from 'parse5';
-export const CAMPAIGN_UNTIL=Date.parse('2026-12-13T07:30:00Z');
 const MAX=512*1024;
 export function publicIPv4(ip){
   if(isIP(ip)!==4)return false;
@@ -63,7 +62,6 @@ function evidence(html){
   walk(doc);return out;
 }
 export async function scanPublicPage(value){
-  if(Date.now()>=CAMPAIGN_UNTIL)throw Error('campaign ended');
   let u=validatePublicUrl(value);
   const deadline=Date.now()+15000;
   for(let i=0;i<4;i++){

@@ -210,6 +210,7 @@
     "agent.reason.unavailable": ["غير متاح.", "Unavailable."],
     "agent.reason.unverified": ["غير متحقق.", "Unverified."],
     "agent.reason.browser_node_unconfigured": ["عقدة المتصفح غير مهيأة.", "The browser node is not configured."],
+    "agent.reason.browser_node_offline": ["عقدة المتصفح متوقفة حالياً.", "The browser node is offline right now."],
     "agent.mizan": ["ميزان", "Mizan"],
     "agent.mizanPurpose": ["المساعد العام للمحادثة وتخطيط الخطوات.", "General conversation and planning assistant."],
 
