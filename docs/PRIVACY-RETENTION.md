@@ -5,6 +5,12 @@ content stored by the voice gateway. It covers what is stored, for how long,
 who can read it and how it is deleted. It is part of the P0 security/privacy
 hardening change; it does not authorize any production data deletion by itself.
 
+The authoritative privacy policy and terms of use are maintained once, on AI
+Hub (`https://ai.mizanconsult.com/privacy` and `/terms`, see
+`src/lib/central-legal.ts`). This file is the technical boundary behind them,
+not a second policy. `docs/COMPLIANCE-LIFECYCLE.md` maps the lifecycle controls
+and reviews open requirements; neither document claims legal compliance.
+
 ## 1. What is stored
 
 | Store | Content | Protection |
@@ -18,6 +24,7 @@ hardening change; it does not authorize any production data deletion by itself.
 | Workspace (`workspace_conversations`, `workspace_messages`, `workspace_runs`, `workspace_run_events`, `workspace_memory`) | Owner workspace chat text, run states, sanitized execution events, scoped memory | Tenant- and owner-scoped in D1; private to the owning user; memory separated by scope |
 | `customer_message_outcomes` (PR #147) | Event ids, tenant and outcome codes only | No message content |
 | TTS archive (optional, `AUDIO_BUCKET`) | Mizan's own generated speech, per tenant opt-in | 7-day retention, scheduled expiry |
+| `voice_consent_receipts` (migration-040) | Tenant, call session, notice version, notice SHA-256, locale, channel, time, central policy links | No caller content, IP address, phone or user agent; read by tenant admins only |
 
 ### Never stored
 
@@ -45,16 +52,56 @@ The scheduled handler runs the cleanup every 5 minutes:
   scan.
 - Workspace messages, terminal runs and their stream events follow
   `MESSAGE_RETENTION_DAYS`; a conversation is removed only after its messages
-  are gone, and queued/running runs are kept. Memory with an explicit
-  `expires_at` is removed when it expires; memory without one is kept until its
-  owner or tenant admin deletes it (an owner policy decision, not automatic).
+  are gone, and queued/running runs are kept.
+- Workspace memory follows its class (see below). Memory with an explicit
+  `expires_at` is removed when it expires; memory without one expires at the
+  end of its category window. Tenant knowledge and platform policy are managed
+  classes: they are kept until their owner changes or deletes them, which is
+  their documented purpose.
 - Optional TTS archive clips expire after 7 days.
 - Glass Box events have their own documented expiry.
 
-There is no legal hold, per-tenant override or restore-from-backup procedure
-implemented here. Backups and provider-side copies (Meta, Telegram, the LLM
-provider) are outside this repository's control; their retention follows the
-provider agreements.
+### Memory classes and retention
+
+`workspace_memory` rows carry exactly one class. The class fixes the allowed
+scope, the precedence rank and the retention window
+(`MEMORY_CLASS_POLICY` in `src/lib/workspace-memory.ts`):
+
+| Class | Scope | Retention | Purpose |
+| --- | --- | --- | --- |
+| `conversation_state` | task | 1 day | live conversation state, rebuilt each session |
+| `task_context` | task | 7 days | one task's working notes |
+| `preference_inferred` | owner, customer | 30 days, revalidate after 14 | guess from behaviour, never reused unconfirmed |
+| `long_term` | owner, customer, global | 365 days | durable user or shared learning |
+| `preference_explicit` | owner, customer | 730 days | user-stated preference |
+| `tenant_knowledge` | tenant | managed | tenant business knowledge |
+| `platform_policy` | global | managed | platform instruction or policy |
+
+A caller may request an earlier expiry but never a later one than the class
+window. Inferred preferences older than the revalidation window are excluded
+from prompts until re-confirmed.
+
+Memory is prompt context, never an authorization source: a stored preference
+is not consent for a payment, booking, message, deletion or any other external
+action, and tools re-check their own permissions.
+
+### Deletion receipts and backups
+
+Requested memory deletions (by id, user, tenant, class or retention class) go
+through `purgeMemory`: the row, its revision metadata and a receipt are written
+in one D1 batch, so retrieval stops when the call resolves. The receipt records
+ids, scopes, classes and content hashes only - never the deleted text - and
+separates three states: `deletion_status: completed` (live row gone),
+`propagation_status` (indexes and derived data; `complete` today because no
+cache or stored summary holds workspace memory content), and `backup_status:
+pending` with `backup_expiry_at` (D1 point-in-time backups are kept separately:
+7 days on Workers Free, 30 on Workers Paid; the receipt records the 30-day
+maximum so it never claims expiry too early). Deletion is not "fully erased"
+while backups remain.
+
+There is no legal hold or restore-from-backup procedure implemented here.
+Backups and provider-side copies (Meta, Telegram, the LLM provider) are outside
+this repository's control; their retention follows the provider agreements.
 
 ## 3. Access control
 
@@ -76,7 +123,10 @@ provider agreements.
   failures are logged as `Message retention cleanup unavailable`.
 - Dashboard/Telegram chat bodies are stored as text (tenant scoped) rather than
   encrypted at rest; this is a known remaining finding, not claimed as fixed.
-- No owner-facing "delete my conversation" endpoint exists yet.
+- Memory deletion with receipts covers `workspace_memory`. Call transcripts,
+  CRM summaries, learnings and tenant knowledge entries are separate stores
+  with their own retention and no deletion-receipt endpoint yet; deleting one
+  does not delete the others.
 - PR #147 adds a content-free inbound outcome ledger; its own retention should
   be reviewed when #147 lands.
 
@@ -91,5 +141,8 @@ production values): `MESSAGE_RETENTION_DAYS`,
 
 `tests/security-retention.test.mjs` checks the window, configuration bounds,
 terminal-only deletion, preservation of unresolved rows, tolerance of missing
-tables and pseudonymized Messenger identity with legacy history continuity. It
-is focused regression evidence, not a release gate.
+tables and pseudonymized Messenger identity with legacy history continuity.
+`tests/memory-governance.test.mjs` checks memory class/scope separation,
+tenant and user isolation of retrieval, explicit-over-inferred precedence,
+contested contradictions, category expiry, revalidation and deletion receipts.
+They are focused regression evidence, not release gates.
