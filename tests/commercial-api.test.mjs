@@ -43,7 +43,7 @@ test('listEntitlements sends the service token and the opaque tenant header', as
     inspect: (url, init) => { seen = { url, init }; },
   }));
   assert.deepEqual(items, [entitlement]);
-  assert.equal(seen.url, 'https://commercial.example.test/v1/entitlements');
+  assert.equal(seen.url, 'https://commercial.example.test/v1/entitlements?tenant_id=commercial_123');
   assert.equal(seen.init.headers.Authorization, 'Bearer service-token-value');
   assert.equal(seen.init.headers['X-Mizan-Tenant'], TENANT);
 });
@@ -56,6 +56,8 @@ test('malformed or partial responses are unavailable, never trusted', async () =
   const bad = [
     { items: [{ ...entitlement, limits: 'unlimited' }], next_cursor: null },
     { items: [{ ...entitlement, state: 'on_fire' }], next_cursor: null },
+    { items: [{ ...entitlement, limits: { voice_seconds: 10, unlimited_calls: 1 } }], next_cursor: null },
+    { items: [{ ...entitlement, features: ['booking', 'booking'] }], next_cursor: null },
     { items: [entitlement], next_cursor: null, extra: 1 },
     { items: [entitlement], next_cursor: 5 },
     { not_items: [] },
