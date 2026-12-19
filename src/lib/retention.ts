@@ -7,6 +7,8 @@
 // caller microphone audio is not recorded or stored anywhere in this service.
 // See docs/PRIVACY-RETENTION.md for the full policy.
 
+import { MEMORY_CLASS_POLICY } from "./workspace-memory";
+
 export interface RetentionEnv {
   DB: D1Database;
   MESSAGE_RETENTION_DAYS?: string;
@@ -36,6 +38,22 @@ export function evaluationRetentionDays(env: RetentionEnv): number {
 // Rows still awaiting a human decision (queued/drafting/review/sending) are
 // left alone: deleting them could hide an unresolved customer request or an
 // ambiguous provider outcome. Terminal rows are deleted with their content.
+//
+// Memory expires by category: an explicit expires_at always wins, and rows
+// without one expire when their class retention window has passed (legacy
+// rows or managed entries with a shorter owner-set window). Tenant knowledge
+// and platform policy are managed classes with no automatic window; their
+// owner deletes or replaces them explicitly.
+const memoryExpirySql = (): string => {
+  const windows = Object.entries(MEMORY_CLASS_POLICY).filter(([, policy]) => policy.retentionDays !== null);
+  const cases = windows.map(([cls, policy]) => `WHEN '${cls}' THEN ${policy.retentionDays! * 86400}`).join(" ");
+  const classes = windows.map(([cls]) => `'${cls}'`).join(",");
+  return `DELETE FROM workspace_memory WHERE
+    (expires_at IS NOT NULL AND expires_at < unixepoch())
+    OR (expires_at IS NULL AND memory_class IN (${classes})
+        AND updated_at < unixepoch() - CASE memory_class ${cases} ELSE 0 END)`;
+};
+
 const STATEMENTS = (db: D1Database, cutoff: number, evalCutoff: number): Array<[string, D1PreparedStatement]> => [
   ['support_messages', db.prepare('DELETE FROM support_messages WHERE created_at < ?').bind(cutoff)],
   ['voice_chat_messages', db.prepare('DELETE FROM voice_chat_messages WHERE created_at < ?').bind(cutoff)],
@@ -52,9 +70,9 @@ const STATEMENTS = (db: D1Database, cutoff: number, evalCutoff: number): Array<[
     AND state IN ('complete','cancelled','failed')`).bind(cutoff)],
   ['workspace_conversations', db.prepare(`DELETE FROM workspace_conversations WHERE updated_at < ?
     AND NOT EXISTS (SELECT 1 FROM workspace_messages m WHERE m.conversation_id = workspace_conversations.id)`).bind(cutoff)],
-  // Memory with an explicit expiry is removed when it expires. Memory without
-  // one stays until its owner/tenant admin deletes it (see the policy doc).
-  ['workspace_memory', db.prepare('DELETE FROM workspace_memory WHERE expires_at IS NOT NULL AND expires_at < unixepoch()')],
+  // Memory with an explicit expiry is removed when it expires; memory without
+  // one follows its category window (see memoryExpirySql).
+  ['workspace_memory', db.prepare(memoryExpirySql())],
   // Evaluation summaries hold aggregate metrics only and follow their own
   // configurable window (EVALUATION_RETENTION_DAYS).
   ['agent_quality_evaluations', db.prepare('DELETE FROM agent_quality_evaluations WHERE created_at < ?').bind(evalCutoff)],

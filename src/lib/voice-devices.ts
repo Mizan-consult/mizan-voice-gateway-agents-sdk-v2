@@ -350,7 +350,7 @@ export async function recordHeartbeat(db: D1Database, device: VoiceDevice, input
     await db.prepare(`UPDATE voice_devices SET active_session_id = NULL, active_call_started_at = NULL
       WHERE id = ? AND active_session_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM voice_admissions a WHERE a.session_id = voice_devices.active_session_id
-          AND a.state = 'connected' AND a.expires_at > ?)`).bind(device.id, now).run();
+          AND a.tenant_slug = voice_devices.tenant_slug AND a.state = 'connected' AND a.expires_at > ?)`).bind(device.id, now).run();
   }
   const current = await db.prepare(`SELECT active_session_id FROM voice_devices WHERE id = ?`)
     .bind(device.id).first<{active_session_id: string | null}>();
@@ -400,7 +400,7 @@ export async function cleanupVoiceDevices(db: D1Database) {
     db.prepare(`UPDATE voice_devices SET active_session_id = NULL, active_call_started_at = NULL
       WHERE active_session_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM voice_admissions a WHERE a.session_id = voice_devices.active_session_id
-          AND a.state IN ('reserved','connected') AND a.expires_at > ?)`).bind(now),
+          AND a.tenant_slug = voice_devices.tenant_slug AND a.state IN ('reserved','connected') AND a.expires_at > ?)`).bind(now),
     db.prepare(`DELETE FROM voice_device_events WHERE created_at < ?`).bind(now - 90 * 86400),
   ]);
 }

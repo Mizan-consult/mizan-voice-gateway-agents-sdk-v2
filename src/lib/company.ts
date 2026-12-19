@@ -90,7 +90,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
    if(parentId!==null){
     const parent=await db.prepare('SELECT id FROM company_tasks WHERE id=? AND tenant_slug=?').bind(parentId,slug).first();
     if(!parent)return reply({error:'المهمة الأب غير موجودة في هذه المنشأة'},404);
-    const child=await db.prepare('SELECT id FROM company_tasks WHERE parent_id=? LIMIT 1').bind(parentId).first();
+    const child=await db.prepare('SELECT id FROM company_tasks WHERE parent_id=? AND tenant_slug=? LIMIT 1').bind(parentId,slug).first();
     if(child)return reply({error:'المهمة الأب عندها مهمة فرعية واحدة بالفعل؛ السلسلة الحالية تدعم ابنًا واحدًا.'},409);
    }
    const id=crypto.randomUUID();

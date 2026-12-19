@@ -229,6 +229,8 @@ export async function resolveTenantByDomain(
   const cached = await env.TENANT_CONFIG.get(cacheKey, "json");
   if (cached) {
     const tenant = cached as TenantConfig;
+    // A cached domain record must not outlive a suspension.
+    if (tenant.status === "suspended") return null;
     return {
       ...tenant,
       name: tenant.slug === "mizan-hq" ? MIZAN_PROFILE.status : tenant.name,

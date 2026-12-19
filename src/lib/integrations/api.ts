@@ -11,12 +11,17 @@ import { listIntegrationStatuses, type IntegrationStatusEnv } from './status';
 import { getIntegrationProvider, isIntegrationProviderId, operationDefinition } from './registry';
 import { getTenantAdapter } from './adapters';
 import type { AdapterEnv } from './adapters';
+import {
+  EXTERNAL_ACTION_RESOLUTIONS, externalActionReceipt, listExternalActions, reconcileExternalAction,
+  resolveExternalAction, type ExternalActionResolution,
+} from './durable';
+import { actionState, type ExternalActionSource, type ExternalActionState } from './attempts';
 import { IntegrationError, type IntegrationReceipt, type IntegrationStatus } from './types';
 
 export type IntegrationsApiEnv = AdapterEnv & IntegrationStatusEnv;
 
 const CLIENT_BASE = '/api/client/integrations';
-const ADMIN_BASE = /^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})(\/integrations(?:\/[a-z0-9_/-]*)?)$/u;
+const ADMIN_BASE = /^\/api\/admin\/tenants\/([a-z0-9][a-z0-9-]{1,62})(\/integrations(?:\/[A-Za-z0-9_.:-]+)*)$/u;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,128}$/u;
 const LABEL_MAX = 120;
 const SAVE_LIMIT = 32 * 1024;
@@ -77,13 +82,99 @@ function requireRecord(value: unknown, code: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-async function handle(request: Request, env: IntegrationsApiEnv, slug: string, role: string, fetcher: typeof fetch): Promise<Response | null> {
+const ACTION_SOURCE = /^(integration|booking)$/u;
+const ACTION_PROVIDER = /^[a-z][a-z0-9_]{1,40}$/u;
+const ACTION_KEY = /^[A-Za-z0-9_.:-]{1,128}$/u;
+const ACTION_BODY_LIMIT = 4096;
+
+/**
+ * Tenant-scoped reconciliation surface for the existing external-action
+ * ledgers:
+ *   GET  actions[?source=&state=&limit=]
+ *   GET  actions/:source/:provider/:key                 (receipt)
+ *   POST actions/:source/:provider/:key/reconcile       (read-only provider query)
+ *   POST actions/:source/:provider/:key/resolve         {resolution, provider_reference?, evidence?}
+ *   POST actions/:source/:provider/:key/cancel          {evidence}
+ */
+async function externalActionsApi(
+  request: Request, env: IntegrationsApiEnv, slug: string, actor: string,
+  rest: string[], fetcher: typeof fetch,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+  if (write && request.headers.get('Origin') !== url.origin) {
+    return json({ error: 'Same-origin request required' }, 403);
+  }
+  if (!rest.length) {
+    if (request.method !== 'GET') return methodNotAllowed();
+    const source = url.searchParams.get('source') ?? undefined;
+    const state = url.searchParams.get('state') ?? undefined;
+    const rawLimit = url.searchParams.get('limit');
+    const limit = rawLimit === null ? undefined : Number(rawLimit);
+    if (source !== undefined && !ACTION_SOURCE.test(source)) throw new IntegrationError('invalid_action_source', 400);
+    if (state !== undefined) actionState(state);
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 25)) {
+      throw new IntegrationError('invalid_limit', 400);
+    }
+    return json({
+      actions: await listExternalActions(env, slug, {
+        ...(source ? { source: source as ExternalActionSource } : {}),
+        ...(state ? { state: state as ExternalActionState } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      }),
+    });
+  }
+  if (rest.length < 3 || rest.length > 4) return json({ error: 'not_found' }, 404);
+  const [source, provider, key, verb] = rest;
+  if (!ACTION_SOURCE.test(source) || !ACTION_PROVIDER.test(provider) || !ACTION_KEY.test(key)) {
+    return json({ error: 'not_found' }, 404);
+  }
+  const ref = { tenantSlug: slug, source: source as ExternalActionSource, provider, key };
+  if (!verb) {
+    if (request.method !== 'GET') return methodNotAllowed();
+    const receipt = await externalActionReceipt(env, ref);
+    return receipt ? json({ action: receipt }) : json({ error: 'action_not_found' }, 404);
+  }
+  if (!['reconcile', 'resolve', 'cancel'].includes(verb)) return json({ error: 'not_found' }, 404);
+  if (request.method !== 'POST') return methodNotAllowed();
+  if (verb === 'reconcile') {
+    return json(await reconcileExternalAction(env, ref, { actor, fetcher }));
+  }
+  const body = await readBody(request, ACTION_BODY_LIMIT);
+  rejectKeys(body, verb === 'cancel' ? ['evidence'] : ['resolution', 'provider_reference', 'evidence']);
+  if (verb === 'cancel') {
+    if (typeof body.evidence !== 'string' || !body.evidence.trim()) {
+      throw new IntegrationError('evidence_required', 400);
+    }
+    return json({
+      action: await resolveExternalAction(env, { ref, resolution: 'cancelled', evidence: body.evidence, actor }),
+    });
+  }
+  if (typeof body.resolution !== 'string'
+      || !(EXTERNAL_ACTION_RESOLUTIONS as readonly string[]).includes(body.resolution)) {
+    throw new IntegrationError('invalid_resolution', 400);
+  }
+  return json({
+    action: await resolveExternalAction(env, {
+      ref, resolution: body.resolution as ExternalActionResolution,
+      providerRef: typeof body.provider_reference === 'string' ? body.provider_reference : null,
+      evidence: typeof body.evidence === 'string' ? body.evidence : null,
+      actor,
+    }),
+  });
+}
+
+async function handle(
+  request: Request, env: IntegrationsApiEnv, slug: string, role: string, fetcher: typeof fetch,
+  actor: string,
+): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname !== CLIENT_BASE && !url.pathname.startsWith(CLIENT_BASE + '/')) return null;
   if (!canManage(role)) return json({ error: 'Forbidden' }, 403);
 
   const rest = url.pathname.slice(CLIENT_BASE.length).replace(/^\/+|\/+$/gu, '');
   const segments = rest ? rest.split('/') : [];
+  if (segments[0] === 'actions') return externalActionsApi(request, env, slug, actor, segments.slice(1), fetcher);
   if (segments.length > 2) return json({ error: 'not_found' }, 404);
   const provider = segments[0];
 
@@ -219,10 +310,10 @@ async function handle(request: Request, env: IntegrationsApiEnv, slug: string, r
 /** Portal route function. Returns null when the request is not an integration route. */
 export async function integrationsApi(
   request: Request, env: IntegrationsApiEnv, slug: string, role: string,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = fetch, actor: string = 'api',
 ): Promise<Response | null> {
   try {
-    return await handle(request, env, slug, role, fetcher);
+    return await handle(request, env, slug, role, fetcher, actor);
   } catch (error) {
     return errorResponse(error);
   }
@@ -231,7 +322,7 @@ export async function integrationsApi(
 /** Platform admin route function for /api/admin/tenants/:slug/integrations*. */
 export async function integrationsAdminApi(
   request: Request, env: IntegrationsApiEnv, role: string,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = fetch, actor: string = 'admin',
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const match = url.pathname.match(ADMIN_BASE);
@@ -243,7 +334,7 @@ export async function integrationsAdminApi(
     const mapped = new URL(request.url);
     mapped.pathname = CLIENT_BASE + match[2].slice('/integrations'.length);
     const mappedRequest = new Request(mapped, request);
-    return (await integrationsApi(mappedRequest, env, match[1], role, fetcher)) ?? json({ error: 'Not found' }, 404);
+    return (await integrationsApi(mappedRequest, env, match[1], role, fetcher, actor)) ?? json({ error: 'Not found' }, 404);
   } catch (error) {
     return errorResponse(error);
   }
