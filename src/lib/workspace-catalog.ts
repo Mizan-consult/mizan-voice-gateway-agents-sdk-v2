@@ -42,7 +42,7 @@ export const AGENT_PROFILES: readonly AgentProfile[] = [
   { id: "knowledge-agent", ar: "وكيل المعرفة", en: "Knowledge agent", purpose: { ar: "الإجابة من بنود معرفة المنشأة المعتمدة بمصادرها.", en: "Answers from approved tenant knowledge with sources." }, skill: "knowledge-answer" },
 ];
 
-function agentAvailability(profile: AgentProfile, capabilities: Awaited<ReturnType<typeof buildRuntimeContext>>["capabilities"], env: WorkspaceEnv) {
+function agentAvailability(profile: AgentProfile, capabilities: Awaited<ReturnType<typeof buildRuntimeContext>>["capabilities"], env: WorkspaceEnv, browserOnline: boolean) {
   if (profile.id === "mizan") return { status: "available" as const, reason: null };
   if (profile.capability) {
     const capability = capabilities.find(entry => entry.id === profile.capability);
@@ -55,10 +55,23 @@ function agentAvailability(profile: AgentProfile, capabilities: Awaited<ReturnTy
     return { status: available ? "available" as const : "unavailable" as const, reason: available ? null : (capability?.status ?? "unavailable") };
   }
   if (profile.id === "research-agent") {
-    const configured = browserNodeConfigured(env);
-    return { status: configured ? "available" as const : "unavailable" as const, reason: configured ? null : "browser_node_unconfigured" };
+    if (!browserNodeConfigured(env)) return { status: "unavailable" as const, reason: "browser_node_unconfigured" };
+    return browserOnline
+      ? { status: "available" as const, reason: null }
+      : { status: "unavailable" as const, reason: "browser_node_offline" };
   }
   return { status: "unavailable" as const, reason: "unverified" };
+}
+
+/** The node's own heartbeat (poll every 45 s) is the on/off switch, two minutes wide. */
+async function browserNodeOnline(env: WorkspaceEnv) {
+  if (!browserNodeConfigured(env)) return false;
+  try {
+    const row = await env.DB.prepare("SELECT seen_at FROM hq_browser_node WHERE id = 1").first<{ seen_at: number }>();
+    return !!row && row.seen_at > Math.floor(Date.now() / 1000) - 120;
+  } catch {
+    return false;
+  }
 }
 
 /** Known profile ids only; profiles are responsibilities on the one Mizan runtime. */
@@ -94,6 +107,7 @@ export async function workspaceCatalog(env: WorkspaceEnv, user: SessionUser, rol
   let tools: ReturnType<typeof ownerTools> | null = null;
   try { tools = ownerTools(env, context, trace, []); } catch { tools = null; }
   const capabilities = context.capabilities.filter(entry => entry.visibleToActor);
+  const browserOnline = await browserNodeOnline(env);
   const skills = Object.entries(businessSkillLabels)
     .map(([id, label]) => {
       const capability = capabilities.find(entry => entry.id === id);
@@ -130,7 +144,7 @@ export async function workspaceCatalog(env: WorkspaceEnv, user: SessionUser, rol
     })),
     agents: AGENT_PROFILES.map(profile => ({
       id: profile.id, label: { ar: profile.ar, en: profile.en }, purpose: profile.purpose,
-      ...agentAvailability(profile, capabilities, env),
+      ...agentAvailability(profile, capabilities, env, browserOnline),
       runtime: "mizan-agent-runtime",
       delegation: "company_tasks.parent_id",
     })),

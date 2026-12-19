@@ -82,3 +82,13 @@ test('free text, prompts and URLs are rejected by the shape', () => {
     assert.equal(validateGlassboxEvent({ ...base, ...extra }).valid, false, JSON.stringify(extra));
   }
 });
+
+test('state and outcome codes follow the contract pairing', () => {
+  const base = fixtures.schema.find(f => f.valid).event;
+  const event = (state, outcome_code) => ({ ...base, category: 'request', interaction_id: null, state, outcome_code });
+  assert.equal(validateGlassboxEvent(event('failed', 'execution_failed')).valid, true);
+  assert.equal(validateGlassboxEvent(event('failed', 'reconciliation_required')).valid, false);
+  assert.equal(validateGlassboxEvent(event('failed', 'unavailable')).valid, false);
+  assert.equal(validateGlassboxEvent(event('requires_follow_up', 'reconciliation_required')).valid, true);
+  assert.equal(validateGlassboxEvent(event('requires_follow_up', 'unavailable')).valid, true);
+});

@@ -51,6 +51,8 @@ export interface CommercialGlassBoxEvent {
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const PRODUCTS = new Set(["voice", "os", "ai_hub"]);
+const LIMITS = new Set(["voice_seconds", "concurrent_calls", "seats", "workspaces", "agent_runs", "api_keys", "ai_credit_minor"]);
+const USAGE_UNITS = new Set(["voice_seconds", "input_tokens", "output_tokens", "agent_runs"]);
 const STATES = new Set(["pending", "active", "suspended", "expired", "revoked"]);
 const ROLES = new Set(["owner", "billing_admin", "operator", "reviewer", "observer"]);
 const TIMEOUT_MS = 10_000;
@@ -73,6 +75,8 @@ async function commercialGet<T>(
   if (!base || !ID.test(tenantId)) return null;
   try {
     const url = new URL(base + path);
+    // The contract takes the opaque tenant as a required query parameter.
+    url.searchParams.set("tenant_id", tenantId);
     const response = await fetcher(url.toString(), {
       headers: {
         Authorization: `Bearer ${(env.MIZAN_SERVICE_TOKEN || "").trim()}`,
@@ -106,8 +110,9 @@ function isEntitlement(value: unknown, tenantId: string): value is CommercialEnt
     typeof e.state === "string" && STATES.has(e.state) && typeof e.valid_from === "string" &&
     (e.valid_until === null || typeof e.valid_until === "string") &&
     !!e.limits && typeof e.limits === "object" && !Array.isArray(e.limits) &&
-    Object.values(e.limits as Record<string, unknown>).every(v => Number.isSafeInteger(v) && (v as number) >= 0) &&
-    Array.isArray(e.features) && e.features.every(f => typeof f === "string" && ID.test(f));
+    Object.entries(e.limits as Record<string, unknown>).every(([k, v]) => LIMITS.has(k) && Number.isSafeInteger(v) && (v as number) >= 0) &&
+    Array.isArray(e.features) && e.features.every(f => typeof f === "string" && ID.test(f)) &&
+    new Set(e.features).size === e.features.length;
 }
 
 function isUsage(value: unknown): value is CommercialUsage {
@@ -116,7 +121,7 @@ function isUsage(value: unknown): value is CommercialUsage {
   const units = u.units as Record<string, unknown> | undefined;
   return typeof u.product === "string" && PRODUCTS.has(u.product) && typeof u.period_start === "string" &&
     typeof u.period_end === "string" && !!units && typeof units === "object" &&
-    Object.values(units).every(v => Number.isSafeInteger(v) && (v as number) >= 0) &&
+    Object.entries(units).every(([k, v]) => USAGE_UNITS.has(k) && Number.isSafeInteger(v) && (v as number) >= 0) &&
     (u.balance_minor === undefined || (Number.isSafeInteger(u.balance_minor) && (u.balance_minor as number) >= 0));
 }
 

@@ -25,9 +25,9 @@ const STATE_OUTCOMES: Record<string, readonly string[]> = {
   delivered: ["delivery_confirmed"],
   pending_approval: ["approval_required"],
   waiting: ["waiting"],
-  failed: ["execution_failed", "reconciliation_required", "unavailable"],
+  failed: ["execution_failed"],
   cancelled: ["cancelled"],
-  requires_follow_up: ["reconciliation_required"],
+  requires_follow_up: ["reconciliation_required", "unavailable"],
 };
 
 /** Categories that always describe an interaction and need a real interaction id. */

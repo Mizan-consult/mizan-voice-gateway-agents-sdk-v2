@@ -8,7 +8,12 @@ import {DatabaseSync} from 'node:sqlite';
 const root = new URL('..', import.meta.url).pathname;
 const db = new DatabaseSync(':memory:');
 db.exec(fs.readFileSync(root + 'schema.sql', 'utf8'));
-for (const file of fs.readdirSync(root).filter(name => /^migration-0\d+\.sql$/.test(name) && name !== 'migration-026.sql').sort()) {
+// Replay 026 on the schema it was written for. Later migrations add columns
+// after it (e.g. 038's failure_detail), and 026's fixed rebuild cannot know them.
+for (const file of fs.readdirSync(root).filter(name => {
+  const match = name.match(/^migration-0(\d+)\.sql$/u);
+  return match && Number(match[1]) < 26;
+}).sort()) {
   db.exec(fs.readFileSync(root + file, 'utf8'));
 }
 
