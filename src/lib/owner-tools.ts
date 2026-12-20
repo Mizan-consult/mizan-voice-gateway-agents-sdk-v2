@@ -12,6 +12,7 @@ import { customerInbox } from "./customer-messaging/messages";
 import { customerInboxEnabled } from "./customer-messaging/access";
 import { latestOwnerTask, readOwnerTask, retryOwnerTask, startOwnerTask, taskProposal, type TaskProposal, type TaskView } from "./owner-tasks";
 import { createOpportunity, getCustomerProfile, listOpportunities, listTasks, registerBusinessRequest, scheduleTask, updateOpportunity, updateTaskStatus } from "./business-core";
+import { decidePayrollRun, payrollRunStatus, stagePayrollRun } from "./skills/payroll-eg";
 
 const definitions = {
   calls_today: ["voice", "Call totals and outcomes since midnight Cairo time"],
@@ -38,6 +39,7 @@ const definitions = {
   messenger_inbox: ["integration", "Read recent Messenger inbox messages, reply eligibility and recorded status; no send"],
   propose_messenger_reply: ["integration", "Prepare a reply to an existing eligible Messenger inbox message by its ID; authenticated owner confirms the exact text in dashboard before sending"],
   business_skill: ["workflow", "Read a deterministic business report without another language model"],
+  payroll_run: ["workflow", "Read, stage, approve or reject one payroll run; approving never pays it, payment is the separate R4 gate"],
   knowledge_search: ["knowledge", "Retrieve matching factual knowledge with source IDs"],
   execution_receipts: ["workflow", "Read recorded provider receipts; pending is unconfirmed"],
   improvement_evidence: ["workflow", "Read knowledge gaps and evaluation categories for improvement proposals, never live instructions"],
@@ -67,7 +69,9 @@ function cairoToday(now: Date) {
 type ToolName = keyof typeof definitions;
 export type MessengerProposal = { id: string; text: string };
 type ToolInput = { url?: string; channel?: "messenger"|"email"; recipient?: string; subject?: string; text?: string; skill?: string; brief?: string; query?: string; id?: string; date?: string; service?: string; session_id?: string; scope?: "conversation" | "tenant";
-  phone?: string; title?: string; message?: string; kind?: string; stage?: string; status?: string; value_egp?: number; due_at?: number; assignee?: string; details?: string; idempotency_key?: string };
+  phone?: string; title?: string; message?: string; kind?: string; stage?: string; status?: string; value_egp?: number; due_at?: number; assignee?: string; details?: string; idempotency_key?: string;
+  action?: string; run_id?: string; note?: string; rate_table_version?: string;
+  period_start?: string; period_end?: string; pay_date?: string; run_sheet?: string; timesheet?: string };
 const bounded = (v:unknown,max:number):v is string => typeof v==="string" && v.trim().length>0 && v.trim().length<=max;
 export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: VoiceTrace, explicitEmails: string[] = []) {
   const { slug } = context;
@@ -190,6 +194,25 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
       const skill = input.skill ?? "";
       return readReport(skill);
     },
+    payroll_run: async (input: ToolInput) => {
+      const action = input.action ?? "status";
+      if (action === "status" || action === "approve" || action === "reject") {
+        if (!bounded(input.run_id, 64)) throw Error("payroll_run_id_required");
+        if (action === "status") return payrollRunStatus(env, slug, input.run_id);
+        return decidePayrollRun(env, slug, input.run_id, context.sender, action, input.note);
+      }
+      if (action === "stage") {
+        if (!input.period_start || !input.period_end || !input.pay_date) throw Error("payroll_period_required");
+        return stagePayrollRun(env, slug, {
+          period: { start: input.period_start, end: input.period_end, payDate: input.pay_date },
+          rateTableVersion: input.rate_table_version ?? null,
+          peopleCsv: input.run_sheet ?? null,
+          timesheetCsv: input.timesheet ?? null,
+          createdBy: context.sender,
+        });
+      }
+      throw Error("payroll_payment_is_r4");
+    },
     knowledge_search: async (input:ToolInput) => {
       if(!bounded(input.query,500))throw Error("invalid_query");
       const words=[...new Set(input.query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[])].slice(0,12);
@@ -286,8 +309,8 @@ export function ownerTools(env: CapabilityEnv, context: RuntimeContext, trace: V
     description: definitions[name][1] + "; effect: " + (["create_task","retry_task","propose_provider_export","propose_messenger_reply","propose_outbound","browser_scan","register_request","create_opportunity","update_opportunity","schedule_followup","update_followup"].includes(name)?"reversible_local":"read"),
     inputSchema: jsonSchema<ToolInput>({
       type: "object",
-      properties: name==="browser_scan"?{url:{type:"string",maxLength:512}}:name==="browser_scan_status"?{id:{type:"string",maxLength:128}}:name==="outbound_targets"?{query:{type:"string",maxLength:128}}:name==="outbound_status"?{id:{type:"string",maxLength:128}}:name==="propose_outbound"?{channel:{type:"string",enum:outboundChannels},recipient:{type:"string",maxLength:254},text:{type:"string",maxLength:1500},subject:{type:"string",maxLength:200}}:name==="propose_messenger_reply"?{id:{type:"string",maxLength:128},text:{type:"string",maxLength:1500}}:name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:name==="customer_profile"?{phone:{type:"string",pattern:"^01[0125]\\d{8}$"}}:name==="register_request"?{subject:{type:"string",maxLength:200},message:{type:"string",maxLength:2000},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},kind:{type:"string",enum:["request","callback","ticket","business_request","quotation","appointment"]},session_id:{type:"string",maxLength:128}}:name==="create_opportunity"?{title:{type:"string",maxLength:200},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]},value_egp:{type:"number"},session_id:{type:"string",maxLength:128},idempotency_key:{type:"string",maxLength:512}}:name==="update_opportunity"?{id:{type:"string",maxLength:96},stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]},title:{type:"string",maxLength:200},value_egp:{type:"number"}}:name==="list_opportunities"?{stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]}}:name==="schedule_followup"?{title:{type:"string",maxLength:200},details:{type:"string",maxLength:1000},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},due_at:{type:"number"},assignee:{type:"string",maxLength:80},session_id:{type:"string",maxLength:128},idempotency_key:{type:"string",maxLength:512}}:name==="list_followups"?{status:{type:"string",enum:["open","in_progress","done","cancelled"]}}:name==="update_followup"?{id:{type:"string",maxLength:96},status:{type:"string",enum:["open","in_progress","done","cancelled"]}}:{},
-      required: name==="browser_scan"?["url"]:name==="browser_scan_status"?["id"]:name==="outbound_targets"?["query"]:name==="outbound_status"?["id"]:name==="propose_outbound"?["channel","recipient","text"]:name==="propose_messenger_reply"?["id","text"]:name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:name==="customer_profile"?["phone"]:name==="register_request"?["subject"]:name==="create_opportunity"?["title"]:name==="update_opportunity"?["id"]:name==="schedule_followup"?["title"]:name==="update_followup"?["id","status"]:[],
+      properties: name==="browser_scan"?{url:{type:"string",maxLength:512}}:name==="browser_scan_status"?{id:{type:"string",maxLength:128}}:name==="outbound_targets"?{query:{type:"string",maxLength:128}}:name==="outbound_status"?{id:{type:"string",maxLength:128}}:name==="propose_outbound"?{channel:{type:"string",enum:outboundChannels},recipient:{type:"string",maxLength:254},text:{type:"string",maxLength:1500},subject:{type:"string",maxLength:200}}:name==="propose_messenger_reply"?{id:{type:"string",maxLength:128},text:{type:"string",maxLength:1500}}:name==="business_skill"?{skill:{type:"string",enum:Object.keys(reportLabels)}}:name==="create_task"?{skill:{type:"string",enum:queuedSkills},brief:{type:"string",maxLength:2000}}:name==="knowledge_search"?{query:{type:"string",maxLength:500}}:name==="propose_provider_export"?{service:{type:"string",enum:["crm","desk"]},session_id:{type:"string",maxLength:128}}:name==="task_status"?{id:{type:"string",maxLength:128},skill:{type:"string",enum:Object.keys(businessSkillLabels)},scope:{type:"string",enum:["conversation","tenant"]}}:["retry_task","provider_action_status"].includes(name)?{id:{type:"string",maxLength:128}}:name==="booking_availability"?{date:{type:"string"}}:name==="customer_profile"?{phone:{type:"string",pattern:"^01[0125]\\d{8}$"}}:name==="register_request"?{subject:{type:"string",maxLength:200},message:{type:"string",maxLength:2000},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},kind:{type:"string",enum:["request","callback","ticket","business_request","quotation","appointment"]},session_id:{type:"string",maxLength:128}}:name==="create_opportunity"?{title:{type:"string",maxLength:200},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]},value_egp:{type:"number"},session_id:{type:"string",maxLength:128},idempotency_key:{type:"string",maxLength:512}}:name==="update_opportunity"?{id:{type:"string",maxLength:96},stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]},title:{type:"string",maxLength:200},value_egp:{type:"number"}}:name==="list_opportunities"?{stage:{type:"string",enum:["new","qualified","quotation","negotiation","won","lost","on_hold"]}}:name==="schedule_followup"?{title:{type:"string",maxLength:200},details:{type:"string",maxLength:1000},phone:{type:"string",pattern:"^01[0125]\\d{8}$"},due_at:{type:"number"},assignee:{type:"string",maxLength:80},session_id:{type:"string",maxLength:128},idempotency_key:{type:"string",maxLength:512}}:name==="list_followups"?{status:{type:"string",enum:["open","in_progress","done","cancelled"]}}:name==="update_followup"?{id:{type:"string",maxLength:96},status:{type:"string",enum:["open","in_progress","done","cancelled"]}}:name==="payroll_run"?{action:{type:"string",enum:["status","stage","approve","reject"]},run_id:{type:"string",maxLength:64},note:{type:"string",maxLength:500},rate_table_version:{type:"string",maxLength:80},period_start:{type:"string"},period_end:{type:"string"},pay_date:{type:"string"},run_sheet:{type:"string",maxLength:20000},timesheet:{type:"string",maxLength:20000}}:{},
+      required: name==="browser_scan"?["url"]:name==="browser_scan_status"?["id"]:name==="outbound_targets"?["query"]:name==="outbound_status"?["id"]:name==="propose_outbound"?["channel","recipient","text"]:name==="propose_messenger_reply"?["id","text"]:name==="business_skill"?["skill"]:name==="create_task"?["skill","brief"]:name==="knowledge_search"?["query"]:name==="propose_provider_export"?["service","session_id"]:["retry_task","provider_action_status"].includes(name)?["id"]:name==="booking_availability"?["date"]:name==="customer_profile"?["phone"]:name==="register_request"?["subject"]:name==="create_opportunity"?["title"]:name==="update_opportunity"?["id"]:name==="schedule_followup"?["title"]:name==="update_followup"?["id","status"]:name==="payroll_run"?["action"]:[],
       additionalProperties: false,
     }),
     execute: input => execute(name, input),
