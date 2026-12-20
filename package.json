@@ -2,6 +2,7 @@
   "name": "mizan-voice-gateway",
   "version": "2.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "build": "node scripts/verify-build.mjs",
@@ -27,6 +28,8 @@
     "test:widget": "node --import ./tests/ts-register.mjs --test tests/widget-script.test.mjs",
     "test:central": "node --import ./tests/ts-register.mjs --test tests/central-auth.test.mjs",
     "test:crm": "node --import ./tests/ts-register.mjs --test tests/crm-operations.test.mjs",
+    "test:eval": "node --import ./tests/ts-register.mjs --test tests/agent-eval.test.mjs",
+    "eval:agents": "node --import ./tests/ts-register.mjs scripts/evaluation-runner.mjs",
     "test": "node --import ./tests/ts-register.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {

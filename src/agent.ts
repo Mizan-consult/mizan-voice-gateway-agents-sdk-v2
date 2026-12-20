@@ -63,10 +63,12 @@ import {
   type CallOutcome
 } from "./lib/conversation-manager/db";
 import { MAX_CALL_SECONDS, releaseVoiceCall } from "./lib/voice-access";
+import { recordHandoffEvent, type HandoffStage } from "./lib/telephony/handoff";
 import { enqueueCallJob } from "./lib/background-outbox";
 import {MIZAN_PROFILE,MIZAN_HQ_FACTS} from "./lib/mizan-profile";
 import {validatePrivateContact,saveCallContact,maskContactText,type PrivateContact} from "./lib/private-contact";
 import { redactPII } from "./lib/crypto";
+import { Observability, countPiiRedactions, type PiiRedactionInput } from "./lib/observability";
 import {
   DeepgramStreamingSession,
   computePcm16Rms,
@@ -253,6 +255,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   private handoffHoldRevision:number|null=null;
   private operationsTimer:ReturnType<typeof setInterval>|null=null;
   private sessionClosed = false;
+  private metricsObs: Observability | undefined = undefined;
   private activeConnection: Connection | null = null;
   private deepgramSession: DeepgramStreamingSession | null = null;
   private smartTurn: SmartTurnDetector | null = null;
@@ -377,6 +380,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     ).bind(this.sessionId, this.tenantSlug).run();
 
     this.initialized = true;
+    this.metricsObs = new Observability({ DB: this.env.DB });
     console.log("Voice session initialized", {
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
@@ -429,6 +433,30 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.activeConnection = connection;
     this.releaseCallKeepAlive?.();
     this.releaseCallKeepAlive = await this.keepAlive();
+
+    // Emit concurrency sample for observability.
+    if (this.metricsObs && this.tenantSlug) {
+      this.ctx.waitUntil((async () => {
+        try {
+          const row = await this.env.DB.prepare(
+            `SELECT COUNT(*) AS active FROM voice_admissions
+             WHERE tenant_slug = ? AND expires_at > ? AND state IN ('reserved','connected')`
+          ).bind(this.tenantSlug, Math.floor(Date.now()/1000)).first<{active:number}>();
+          const limit = Number((await this.env.DB.prepare(
+            `SELECT json_extract(limits_json,'$.concurrent_calls') AS cc FROM tenant_entitlements
+             WHERE tenant_slug = ? AND product = 'voice' ORDER BY revision DESC LIMIT 1`
+          ).bind(this.tenantSlug).first<{cc:number|null}>())?.cc) ?? 1;
+          const concurrent = Number(row?.active ?? 0);
+          const limitCalls = limit > 0 ? limit : 1;
+          await this.metricsObs!.concurrency({
+            tenantSlug: this.tenantSlug!,
+            concurrentCalls: concurrent,
+            limitCalls,
+            saturated: concurrent >= limitCalls,
+          });
+        } catch { /* observability is best-effort */ }
+      })());
+    }
 
     await this.syncOperations(connection);
     if(this.sessionClosed)return;
@@ -539,6 +567,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           // recognizer is dead: restart the whole STT session once or twice,
           // then end the call explicitly instead of leaving it silent.
           if (status === "unavailable" && !this.cellularGateway && !this.aiPaused && !this.contactPaused) {
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: 'deepgram', operation: 'stt',
+              success: false, latencyMs: null, errorCode: 'stt_unavailable' }));
             if (this.sttRestarts < 2) {
               this.sttRestarts++;
               console.warn("stt_unavailable_restarting", {sessionId: this.sessionId, restart: this.sttRestarts});
@@ -564,7 +595,15 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     this.deepgramSession = session;
     this.smartTurn = detector;
-    this.ctx.waitUntil(session.connect());
+    this.ctx.waitUntil(session.connect().then(() => {
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+        tenantSlug: this.tenantSlug!, provider: 'deepgram', operation: 'stt',
+        success: true, latencyMs: null, errorCode: null }));
+    }).catch(() => {
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+        tenantSlug: this.tenantSlug!, provider: 'deepgram', operation: 'stt',
+        success: false, latencyMs: null, errorCode: 'stt_connect_failed' }));
+    }));
   }
 
   private stopStt(): void {
@@ -753,6 +792,21 @@ export class MizanVoiceAgent extends Agent<Env> {
         this.smartTurn?.reset();
         this.deepgramSession?.finalizeUtterance();
       }
+
+      // Text fallback: the caller typed a turn instead of speaking (no
+      // microphone, a denied permission, or a quiet place). It enters the same
+      // pipeline as a final transcript, so storage, retention and the privacy
+      // notice apply exactly as they do to speech. Any speech still playing is
+      // interrupted first; the size is bounded well below the control limit.
+      if (control.type === "text") {
+        const text = typeof control.text === "string" ? control.text.trim().slice(0, 600) : "";
+        if (!text || this.cellularGateway) return;
+        this.speechAbort?.abort();
+        this.lastProcessedAt = 0;
+        // Do not hold the message queue for a whole turn: run it like a final
+        // transcript and keep the socket responsive to later controls.
+        this.ctx.waitUntil(this.handleFinalTranscript(connection, text, "ar").catch(() => {}));
+      }
       return;
     }
 
@@ -802,7 +856,9 @@ export class MizanVoiceAgent extends Agent<Env> {
     const voiceTrace = VoiceTrace.start(this.env, this.sessionId || "unknown", this.tenantSlug || "unknown");
     try {
       connection.send(JSON.stringify({ type: "status", status: "processing" }));
-      if (!this.cellularGateway && this.env.TTS_STREAM_ONLY !== "true") {
+      // The call page shows a live transcript as the text alternative to
+      // speech. `cleaned` is already redacted by protect(), never raw audio.
+      if (!this.cellularGateway) {
         connection.send(JSON.stringify({ type: "transcript", speaker: "caller", text: cleaned }));
       }
       await this.respondToTranscript(connection, cleaned, voiceTrace, turnStart);
@@ -951,20 +1007,35 @@ export class MizanVoiceAgent extends Agent<Env> {
       if (outcome.rejected) {
         this.metrics.slotRejections += outcome.rejected;
       }
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.toolExecution({
+        tenantSlug: this.tenantSlug!, toolName: outcome.isError ? 'tool_error' : 'tool_success',
+        success: !outcome.isError,
+        errorCode: outcome.isError ? 'tool_error' : null,
+      }));
     }
 
     // A supplied phone is not identity verification: never load another caller's history.
     // Turns belong to this one call record; they are never independent inquiries.
     const callerTurnIndex = ++this.turnSequence;
-    if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
-      type: "record_turn",
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId,
-      speaker: "caller",
-      transcript: redactPII(transcript),
-      occurredAt: Math.floor(turnStart / 1000),
-      turnIndex: callerTurnIndex
-    }));
+    if (!this.cellularGateway) {
+      const pii = countPiiRedactions(transcript);
+      if (this.metricsObs && Object.values(pii.counts).some(c => c > 0)) {
+        for (const [category, count] of Object.entries(pii.counts)) {
+          this.ctx.waitUntil(this.metricsObs.piiRedaction({
+            tenantSlug: this.tenantSlug!, category, count, context: 'call_transcript'
+          }));
+        }
+      }
+      this.ctx.waitUntil(enqueueCallJob(this.env,{
+        type: "record_turn",
+        tenantSlug: this.tenantSlug,
+        sessionId: this.sessionId,
+        speaker: "caller",
+        transcript: pii.redacted,
+        occurredAt: Math.floor(turnStart / 1000),
+        turnIndex: callerTurnIndex
+      }));
+    }
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(outcomes.some(outcome => !outcome.isError) && toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
@@ -1068,6 +1139,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           console.info("LLM response metadata", { model: this.env.PRIMARY_LLM, finishReason: result.finishReason,
             inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
           this.metrics.llmConsecutive = 0;
+          if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+            tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+            success: true, latencyMs: llmMs ?? null, errorCode: null }));
         } catch (primaryError) {
           if (audio.controller.signal.aborted) {
             await early?.playback;
@@ -1079,11 +1153,18 @@ export class MizanVoiceAgent extends Agent<Env> {
             incompleteGeneration = true;
             this.metrics.llmErrors++;
             this.metrics.llmConsecutive++;
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+              success: false, latencyMs: llmMs ?? null, errorCode: 'partial_generation' }));
             console.warn("Voice generation ended after speech was started");
             break;
           }
           if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
           console.error("Primary LLM failed", {timeout: primaryError instanceof DOMException && primaryError.name === "TimeoutError"});
+          if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+            tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+            success: false, latencyMs: llmMs ?? null,
+            errorCode: primaryError instanceof DOMException && primaryError.name === 'TimeoutError' ? 'llm_timeout' : 'llm_error' }));
           try {
             const fallbackPrompt = streaming ? await buildPrompt(false) : primaryPrompt;
             const result = await voiceTrace.step("generate-fallback-response", "generation",
@@ -1093,10 +1174,17 @@ export class MizanVoiceAgent extends Agent<Env> {
             console.info("LLM response metadata", { model: this.env.FALLBACK_LLM, finishReason: result.finishReason,
               inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
             this.metrics.llmConsecutive = 0;
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+              success: true, latencyMs: llmMs ?? null, errorCode: null }));
           } catch (fallbackError) {
             console.error("Fallback LLM failed", {timeout: fallbackError instanceof DOMException && fallbackError.name === "TimeoutError"});
             this.metrics.llmErrors++;
             this.metrics.llmConsecutive++;
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+              success: false, latencyMs: llmMs ?? null,
+              errorCode: fallbackError instanceof DOMException && fallbackError.name === 'TimeoutError' ? 'llm_timeout' : 'llm_error' }));
             reply =
               this.responseLanguage === "en"
                 ? "Sorry, I'm having a temporary technical issue. Could you please try again?"
@@ -1218,20 +1306,29 @@ export class MizanVoiceAgent extends Agent<Env> {
     const playbackResult = remainingSpeech
       ? await this.playVoicePart(connection, remainingSpeech, voiceTrace, audio, turnStart, llmMs, operationsEpoch, streamOnly)
       : earlyResult;
-    if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
-      type: "record_turn",
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId,
-      speaker: "agent",
-      transcript: redactPII(reply),
-      latencyMs: latency,
-      firstAudioMs: audio.turnToFirstAudioMs,
-      occurredAt: Math.floor(turnStart / 1000),
-      turnIndex: agentTurnIndex
-    }));
+    if (!this.cellularGateway) {
+      const pii = countPiiRedactions(reply);
+      if (this.metricsObs && Object.values(pii.counts).some(c => c > 0)) {
+        for (const [category, count] of Object.entries(pii.counts)) {
+          this.ctx.waitUntil(this.metricsObs.piiRedaction({
+            tenantSlug: this.tenantSlug!, category, count, context: 'agent_reply'
+          }));
+        }
+      }
+      this.ctx.waitUntil(enqueueCallJob(this.env,{
+        type: "record_turn",
+        tenantSlug: this.tenantSlug,
+        sessionId: this.sessionId,
+        speaker: "agent",
+        transcript: pii.redacted,
+        latencyMs: latency,
+        firstAudioMs: audio.turnToFirstAudioMs,
+        occurredAt: Math.floor(turnStart / 1000),
+        turnIndex: agentTurnIndex
+      }));
+    }
 
     if (!this.sessionClosed && !this.aiPaused && operationsEpoch === this.operationsEpoch && !audio.controller.signal.aborted) {
-      if (audio.chunks && (playbackResult !== "complete" || incompleteGeneration)) {
         connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
       } else if (audio.chunks) {
         connection.send(JSON.stringify({type: "status", status: "audio_sent",
@@ -1245,18 +1342,19 @@ export class MizanVoiceAgent extends Agent<Env> {
         const localCue = cueText ? { text: cueText, language: this.responseLanguage } : undefined;
         connection.send(JSON.stringify({type: "status", status: "audio_unavailable", localCue}));
       }
-    }
 
     if((this.cmSession.handoff || this.cmSession.emergencyDetected) && !this.sessionClosed){
-      const target=this.cmSession.emergencyDetected?'123':this.escalationPhone;
+      const target=this.cmSession.emergencyDetected?'123':this.escalationPhone ?? '';
+      const reason=this.cmSession.handoff?.reason ?? (this.cmSession.emergencyDetected?'emergency_override':'unspecified');
       this.hadHumanHandoff=true;this.aiPaused=true;this.handoffHoldRevision=this.operationsRevision;this.operationsEpoch++;
       this.stopStt();
-      connection.send(JSON.stringify({type:'handoff',status:'human_required',target,auto_dial:false}));
+      connection.send(JSON.stringify({type:'handoff',status:'human_required',stage:'transfer_initiated',target,reason,auto_dial:false}));
       await this.env.DB.batch([
         this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,ai_paused,escalation_target,revision) VALUES(?,?,1,?,1)
           ON CONFLICT(session_id,tenant_slug) DO UPDATE SET ai_paused=1,escalation_target=excluded.escalation_target,revision=call_operations.revision+1`).bind(this.sessionId,this.tenantSlug,target),
         this.env.DB.prepare('UPDATE call_sessions SET handed_off=1 WHERE id=? AND tenant_slug=?').bind(this.sessionId,this.tenantSlug)
       ]);
+      await recordHandoffEvent({db:this.env.DB,tenantSlug:this.tenantSlug,sessionId:this.sessionId,stage:'transfer_initiated' as HandoffStage,reason,target});
       await this.syncOperations(connection);
     } else if (this.cmSession.state === "ENDED" && !this.sessionClosed) {
       try {
@@ -1359,6 +1457,9 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
       audio.provider = provider;
       attemptLog.push(provider + ":ok");
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+        tenantSlug: this.tenantSlug!, provider, operation: 'tts',
+        success: true, latencyMs: null, errorCode: null }));
       const turnToFirstAudioMs = Date.now() - turnStart;
       audio.turnToFirstAudioMs = turnToFirstAudioMs;
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
@@ -1470,6 +1571,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           return "complete";
         } catch (error) {
           attemptLog.push(provider + ":failed");
+          if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+            tenantSlug: this.tenantSlug!, provider, operation: 'tts',
+            success: false, latencyMs: null, errorCode: error instanceof Error ? error.message.slice(0, 120) : 'tts_error' }));
           if (!canSendAudio()) break;
           if (provider === "google") {
             googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
@@ -1556,6 +1660,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     else {
       this.cmSession.handoff=null;this.cmSession.emergencyDetected=false;this.cmSession.endRequest=null;
       if(this.cmSession.state==='ENDED')this.cmSession.state='DATA_COLLECTION';
+      await recordHandoffEvent({db:this.env.DB,tenantSlug:this.tenantSlug,sessionId:this.sessionId,stage:'returned_to_ai' as HandoffStage});
     }
     connection.send(JSON.stringify({type:'handoff',status:next?'human_required':'ai_resumed',target:next?row.escalation_target:null,auto_dial:false}));
     if(!next && (!this.contactPaused || this.contactPending?.phase==='resuming'))this.startStt(connection);

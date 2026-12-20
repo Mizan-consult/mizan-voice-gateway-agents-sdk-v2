@@ -145,4 +145,10 @@ tables and pseudonymized Messenger identity with legacy history continuity.
 `tests/memory-governance.test.mjs` checks memory class/scope separation,
 tenant and user isolation of retrieval, explicit-over-inferred precedence,
 contested contradictions, category expiry, revalidation and deletion receipts.
+`tests/security-redaction.test.mjs` checks the central `redactPII` families
+(Egyptian and international phone numbers, email, national ID, passport with
+context, IBAN with mod-97, bank cards with Luhn, Arabic-Indic digits), that
+look-alike values with a failed checksum survive, and that redaction is
+idempotent. Provider-side retention of submitted audio or text is not
+verifiable from this repository and is not claimed to be disabled.
 They are focused regression evidence, not release gates.
