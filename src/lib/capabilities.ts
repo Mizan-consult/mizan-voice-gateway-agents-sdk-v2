@@ -58,6 +58,9 @@ const catalog: Array<[string, string, string, string]> = [
   ["google_sheets", "Google Sheets", "integration", "اربط حساب Google بصلاحية قراءة الجداول فقط."],
   ["github", "GitHub", "integration", "أضف رمز وصول للقراءة فقط للمستودعات والمشكلات."],
   ["composio", "Composio", "integration", "اضبط مفتاح المنصة وقائمة الأدوات المسموحة وحساب الاتصال."],
+  ["cash_flow", "توقع الكاش", "workflow", "اربط Zoho Books أو ارفع CSV من بوابة المنشأة؛ الرصيد الافتتاحي يُطلب من المالك ولا يُفترض."],
+  ["ad_manager", "إدارة الإعلانات", "workflow", "ارفع CSV من إدارة إعلانات Meta أو TikTok؛ ميزان لا يربط حساب إعلانات ولا يغيّر ميزانية بدون مهمة موافقة."],
+  ["payroll", "المرتبات", "workflow", "ارفع كشف المرتبات والورديات أو استخدم بيانات HR في D1؛ النسب من نسخة جدول يعتمدها المحاسب، والدفع عبر بوابة R4 فقط."],
 ];
 
 export function canUseCapability(role: OwnerRole, permission: string): boolean {
@@ -151,8 +154,23 @@ export async function discoverCapabilities(env: CapabilityEnv, slug: string, rol
   });
   for (const [id, label] of Object.entries(businessSkillLabels)) {
     if (!privileged) break;
-    all.push({ id, label, permission: "workflow", setup: "", visibleToActor: true,
+    const inboxSkill = id.startsWith("inbox-");
+    const setup = id === "proposal-builder" ? "جهّز قائمة أسعار معتمدة واربط الفرصة قبل بناء العرض؛ الإرسال يحتاج اعتماد المالك."
+      : id === "lead-finder" ? "اربط Zoho Books أو ارفع قائمة عملاء، وسجّل العملاء والفرص في سجل المنشأة."
+      : id === "content-strategy" ? "ارفع تصدير المبيعات CSV أو اربط Zoho Books؛ الخطة مسودة والنشر بعد اعتماد المالك."
+      : id === "review-reputation" ? "الصق نص التقييمات أو ملف التصدير؛ الردود مسودات تحتاج اعتمادك، ومفيش نشر تلقائي."
+      : id === "vat-eta" ? "جهّز كشف المبيعات والمشتريات للفترة وبيانات الممول؛ الإقرار يقدمه المحاسب من بوابة المصلحة، وميزان لا يرسل شيئًا."
+      : inboxSkill ? "افتح صندوق الرسائل أو الصق نص الإيميل؛ الردود مسودات تحتاج اعتمادك." : "";
+    all.push({ id, label, permission: id === "proposal-builder" ? "crm" : "workflow", setup, visibleToActor: true,
       status: businessSkillAvailable(env, id) ? "implemented" : "unavailable" });
   }
+  const speedToLead = all.find(row => row.id === "speed-to-lead");
+  if (speedToLead && privileged) Object.assign(speedToLead, {
+    paging: {
+      telegram: primaryTelegramConfigured,
+      whatsapp: !!customerChannels?.some(row => row.provider === "whatsapp" && row.state === "connected" && row.hasCredential)
+        || legacyWhatsAppConfigured,
+    },
+  });
   return all;
 }
