@@ -1,4 +1,4 @@
-import type { IntegrationStoreEnv, StoredConnection } from '../store';
+import type { IntegrationActionRecord, IntegrationStoreEnv, StoredConnection } from '../store';
 import type { IntegrationAuthKind, IntegrationProviderId } from '../types';
 
 export interface AdapterEnv extends IntegrationStoreEnv {
@@ -38,6 +38,17 @@ export interface AdapterExecuteResult {
   replayed?: boolean;
 }
 
+/**
+ * Read-only provider lookup for one in-doubt action. It must never send the
+ * original write again. `evidence` is bounded, redacted text (no payloads).
+ */
+export interface ReconcileResult {
+  state: 'confirmed' | 'failed' | 'uncertain';
+  externalId?: string | null;
+  errorCode?: string;
+  evidence: string;
+}
+
 export interface TenantAdapter {
   provider: IntegrationProviderId;
   prepare(
@@ -49,4 +60,8 @@ export interface TenantAdapter {
     env: AdapterEnv, row: StoredConnection, operation: string,
     params: Record<string, unknown>, context?: ExecuteContext,
   ): Promise<AdapterExecuteResult>;
+  /** Optional: only providers with a safe read-back implement this. */
+  reconcile?(
+    env: AdapterEnv, row: StoredConnection, action: IntegrationActionRecord, fetcher?: typeof fetch,
+  ): Promise<ReconcileResult>;
 }

@@ -280,8 +280,12 @@ export function detectNonEgyptian(text: string): string[] {
   const normalized = norm(raw);
   const found = new Set<string>();
 
+  // Whole phrases, not substrings: "أهلاً" must not read as the Levantine
+  // "هلأ" (now). Arabic letters have no \b, so use the same letter
+  // lookarounds as the rest of this file.
   for (const marker of NON_EGYPTIAN_PHRASES) {
-    if (raw.includes(marker) || normalized.includes(norm(marker))) {
+    const escaped = norm(marker).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    if (new RegExp(`${L}${escaped}${R}`, "u").test(normalized)) {
       found.add(marker);
     }
   }

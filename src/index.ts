@@ -36,6 +36,9 @@ import { EMBEDDED_UI_ASSETS } from "./lib/ui-assets";
 import { parseSearchInput, searchClientData, searchAdminData } from "./lib/search";
 import { loginRateKey, loginThrottleCheck, recordFailedLogin } from "./lib/login-throttle";
 import { summarizeLatency } from "./lib/operational-metrics";
+import { Observability, type ObservabilitySnapshot } from "./lib/observability";
+import { evaluateAlerts, type Alert } from "./lib/alerts";
+import { TenantRateLimiter } from "./lib/rate-limit";
 import {operationsApi,runOperationsCron} from './lib/operations';
 import {zohoApi} from './lib/zoho/api';
 import { isRequestStatus, listTenantRequests, updateTenantRequestStatus } from "./lib/crm";
@@ -49,6 +52,7 @@ import {submitQuote,listQuotes,updateQuote,syncQuoteOpportunity,listClientQuotes
 import {readCallContact} from "./lib/private-contact";
 import { processBackgroundMessage } from "./lib/background";
 import { isCallJob, stageCallJob, finishCallJob, recoverCallJobs } from "./lib/background-outbox";
+import { recoverExternalActions } from "./lib/integrations/durable";
 import { recoverLearningObservations } from "./lib/learning-observation";
 import { learningReviewApi, learningReviewKeyPath } from "./lib/learning-review";
 import { getTenantMonthlyUsage, getUtcMonthBounds } from "./lib/billing";
@@ -65,7 +69,9 @@ import { integrationsApi, integrationsAdminApi, type IntegrationsApiEnv } from '
 
 // Re-export the Agent class so Wrangler can find it
 export { MizanVoiceAgent };
-import { UUID, privateVoiceKey, reserveVoiceCall, voiceAdmissionDiagnostics, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
+import { UUID, privateVoiceKey, reserveVoiceCall, voiceAdmissionDiagnostics, readCallTicket, verifyEndTicket, claimVoiceCall, releaseVoiceCall, releaseReservedVoiceCall, cleanupVoiceCalls } from "./lib/voice-access";
+import { reportTelephonyCapabilities } from "./lib/telephony/capabilities";
+import { recordVoiceConsent, listVoiceConsentReceipts, getVoiceConsentReceipt } from "./lib/voice-consent";
 import { deviceApi, cleanupVoiceDevices, enrollDevice, rotateDeviceSecret, revokeDevice, listDevices, gatewayStatus, allowedDeviceTenants, reviewDeviceCallback } from "./lib/voice-devices";
 import { InputError, readJsonBody, validateFields, text, integer, oneOf, domain, logo } from "./lib/request-validation";
 import { migrateLegacyCrmContacts } from "./lib/secure-crm";
@@ -289,6 +295,20 @@ export default {
           catch { console.error("voice_outbox_retry_stage_failed",{type:message.body.type}); }
         }
         console.error("Background task failed",{messageId:message.id,type:message.body?.type});
+        // Emit retry observability event (best-effort).
+        try {
+          const obs = new Observability({ DB: env.DB });
+          const tenant = message.body && typeof message.body === 'object' && 'tenantSlug' in message.body
+            ? String(message.body.tenantSlug) : 'unknown';
+          await obs.retryEvent({
+            tenantSlug: tenant,
+            jobType: message.body?.type ?? 'unknown',
+            attempt: 1, // Cloudflare does not expose retry count; treated as one retry event
+            maxAttempts: 3,
+            exhausted: false,
+            errorCode: 'queue_retry',
+          });
+        } catch { /* observability is best-effort */ }
         message.retry({ delaySeconds: 30 });
       }
     }
@@ -318,7 +338,19 @@ export default {
       recoverPersonalWhatsApp(env).catch(()=>console.warn("Personal WhatsApp recovery unavailable")),
       recoverPersonalTelegram(env).catch(()=>console.warn("Personal Telegram recovery unavailable")),
       recoverCallJobs(env).catch(()=>console.error("voice_outbox_scan_failed")),
+      // Interrupted external-action claims become uncertain; nothing is re-sent.
+      recoverExternalActions(env).then(r=>{if(r.integrations||r.bookings)console.log("external_action_recovery",r)}).catch(()=>console.error("external_action_recovery_failed")),
       env.DB.prepare(`DELETE FROM quote_intake_limits WHERE reset_at < unixepoch() - 86400`).run(),
+      // Observability: evaluate alerts on every 5-minute cron and purge old events weekly.
+      (async()=>{
+        try {
+          const obs = new Observability({ DB: env.DB });
+          const snapshot = await obs.snapshot();
+          const alerts = evaluateAlerts(snapshot);
+          if (alerts.length) console.log("observability_alerts", { count: alerts.length, critical: alerts.filter(a=>a.severity==='critical').length });
+          if (_event.cron === '0 6 * * 1') await obs.purgeOlderThan(90);
+        } catch { console.warn("observability_alert_eval_failed"); }
+      })(),
     ]));
   },
 };
@@ -422,8 +454,11 @@ async function handleApi(
       request = new Request(request, {body: JSON.stringify(body)});
     }
     if (path === "/api/voice/token" && request.method === "POST") {
-      const body = await request.json<{slug?: unknown}>();
+      const body = await request.json<{slug?: unknown;privacy_ack?: unknown;locale?: unknown;source?: unknown}>();
       if (typeof body.slug !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/u.test(body.slug)) return json({error:"Invalid tenant"},400);
+      // An explicit refusal is never admitted. A missing field is a legacy
+      // client: it keeps working but no consent receipt is claimed for it.
+      if (body.privacy_ack === false) return json({error:"Privacy notice acknowledgement is required"},400);
       const tenant = await resolveTenant(body.slug,env);
       if (!tenant) return json({error:"Tenant not found"},404);
       const ipKey = await privateVoiceKey(env.SESSION_SECRET,request.headers.get("CF-Connecting-IP") || "unknown");
@@ -431,7 +466,22 @@ async function handleApi(
       // concurrent call cannot slip between the check and the reservation.
       const ticket = await reserveVoiceCall(env.DB,tenant.slug,ipKey,tenant.max_concurrent_sessions,url.origin,env.SESSION_SECRET,
         10, undefined, tenant.plan_tier === 'self_serve', 20, env.ENTITLEMENTS_ENFORCED === 'true');
-      if (ticket) return json(ticket);
+      if (ticket) {
+        if (body.privacy_ack !== true) return json(ticket);
+        try {
+          const receipt = await recordVoiceConsent(env.DB, {
+            tenantSlug: tenant.slug, sessionId: ticket.sessionId,
+            locale: typeof body.locale === "string" ? body.locale : null,
+            source: typeof body.source === "string" ? body.source : null,
+          });
+          return json({...ticket, consentReceiptId: receipt.id, noticeVersion: receipt.notice_version});
+        } catch {
+          // No receipt, no call: release the just-made reservation and say so
+          // instead of admitting a call whose consent was not recorded.
+          await releaseReservedVoiceCall(env.DB, tenant.slug, ticket.sessionId);
+          return json({error:"Consent receipt could not be recorded"},503);
+        }
+      }
       const detail = await voiceAdmissionDiagnostics(env.DB, tenant.slug, ipKey, new Date().toISOString().slice(0,7));
       return json({error:"Call capacity or usage budget exceeded", detail},429,{"Retry-After":"60"});
     }
@@ -467,7 +517,11 @@ async function handleApi(
   } catch (err) {
     if (err instanceof InputError) return json({error:err.message},err.status,err.status===429 ? {"Retry-After":"900"} : {});
     if (err instanceof SyntaxError) return json({ error: "Malformed JSON" }, 400);
-    console.error("API error:", err);
+    // Never dump a raw error object: its message, cause or custom fields can
+    // carry request content. Only a bounded, redacted summary is logged.
+    console.error("API error:", err instanceof Error
+      ? { name: err.name, message: redactPII(err.message).slice(0, 200) }
+      : { name: typeof err });
     return json({ error: "Internal server error" }, 500);
   }
 }
@@ -496,16 +550,22 @@ async function portalLogin(request: Request, env: Env): Promise<Response> {
   }
 
   const revision = env.MIZAN_ACCOUNT_ORIGIN
-    ? ', (SELECT revision FROM account_session_revisions WHERE user_id=portal_users.id) AS revision' : '';
+    ? ', (SELECT revision FROM account_session_revisions WHERE user_id=u.id) AS revision' : '';
   const user = await env.DB.prepare(
-    `SELECT id, tenant_slug, email, password_hash, role${revision} FROM portal_users WHERE email = ?`
+    `SELECT u.id, u.tenant_slug, u.email, u.password_hash, u.role,
+       (SELECT t.status FROM tenants t WHERE t.slug=u.tenant_slug) AS tenant_status${revision}
+     FROM portal_users u WHERE u.email = ?`
   )
     .bind(email)
-    .first<{ id: string; tenant_slug: string; email: string; password_hash: string; role: string; revision?: string | null }>();
+    .first<{ id: string; tenant_slug: string; email: string; password_hash: string; role: string; tenant_status?: string | null; revision?: string | null }>();
 
   if (!user || !(await verifyPassword(password, user.password_hash))) {
     await recordFailedLogin(env, rateKeys, now);
     return json({ error: "بيانات الدخول غير صحيحة" }, 401);
+  }
+  // A suspended tenant gets no new session; every later request would reject it anyway.
+  if (user.tenant_status === "suspended") {
+    return json({ error: "حساب المنشأة موقوف مؤقتًا", code: "tenant_inactive" }, 403);
   }
   await env.DB.prepare(`DELETE FROM auth_login_attempts WHERE attempt_key = ?`).bind(rateKeys[0].key).run();
 
@@ -571,6 +631,11 @@ async function portalApi(request: Request, env: Env, url: URL, ctx: ExecutionCon
       return json({events:results},200,headers);
     } catch { return json({error:"Feedback unavailable"},503,headers); }
   }
+  if (path === "/api/client/telephony/capabilities" && request.method === "GET") {
+    // Read-only, tenant-scoped (auth via session), provider-independent status
+    // report: no carrier connectivity is claimed here.
+    return json({ capabilities: reportTelephonyCapabilities() }, 200, { "Cache-Control": "no-store" });
+  }
   const learning = path.match(tenantLearningRoute);
   if (learning) return learningReviewApi(request,env.DB,slug,user,
     learning[1] ? {version:learning[1],fingerprint:learning[2]} : null);
@@ -579,8 +644,29 @@ async function portalApi(request: Request, env: Env, url: URL, ctx: ExecutionCon
   if(zoho)return zoho;
   const operation=await operationsApi(request,env,slug,user.role);
   if(operation)return operation;
-  const integration=await integrationsApi(request,env,slug,user.role,fetch);
+  const integration=await integrationsApi(request,env,slug,user.role,fetch,user.id);
   if(integration)return integration;
+
+  // Consent receipts are audit evidence: tenant admins read their own tenant,
+  // the platform owner may name another tenant. Employees get nothing.
+  if (path === "/api/client/voice/consent-receipts" && request.method === "GET") {
+    if (user.role !== "super_admin" && user.role !== "clinic_admin") return json({ error: "Forbidden" }, 403);
+    const requested = url.searchParams.get("tenant");
+    const target = user.role === "super_admin" && requested ? requested : slug;
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/u.test(target)) return json({ error: "Invalid tenant" }, 400);
+    return json({ receipts: await listVoiceConsentReceipts(env.DB, target, Number(url.searchParams.get("limit") || 25)) },
+      200, { "Cache-Control": "no-store" });
+  }
+  const consentMatch = path.match(/^\/api\/client\/voice\/consent-receipts\/([^/]+)$/u);
+  if (consentMatch && request.method === "GET") {
+    if (user.role !== "super_admin" && user.role !== "clinic_admin") return json({ error: "Forbidden" }, 403);
+    const requested = url.searchParams.get("tenant");
+    const target = user.role === "super_admin" && requested ? requested : slug;
+    const receipt = await getVoiceConsentReceipt(env.DB, target, consentMatch[1]);
+    return receipt
+      ? json(receipt, 200, { "Cache-Control": "no-store" })
+      : json({ error: "Not found" }, 404);
+  }
 
   if (path === "/api/client/support") {
     const member = await env.DB.prepare(`SELECT u.role FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
@@ -1130,7 +1216,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     const mapped=new URL(request.url);mapped.pathname='/api/client/'+opsMatch[2];
     return await operationsApi(new Request(mapped,request),env,opsMatch[1],user.role) ?? json({error:'Not found'},404);
   }
-  const integrationAdmin=await integrationsAdminApi(request,env,user.role,fetch);
+  const integrationAdmin=await integrationsAdminApi(request,env,user.role,fetch,user.id);
   if(integrationAdmin)return integrationAdmin;
 
   // Telegram: link a chat to a tenant, and register the webhook.
@@ -1355,7 +1441,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
     ).first<{ count: number }>();
     const recentTurnLatencies = await env.DB.prepare(
       `SELECT latency_ms FROM voice_audio_measurements WHERE created_at >= unixepoch() - 86400
-       ORDER BY created_at DESC LIMIT 500`
+        ORDER BY created_at DESC LIMIT 500`
     ).all<{ latency_ms: number }>().catch(() => null);
     const samples = recentTurnLatencies?.results.map(row => row.latency_ms) ?? [];
     const latency = summarizeLatency(samples);
@@ -1376,6 +1462,52 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
       calls,
     });
   }
+
+  // GET /api/admin/observability/snapshot — observability metrics snapshot
+  if (path === "/api/admin/observability/snapshot" && request.method === "GET") {
+    const tenant = url.searchParams.get("tenant") || undefined;
+    const obs = new Observability({ DB: env.DB });
+    const snapshot = await obs.snapshot(tenant);
+    return json({ snapshot }, 200, { "Cache-Control": "private, no-store" });
+  }
+
+  // GET /api/admin/alerts — evaluate and return active alerts
+  if (path === "/api/admin/alerts" && request.method === "GET") {
+    const tenant = url.searchParams.get("tenant") || undefined;
+    const obs = new Observability({ DB: env.DB });
+    const snapshot = await obs.snapshot(tenant);
+    const alerts = evaluateAlerts(snapshot);
+    return json({ alerts, evaluatedAt: snapshot.generatedAt }, 200, { "Cache-Control": "private, no-store" });
+  }
+
+  // GET /api/admin/health — service health summary
+  if (path === "/api/admin/health" && request.method === "GET") {
+    const obs = new Observability({ DB: env.DB });
+    const snapshot = await obs.snapshot();
+    const alerts = evaluateAlerts(snapshot);
+    const critical = alerts.filter(a => a.severity === 'critical').length;
+    const warning = alerts.filter(a => a.severity === 'warning').length;
+    const providerFailures = snapshot.providerHealth.filter(h => h.total >= 3 && h.failed > h.succeeded).length;
+    return json({
+      status: critical > 0 ? 'degraded' : warning > 0 ? 'degraded' : 'ok',
+      criticalAlerts: critical,
+      warningAlerts: warning,
+      providerFailures,
+      evaluatedAt: snapshot.generatedAt,
+    }, 200, { "Cache-Control": "private, no-store" });
+  }
+
+  // POST /api/admin/observability/purge — purge old observability events
+  if (path === "/api/admin/observability/purge" && request.method === "POST") {
+    const days = Number(url.searchParams.get("days") || "90");
+    if (!Number.isFinite(days) || days < 1 || days > 365) {
+      return json({ error: "Invalid retention days" }, 400);
+    }
+    const obs = new Observability({ DB: env.DB });
+    const result = await obs.purgeOlderThan(days);
+    return json({ purged: result.deleted, retentionDays: days }, 200, { "Cache-Control": "private, no-store" });
+  }
+
 
   // GET /api/admin/global-voice-config — Mizan identity (super_admin only)
   if (path === "/api/admin/global-voice-config" && request.method === "GET") {
@@ -1437,12 +1569,17 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
 // ---------------------------------------------------------------------------
 
 async function expirePilots(env: Env): Promise<void> {
-  // Suspend tenants whose 14-day pilot has expired
-  await env.DB.prepare(
+  // Suspend tenants whose 14-day pilot has expired, then drop their cached
+  // config so a suspended tenant is not served from KV until the TTL lapses.
+  const expired = await env.DB.prepare(
     `UPDATE tenants SET status = 'suspended', updated_at = unixepoch()
      WHERE plan_tier = 'pilot_14d' AND status = 'active'
-       AND created_at < unixepoch() - (14 * 24 * 60 * 60)`
-  ).run();
+       AND created_at < unixepoch() - (14 * 24 * 60 * 60)
+     RETURNING slug, domain`
+  ).all<{ slug: string; domain: string | null }>();
+  for (const tenant of expired.results) {
+    await invalidateTenantCache(tenant.slug, tenant.domain, env);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1631,25 +1768,39 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     <h1>${safeName}</h1>
     <details class="privacy-disclosure" id="privacy-notice" open><summary>خصوصية المكالمة</summary><p>${escapeHtml(MIZAN_PROFILE.privacyNotice)}</p><label><input type="checkbox" id="voice-privacy-ack"> فهمت التنبيه وأرغب في بدء المكالمة.</label><p><a href="${CENTRAL_LEGAL.privacy}" target="_blank" rel="noopener">سياسة الخصوصية</a> · <a href="${CENTRAL_LEGAL.terms}" target="_blank" rel="noopener">شروط الاستخدام</a></p></details>
     <p id="privacy-call-status" role="status" aria-live="polite"></p>
-    <button type="button" class="voice-call-button call-action" id="callBtn" onclick="toggleCall()" aria-describedby="status">
+    <button type="button" class="voice-call-button call-action" id="callBtn" onclick="toggleCall()" aria-describedby="status" aria-busy="false">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4zM5 11a7 7 0 0 0 14 0M12 18v3"></path>
       </svg>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
       <span id="callLabel">ابدأ المكالمة</span>
     </button>
+    <button type="button" class="mute-button" id="continueTextBtn" hidden onclick="startCall(true)">متابعة بالكتابة بدون ميكروفون</button>
     <span class="call-feedback-phase" id="call-phase" aria-live="polite"></span>
     <span class="call-feedback-result" id="call-result" role="status"></span>
     <span class="st idle" id="status" role="status">جاهز لبدء المكالمة</span>
     <div class="wave idle" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="call-controls" id="callControls">
-      <button type="button" class="mute-button" id="interruptBtn" onclick="interruptAssistant()" hidden>مقاطعة المساعد</button>
-      <div class="call-timer" id="timer" aria-label="مدة المكالمة">00:00</div>
+    <div class="call-controls" id="callControls" role="group" aria-label="أدوات المكالمة">
+      <button type="button" class="mute-button" id="interruptBtn" onclick="interruptAssistant()" aria-keyshortcuts="Escape" hidden>مقاطعة المساعد</button>
+      <div class="call-timer" id="timer" role="timer" aria-live="off" aria-label="مدة المكالمة">00:00</div>
       <button type="button" class="mute-button" id="muteBtn" onclick="toggleMute()" aria-pressed="false">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
         <span id="muteLabel">كتم</span>
       </button>
     </div>
+    <button type="button" class="mute-button" id="retryBtn" hidden onclick="retryCall()">بدء مكالمة جديدة</button>
+    <section class="call-transcript" id="transcriptPanel" aria-labelledby="transcriptTitle" hidden>
+      <div class="transcript-head"><h2 id="transcriptTitle">نص المكالمة</h2><button type="button" class="mute-button" id="transcriptToggle" aria-expanded="true" aria-controls="transcriptLog" onclick="toggleTranscript()">إخفاء النص</button></div>
+      <ol class="transcript-log" id="transcriptLog" role="log" aria-live="polite" aria-relevant="additions text"></ol>
+    </section>
+    <details class="text-fallback" id="textFallback" hidden>
+      <summary>اكتب بدل الكلام</summary>
+      <form id="textTurnForm">
+        <label for="textTurn">رسالتك كتابةً</label>
+        <div class="text-turn-row"><input id="textTurn" name="text" maxlength="600" autocomplete="off" enterkeyhint="send"><button type="submit" id="textTurnSend">إرسال</button></div>
+        <p class="sub" id="textTurnStatus" role="status" aria-live="polite"></p>
+      </form>
+    </details>
     <details class="audio-diagnostics" id="audioDiagnostics" hidden>
       <summary>قياس سرعة الرد الصوتي</summary>
       <output class="runtime-telemetry" id="latencyMetric" aria-label="قياسات الصوت">اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.</output>
@@ -1660,9 +1811,10 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     <div class="ft">بدعم من <a href="${MIZAN_PROFILE.website}">ميزان هيد كوارتر</a></div>
   </div>
   <script src="/js/onboarding.js"></script>
+  <script src="/js/call-client.js"></script>
   <script src="/js/private-contact-ui.js"></script>
   <script>
-    const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)};
+    const TENANT_SLUG=${JSON.stringify(tenant.slug)},SESSION_ID=${JSON.stringify(sessionId)},WS_BASE=${JSON.stringify(wsBase)},CALL_SOURCE=${JSON.stringify(embedded?"embed":"web_call")};
     const audioDiagnostics=document.getElementById('audioDiagnostics');
     audioDiagnostics.open=new URLSearchParams(location.search).get('debug')==='latency';
     let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
@@ -1690,6 +1842,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     // like the agent having stopped listening. lastFrameAt lets a watchdog notice.
     let lastFrameAt=0,micWatchInt=null;
     let ws=null,audioCtx=null,stream=null,audioSource=null,audioNode=null,calling=false,connecting=false,muted=false,audioSink=null,timerInt=null,startT=null,callAttempt=0,connectTimer=null,playbackTime=0,endTicket=null;
+    let droppedFrames=0,slowNoticeAt=0;
     function notifyCallEnd(ticket=endTicket){
       if(!ticket)return;if(ticket===endTicket)endTicket=null;
       const body=JSON.stringify(ticket);
@@ -1701,10 +1854,76 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       send:message=>{if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(message))},
       pause:pauseMicrophone,
       resume:()=>{discardReplyAudio=true;replyStreaming=false;stopPlayback();return resumeMicrophone()},
-      isActive:()=>calling
+      isActive:()=>calling,
+      hasMicrophone:()=>Boolean(stream)
     });
+    function appendTranscript(speaker,text){
+      const clean=String(text||'').replace(/\s+/g,' ').trim();
+      if(!clean)return;
+      const log=document.getElementById('transcriptLog');
+      const item=document.createElement('li');
+      item.className='transcript-entry '+(speaker==='agent'?'agent':'caller');
+      const who=document.createElement('span');who.className='transcript-who';who.textContent=speaker==='agent'?'ميزان':'أنت';
+      const body=document.createElement('span');body.className='transcript-text';body.textContent=clean.slice(0,1200);
+      item.append(who,body);log.append(item);
+      // Bound the log: a long call must not grow the page without limit.
+      while(log.children.length>60)log.firstElementChild.remove();
+      document.getElementById('transcriptPanel').hidden=false;
+      log.scrollTop=log.scrollHeight;
+    }
+    function toggleTranscript(){
+      const log=document.getElementById('transcriptLog'),button=document.getElementById('transcriptToggle');
+      const hide=!log.hidden;log.hidden=hide;
+      button.setAttribute('aria-expanded',String(!hide));
+      button.textContent=hide?'عرض النص':'إخفاء النص';
+    }
+    function handleDisconnect(kind){
+      if(!calling&&!connecting)return;
+      endCall(MizanCallClient.connectionNotice(kind).text,kind);
+    }
+    function retryCall(){
+      document.getElementById('retryBtn').hidden=true;
+      document.getElementById('call-result').textContent='';
+      startCall(false);
+    }
+    document.getElementById('textTurnForm').addEventListener('submit',event=>{
+      event.preventDefault();
+      const input=document.getElementById('textTurn'),status=document.getElementById('textTurnStatus');
+      const text=input.value.replace(/\s+/g,' ').trim();
+      if(!text)return;
+      if(!calling||!ws||ws.readyState!==WebSocket.OPEN){status.textContent='المكالمة غير متصلة. ابدأ المكالمة أولاً.';return}
+      interruptAssistant();
+      ws.send(JSON.stringify({type:'text',text}));
+      appendTranscript('caller',text);
+      input.value='';
+      status.textContent='تم إرسال النص. في انتظار رد ميزان.';
+      input.focus();
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key!=='Escape')return;
+      if(document.getElementById('private-contact').open)return;
+      const tag=document.activeElement&&document.activeElement.tagName;
+      if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+      if(replyStreaming||playbackBusy||localSpeech){interruptAssistant();event.preventDefault()}
+    });
+    window.addEventListener('offline',()=>{
+      if(calling||connecting){handleDisconnect('offline');return}
+      const s=document.getElementById('status');
+      s.textContent=MizanCallClient.connectionNotice('offline').text;s.className='st error';
+    });
+    window.addEventListener('online',()=>{
+      if(document.getElementById('retryBtn').hidden)return;
+      const s=document.getElementById('status');
+      s.textContent=MizanCallClient.connectionNotice('online').text;s.className='st';
+    });
+    function resumeAudioOnReturn(){
+      if(document.visibilityState==='visible'&&calling){ensureAudioRunning();lastFrameAt=performance.now()}
+    }
+    document.addEventListener('visibilitychange',resumeAudioOnReturn);
+    window.addEventListener('pageshow',resumeAudioOnReturn);
+    window.addEventListener('pointerdown',()=>{if(calling)ensureAudioRunning()},{passive:true});
     function pauseMicrophone(){document.getElementById('wave').classList.add('idle');if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=false});if(audioSource)audioSource.disconnect();if(audioNode){audioNode.port.onmessage=null;audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}}
-    function resumeMicrophone(){if(!calling||!stream||humanPaused||privateContact.paused)return false;stream.getAudioTracks().forEach(track=>{track.enabled=!muted});connectMicrophone();document.getElementById('status').textContent='متصل — تحدث الآن';return true}
+    function resumeMicrophone(){if(!calling||humanPaused||privateContact.paused)return false;if(!stream)return true;stream.getAudioTracks().forEach(track=>{track.enabled=!muted});connectMicrophone();document.getElementById('status').textContent='متصل — تحدث الآن';return true}
     // Puts the audio pipeline back the way it should be. Cheap to call often: it
     // does nothing when the context is already running and the worklet is alive.
     function ensureAudioRunning(){
@@ -1746,6 +1965,25 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         }else if(agentTalking)return;
         if(level>420)lastVoiceAt=now;
         document.getElementById('wave').classList.toggle('idle',now-lastVoiceAt>180);
+        // Slow uplink: drop frames instead of queueing stale speech. The caller
+        // is told once, and told again when sending recovers.
+        if(!MizanCallClient.shouldSendAudioFrame(ws.bufferedAmount)){
+          droppedFrames++;
+          if(now-slowNoticeAt>5000){
+            slowNoticeAt=now;
+            const st=document.getElementById('status');
+            if(!st.classList.contains('error')){st.textContent=MizanCallClient.connectionNotice('slow').text;st.className='st voice-notice'}
+          }
+          return;
+        }
+        if(droppedFrames){
+          droppedFrames=0;
+          if(now-slowNoticeAt>5000){
+            slowNoticeAt=now;
+            const st=document.getElementById('status');
+            if(!st.classList.contains('error')){st.textContent=MizanCallClient.connectionNotice('recovered').text;st.className='st voice-notice'}
+          }
+        }
         ws.send(e.data);
       };
     }
@@ -1755,10 +1993,11 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       const button=document.getElementById('callBtn');
       button.classList.toggle('active',state==='active');
       button.classList.toggle('connecting',state==='connecting');
+      button.setAttribute('aria-busy',state==='connecting'?'true':'false');
       document.getElementById('callLabel').textContent=state==='active'?'إنهاء المكالمة':state==='connecting'?'إلغاء الاتصال':'ابدأ المكالمة';
     }
-    async function toggleCall(){calling||connecting?endCall():startCall()}
-    async function startCall(){
+    async function toggleCall(){calling||connecting?endCall():startCall(false)}
+    async function startCall(textOnly){
       if(!document.getElementById('voice-privacy-ack').checked){
         const status=document.getElementById('status');
         status.textContent='اقرأ تنبيه الخصوصية وأكد الموافقة قبل تشغيل الميكروفون.';
@@ -1767,33 +2006,54 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         document.getElementById('voice-privacy-ack').focus();
         return;
       }
+      if(navigator.onLine===false){
+        const offline=document.getElementById('status');
+        offline.textContent=MizanCallClient.connectionNotice('offline').text;offline.className='st error';
+        return;
+      }
+      const useText=textOnly===true;
       document.getElementById('call-phase').textContent='';
       document.getElementById('call-result').textContent='';
+      document.getElementById('retryBtn').hidden=true;
+      document.getElementById('continueTextBtn').hidden=true;
+      document.getElementById('transcriptLog').replaceChildren();
+      document.getElementById('transcriptPanel').hidden=true;
+      document.getElementById('textTurnStatus').textContent='';
       const attempt=++callAttempt;
       const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
-      connecting=true;setCallState('connecting');s.textContent='يرجى السماح باستخدام الميكروفون…';s.className='st connecting';
+      connecting=true;setCallState('connecting');s.textContent=useText?'جاري الاتصال بالمساعد (وضع الكتابة)…':'يرجى السماح باستخدام الميكروفون…';s.className='st connecting';
       try{
-        if(!navigator.mediaDevices?.getUserMedia)throw new Error('المتصفح لا يدعم الوصول إلى الميكروفون أو أن الصفحة ليست عبر HTTPS');
+        let workletReady=Promise.resolve();
+        if(!useText){
+        if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(new Error('المتصفح لا يدعم الوصول إلى الميكروفون أو أن الصفحة ليست عبر HTTPS'),{name:'NotSupportedError'});
         const acquiredStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:16000,channelCount:1}});
         if(attempt!==callAttempt){acquiredStream.getTracks().forEach(t=>t.stop());return}
         stream=acquiredStream;
-        connectTimer=setTimeout(()=>{if(attempt===callAttempt)endCall('الاتصال أخد وقت أطول من المتوقع. حاول تاني.')},12000);
         const micSettings=stream.getAudioTracks()[0]?.getSettings?.()||{};
         console.info('Microphone AEC settings:',{echoCancellation:micSettings.echoCancellation,noiseSuppression:micSettings.noiseSuppression,autoGainControl:micSettings.autoGainControl,sampleRate:micSettings.sampleRate});
         if(micSettings.echoCancellation===false)console.warn('Browser did not enable acoustic echo cancellation; full-duplex playback may leak into STT.');
         const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-        if(!AudioContextClass)throw new Error('المتصفح لا يدعم Web Audio API');
+        if(!AudioContextClass)throw Object.assign(new Error('المتصفح لا يدعم Web Audio API'),{name:'NotSupportedError'});
         const context=audioCtx=new AudioContextClass({sampleRate:16000});
         context.onstatechange=()=>{if(audioCtx===context&&calling&&context.state!=='running')context.resume().catch(()=>{})};
+        if(!context.audioWorklet)throw Object.assign(new Error('المتصفح لا يدعم معالجة الصوت المطلوبة'),{name:'NotSupportedError'});
         const loadWorklet=async()=>{
           await context.resume();
           if(attempt!==callAttempt)return;
           const workletCode="const CHUNK_SAMPLES=1024;class PCMProcessor extends AudioWorkletProcessor{constructor(){super();this._buffer=new Int16Array(CHUNK_SAMPLES);this._offset=0;this.port.onmessage=e=>{if(e.data&&e.data.type===\x27flush\x27&&this._offset>0){const s=this._buffer.slice(0,this._offset);this.port.postMessage(s.buffer,[s.buffer]);this._offset=0}}}process(inputs){const input=inputs[0];if(input&&input[0]){const f=input[0];for(let i=0;i<f.length;i++){const r=f[i],s=Number.isFinite(r)?Math.max(-1,Math.min(1,r)):0;this._buffer[this._offset++]=s<0?s*0x8000:s*0x7FFF;if(this._offset>=CHUNK_SAMPLES){const o=this._buffer.slice(0,CHUNK_SAMPLES);this.port.postMessage(o.buffer,[o.buffer]);this._offset=0}}}return true}}registerProcessor(\x27pcm-processor\x27,PCMProcessor);";const wbUrl=URL.createObjectURL(new Blob([workletCode],{type:'application/javascript'}));try{await context.audioWorklet.addModule(wbUrl)}catch{if(attempt===callAttempt)await context.audioWorklet.addModule('/pcm-processor.js')}finally{URL.revokeObjectURL(wbUrl)}
         };
+        workletReady=loadWorklet();
+        }
+        connectTimer=setTimeout(()=>{if(attempt===callAttempt)endCall('الاتصال أخد وقت أطول من المتوقع. حاول تاني.','server')},12000);
         const reserveCall=async()=>{
-          const response=await fetch('/api/voice/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TENANT_SLUG})});
-          if(!response.ok)throw new Error(response.status===429?'سعة المكالمات ممتلئة، حاول لاحقاً':'تعذر السماح بالمكالمة');
+          const response=await fetch('/api/voice/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TENANT_SLUG,privacy_ack:document.getElementById('voice-privacy-ack').checked,locale:document.documentElement.lang||'ar',source:CALL_SOURCE})});
+          if(!response.ok){
+            let detail='';
+            try{const data=await response.json();detail=typeof data.error==='string'?data.error:''}catch{}
+            throw new Error(response.status===429?'سعة المكالمات ممتلئة، حاول لاحقاً':detail==='Consent receipt could not be recorded'?'تعذر تسجيل إقرار الخصوصية. أعد المحاولة.':'تعذر السماح بالمكالمة');
+          }
           const ticket=await response.json();
+          if(ticket.consentReceiptId)document.getElementById('privacy-call-status').textContent='تم تسجيل إقرارك على تنبيه الخصوصية.';
           if(ticket.endToken){
             const closeTicket={slug:TENANT_SLUG,sessionId:ticket.sessionId,endToken:ticket.endToken};
             if(attempt!==callAttempt)notifyCallEnd(closeTicket);
@@ -1802,10 +2062,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
           return ticket;
         };
         s.textContent='جاري الاتصال بالمساعد...';
-        const [,ticket]=await Promise.all([loadWorklet(),reserveCall()]);
+        const [ticket]=await Promise.all([reserveCall(),workletReady]);
         if(attempt!==callAttempt)return;
-        audioSource=context.createMediaStreamSource(stream);
-        connectMicrophone();
+        if(!useText){audioSource=audioCtx.createMediaStreamSource(stream);connectMicrophone()}
         const socket=new WebSocket(WS_BASE+'/agents/mizan-voice-agent/'+TENANT_SLUG+'?session_id='+encodeURIComponent(ticket.sessionId)+'&call_token='+encodeURIComponent(ticket.token));
         ws=socket;
         socket.binaryType='arraybuffer';
@@ -1813,11 +2072,14 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
           if(attempt!==callAttempt){socket.close();return}
           clearTimeout(connectTimer);connectTimer=null;connecting=false;calling=true;setCallState('active');
           document.getElementById('open-contact').hidden=false;
-          s.textContent='متصل — تحدث الآن';s.className='st';c.classList.add('visible');audioDiagnostics.hidden=false;
+          document.getElementById('textFallback').hidden=false;
+          if(useText){document.getElementById('textFallback').open=true;document.getElementById('muteBtn').hidden=true}
+          s.textContent=useText?'متصل — اكتب رسالتك':'متصل — تحدث الآن';s.className='st';c.classList.add('visible');audioDiagnostics.hidden=useText;
           startT=Date.now();timerInt=setInterval(()=>{const e=Math.floor((Date.now()-startT)/1000);document.getElementById('timer').textContent=String(Math.floor(e/60)).padStart(2,'0')+':'+String(e%60).padStart(2,'0')},1000);
           lastFrameAt=performance.now();
+          if(useText)return;
           micWatchInt=setInterval(()=>{
-            if(!calling||muted||humanPaused||privateContact.paused)return;
+            if(!stream||!calling||muted||humanPaused||privateContact.paused)return;
             if(replyStreaming||playbackBusy||localSpeech)return;
             if(performance.now()-lastFrameAt>2500){console.warn('Microphone stalled; restarting audio pipeline');ensureAudioRunning();lastFrameAt=performance.now()}
           },2000);
@@ -1834,6 +2096,9 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
             const m=JSON.parse(e.data);
             const phase=document.getElementById('call-phase'), result=document.getElementById('call-result');
             if(privateContact.handle(m)){phase.textContent='';return;}
+            // Text alternative to the spoken conversation: caller and agent
+            // turns as they happen, in a bounded live log.
+            if(m.type==='transcript'){appendTranscript(m.speaker,m.text);return;}
             if(m.type==='action_feedback'){
               if(m.status==='executing'){phase.textContent='ميزان بينفّذ الطلب';result.textContent='';}
               if(m.status==='recorded'){phase.textContent='';result.textContent='طلبك اتسجّل.';}
@@ -1867,7 +2132,8 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               s.textContent='نعيد الاتصال بخدمة التعرف الصوتي...';s.className='st connecting';
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='stt_unavailable'){
-              s.textContent='خدمة التعرف الصوتي غير متاحة حالياً. أنهِ الاتصال وحاول مجدداً.';s.className='st error';
+              s.textContent='خدمة التعرف الصوتي غير متاحة حالياً. يمكنك متابعة المكالمة بالكتابة أو إنهائها والمحاولة لاحقاً.';s.className='st error';
+              document.getElementById('textFallback').open=true;
             }
             if(!privateContact.paused&&!humanPaused&&m.type==='status'&&m.status==='stt_connected'){
               s.textContent='متصل — تحدث الآن';s.className='st';
@@ -1896,24 +2162,77 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
               // screen and never spoken aloud.
               s.textContent=cueText||'تعذّر تشغيل الرد الصوتي مؤقتًا. المكالمة لسه مفتوحة.';
               s.className='st voice-notice';
+              document.getElementById('textFallback').open=true;
               if(!discardReplyAudio&&m.localCue&&cueText.length<=120)playLocalCue(m.localCue);
             }
           }catch(err){console.warn('Unrecognized voice message:',err)}
         };
-        socket.onclose=()=>{if(attempt===callAttempt)endCall()};
-        socket.onerror=()=>{if(attempt===callAttempt)endCall('تعذر الاتصال بالخادم الصوتي. حاول مرة ثانية.')};
+        // A normal close (1000) is the server ending the call on purpose, so it
+        // is reported as ended, not as a drop. Anything else (1006 network
+        // loss, 1011 server fault) is a truthful interruption with a retry.
+        socket.onclose=event=>{
+          if(attempt!==callAttempt)return;
+          if(event&&event.code===1000)endCall(undefined,'ended');
+          else handleDisconnect(calling?'dropped':'server');
+        };
+        socket.onerror=()=>{if(attempt===callAttempt)handleDisconnect(calling?'dropped':'server')};
       }catch(err){
         console.error('Call initialization failed:',err);
-        if(attempt===callAttempt){endCall();s.textContent=err.name==='NotAllowedError'?'لم يتم السماح باستخدام الميكروفون':err.message||'تعذر تهيئة الصوت';s.className='st error'}
+        if(attempt!==callAttempt)return;
+        const guidance=MizanCallClient.micErrorGuidance(err);
+        if(guidance.known&&!useText){
+          // The microphone failed, but the call can still run as text. Offer
+          // that explicitly rather than ending with only an error.
+          endCall(guidance.message,'mic');
+          document.getElementById('continueTextBtn').hidden=false;
+        }else{
+          endCall((err&&err.message)||'تعذر تهيئة الصوت','server');
+        }
       }
     }
-    function endCall(errorText){
+    function endCall(errorText,reason){
+      const wasCalling=calling||connecting;
+      const result=document.getElementById('call-result');
       document.getElementById('call-phase').textContent='';
-      if(calling&&!document.getElementById('call-result').textContent)document.getElementById('call-result').textContent='المكالمة انتهت.';
-      notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();callAttempt++;calling=false;connecting=false;clearTimeout(connectTimer);connectTimer=null;firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;privateContact.end();document.getElementById('open-contact').hidden=true;const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
-      setCallState('idle');s.textContent=errorText||'جاهز لبدء مكالمة جديدة';s.className=errorText?'st error':'st idle';c.classList.remove('visible');w.classList.add('idle');playbackTime=0;document.getElementById('timer').textContent='00:00';audioDiagnostics.hidden=true;document.getElementById('latencyMetric').textContent='اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.';muted=false;document.getElementById('muteBtn').classList.remove('muted');document.getElementById('muteBtn').setAttribute('aria-pressed','false');document.getElementById('muteLabel').textContent='كتم';
-      if(timerInt){clearInterval(timerInt);timerInt=null}if(micWatchInt){clearInterval(micWatchInt);micWatchInt=null}if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}if(audioNode){audioNode.disconnect();audioNode=null}if(audioSink){audioSink.disconnect();audioSink=null}if(audioSource){audioSource.disconnect();audioSource=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}}
-    function toggleMute(){muted=!muted;if(muted&&document.getElementById('call-phase').textContent==='ميزان بيسمع')document.getElementById('call-phase').textContent='الميكروفون مكتوم';if(stream)stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
+      if(!result.textContent){
+        if(reason==='dropped')result.textContent='المكالمة انتهت قبل اكتمالها.';
+        else if(reason==='offline')result.textContent='انقطعت الشبكة قبل نهاية المكالمة.';
+        else if(reason==='server')result.textContent='تعذر بدء المكالمة.';
+        else if(wasCalling)result.textContent='المكالمة انتهت.';
+      }
+      notifyCallEnd();humanPaused=false;replyStreaming=false;stopPlayback();
+      callAttempt++;calling=false;connecting=false;
+      clearTimeout(connectTimer);connectTimer=null;
+      firstAudioTiming=null;discardReplyAudio=false;lastVoiceAt=-Infinity;
+      privateContact.end();
+      document.getElementById('open-contact').hidden=true;
+      document.getElementById('textFallback').hidden=true;
+      document.getElementById('continueTextBtn').hidden=true;
+      const s=document.getElementById('status'),c=document.getElementById('callControls'),w=document.getElementById('wave');
+      setCallState('idle');
+      const retry=reason==='dropped'||reason==='server'||reason==='offline';
+      document.getElementById('retryBtn').hidden=!retry;
+      if(errorText){s.textContent=errorText;s.className='st error'}
+      else if(retry){s.textContent=MizanCallClient.connectionNotice(reason).text;s.className='st error'}
+      else {s.textContent='جاهز لبدء مكالمة جديدة';s.className='st idle'}
+      c.classList.remove('visible');w.classList.add('idle');playbackTime=0;
+      document.getElementById('timer').textContent='00:00';
+      audioDiagnostics.hidden=true;
+      document.getElementById('latencyMetric').textContent='اتكلّم واستنى أول رد صوتي عشان تظهر القياسات.';
+      muted=false;
+      const muteBtn=document.getElementById('muteBtn');
+      muteBtn.hidden=false;muteBtn.classList.remove('muted');muteBtn.setAttribute('aria-pressed','false');
+      document.getElementById('muteLabel').textContent='كتم';
+      if(timerInt){clearInterval(timerInt);timerInt=null}
+      if(micWatchInt){clearInterval(micWatchInt);micWatchInt=null}
+      if(ws){const oldWs=ws;ws=null;if(oldWs.readyState===WebSocket.CONNECTING||oldWs.readyState===WebSocket.OPEN)oldWs.close()}
+      if(audioNode){audioNode.disconnect();audioNode=null}
+      if(audioSink){audioSink.disconnect();audioSink=null}
+      if(audioSource){audioSource.disconnect();audioSource=null}
+      if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+      if(audioCtx){const oldCtx=audioCtx;audioCtx=null;oldCtx.close().catch(()=>{})}
+    }
+    function toggleMute(){if(!stream)return;muted=!muted;if(muted&&document.getElementById('call-phase').textContent==='ميزان بيسمع')document.getElementById('call-phase').textContent='الميكروفون مكتوم';stream.getAudioTracks().forEach(track=>{track.enabled=!muted&&!privateContact.paused&&!humanPaused});if(muted)document.getElementById('wave').classList.add('idle');const b=document.getElementById('muteBtn');b.classList.toggle('muted',muted);b.setAttribute('aria-pressed',String(muted));document.getElementById('muteLabel').textContent=muted?'مكتوم':'كتم'}
     function finishPlayback(){
       if(replyStreaming||playbackSources.size||playbackPending)return;
       // Must be the same clock the microphone frame handler compares against.
@@ -1927,7 +2246,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       if(calling&&!humanPaused&&!privateContact.paused&&document.getElementById('status').textContent==='المساعد بيتكلم...')document.getElementById('status').textContent='متصل — تحدث الآن';
       ensureAudioRunning();
     }
-    function interruptAssistant(){discardReplyAudio=true;replyStreaming=false;stopPlayback();if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'interrupt_audio'}));if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent='اتفضل، قولّي طلبك';}
+    function interruptAssistant(){discardReplyAudio=true;replyStreaming=false;stopPlayback();if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'interrupt_audio'}));if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent=stream?'اتفضل، قولّي طلبك':'اتفضل، اكتب طلبك';}
     function stopPlayback(){
       playbackEpoch++;playbackPending=0;
       if(localSpeech){localSpeech=null;clearTimeout(localSpeechTimer);window.speechSynthesis.cancel()}

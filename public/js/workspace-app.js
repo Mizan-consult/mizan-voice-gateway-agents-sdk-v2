@@ -2240,8 +2240,9 @@
       list.querySelectorAll("[data-memory-delete]").forEach(button => button.addEventListener("click", async () => {
         if (!confirm(t("confirmDelete"))) return;
         try {
-          await api("/api/client/workspace/memory/" + encodeURIComponent(button.dataset.memoryDelete), { method: "DELETE" });
-          toast(t("memory.deleted"), "ok");
+          const result = await api("/api/client/workspace/memory/" + encodeURIComponent(button.dataset.memoryDelete), { method: "DELETE" });
+          const receiptId = result && result.receipt && result.receipt.id;
+          toast(receiptId ? t("memory.deleted") + " · " + t("receipt") + ": " + receiptId : t("memory.deleted"), "ok");
           await loadMemory(true);
         } catch (error) { toast(error.message, "danger"); }
       }));
