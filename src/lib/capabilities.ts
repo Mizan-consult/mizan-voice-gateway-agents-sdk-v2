@@ -172,6 +172,7 @@ export async function discoverCapabilities(env: CapabilityEnv, slug: string, rol
       : id === "inventory-planner" ? "ارفع تصدير المبيعات (Daftra أو Zoho Books أو POS) وجرد المخزون بتاريخه؛ الأصناف اللي تاريخها أقل من 28 يوم تظهر «بيانات غير كافية»، وأوامر الشراء مسودات تحتاج اعتمادك، ومفيش إرسال."
       : id === "pay-the-bills" ? "هات الفواتير المعتمدة من مذكرة القيد أو CSV، ومعاها رصيد الحساب أو لمحة الكاش؛ اعتماد الدفعة واعتماد التنفيذ حاجتين منفصلتين، والتحويل منك من البنك أو إنستاباي، وميزان ما بيدفعش."
       : id === "restock" ? "ارفع قائمة الشراء (CSV من مخطط المخزون أو نقاط البيع)؛ أمر الشراء لكل مورد ومذكرة القيد بيتجهزوا للمراجعة، والإرسال من Zoho Mail والدفع من البنك أو إنستاباي بعد اعتمادك."
+      : id === "business-profile" ? "قول لميزان معلومات نشاطك مرة واحدة (القطاع، الفريق، المشاكل، الأدوات) أو الصقها من ملف؛ الملف يتكتب بعد اعتمادك، وكل مهارة تستخدمه بعد كده."
       : inboxSkill ? "افتح صندوق الرسائل أو الصق نص الإيميل؛ الردود مسودات تحتاج اعتمادك." : "";
     all.push({ id, label, permission: id === "proposal-builder" || id === "crm-autopilot" ? "crm" : "workflow", setup, visibleToActor: true,
       status: businessSkillAvailable(env, id) ? "implemented" : "unavailable" });

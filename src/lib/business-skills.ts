@@ -9,6 +9,7 @@ import { previousWeek } from './operations';
 import { applyHandoffs, readRequestInbox, triageInbox } from './skills/inbox-manager';
 import { createOpportunity, scheduleTask } from './business-core';
 import { proposalBuilderLabel, runProposalBuilder } from './skills/proposal-builder';
+import { businessProfileLabel, runBusinessProfile } from './skills/business-profile';
 import { applyApprovedCrmWrite, findLeads, renderLeadFinderReport } from './skills/lead-finder';
 import { renderChaseReport, runInvoiceChase } from './skills/invoice-chase';
 import { runCashFlowReport, snapshotCashFlow } from './skills/cash-flow';
@@ -81,6 +82,7 @@ const native = {
   'inventory-planner': inventoryPlannerLabel,
   'pay-the-bills': payTheBillsLabel,
   'restock': restockLabel,
+  'business-profile': businessProfileLabel,
 } as const;
 
 // Skills that run on D1 alone: no LLM and no `AI`/`PRIMARY_LLM` binding needed.
@@ -245,6 +247,7 @@ export async function runBusinessSkill(env: Omit<BusinessEnv, "AI" | "PRIMARY_LL
   if (id==='pay-the-bills') return runPayTheBills(env,slug,brief,now);
   if (id==='report-pack') return reportPack(env,slug,brief,now);
   if (id==='restock') return runRestock(env,slug,brief,now);
+  if (id==='business-profile') return runBusinessProfile(env,slug,brief,now);
   if (!Object.hasOwn(drafts,id)) throw Error('Unknown business skill');
   if (!env.AI || !env.PRIMARY_LLM) throw Error("Draft model unavailable");
   const words = [...new Set(brief.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(0,12);
