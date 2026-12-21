@@ -475,10 +475,13 @@ async function handleApi(
             source: typeof body.source === "string" ? body.source : null,
           });
           return json({...ticket, consentReceiptId: receipt.id, noticeVersion: receipt.notice_version});
-        } catch {
+        } catch (error) {
           // No receipt, no call: release the just-made reservation and say so
           // instead of admitting a call whose consent was not recorded.
           await releaseReservedVoiceCall(env.DB, tenant.slug, ticket.sessionId);
+          // The reason (usually a missing migration-040 table or index) must be
+          // visible in `wrangler tail`; the client still gets no detail.
+          console.error("Voice consent receipt failed", { reason: error instanceof Error ? error.message.slice(0, 160) : "unknown" });
           return json({error:"Consent receipt could not be recorded"},503);
         }
       }
