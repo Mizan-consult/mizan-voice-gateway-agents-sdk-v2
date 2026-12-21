@@ -7,6 +7,7 @@ import {whatsappInbox,sendWhatsAppReply,type WhatsAppSettings} from './whatsapp'
 import {encryptPII,decryptPII,redactPII} from './crypto';
 import {aggregateStats} from './operations';
 import {getTenantKnowledge} from './tenant';
+import {applyBusinessProfile} from './skills/business-profile';
 
 interface Namespace<T> {idFromName(name:string):DurableObjectId;get(id:DurableObjectId):T}
 interface DraftAgent {draft(prompt:string,id:string,tenantSlug:string):Promise<string>}
@@ -126,11 +127,21 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
   return saved.meta.changes?reply({ok:true}):reply({error:'الصفحة مرتبطة بمنشأة أخرى'},409);
  }
  if(typeof body.id!=='string')return reply({error:'طلب غير صالح'},400);
- if(action==='approve'||action==='reject'){
-  const decision=db.prepare("UPDATE company_tasks SET state=?,reviewed_by=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='review'").bind(action==='approve'?'approved':'rejected',actor,body.id,slug);
-  const changed=await decision.run();
-  return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
- }
+  if(action==='approve'||action==='reject'){
+   const decision=db.prepare("UPDATE company_tasks SET state=?,reviewed_by=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='review'").bind(action==='approve'?'approved':'rejected',actor,body.id,slug);
+   const changed=await decision.run();
+   if(changed.meta.changes&&action==='approve'){
+    const approved=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=?").bind(body.id,slug).first<{role:string}>();
+    if(approved?.role==='business-profile'){
+     // The profile is written only after this approval; a failure leaves it unchanged.
+     let note='';
+     try{ note='\n'+(await applyBusinessProfile({DB:db},slug,body.id)).detail; }
+     catch{ note='\nتعذر تحديث ملف النشاط؛ أعد المحاولة.'; }
+     await db.prepare("UPDATE company_tasks SET result=COALESCE(result,'')||? WHERE id=? AND tenant_slug=?").bind(note,body.id,slug).run();
+    }
+   }
+   return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
+  }
  if(action==='resume'){
   const job=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).first<{role:Role}>();
   if(!job)return reply({error:'المهمة غير متاحة للاستئناف'},409);
