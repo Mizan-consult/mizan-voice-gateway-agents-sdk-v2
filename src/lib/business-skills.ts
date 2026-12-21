@@ -15,11 +15,17 @@ import { runCashFlowReport } from './skills/cash-flow';
 import { contentStrategyLabel, runContentStrategy } from './skills/content-strategy';
 import { renderGrowthPulse, runGrowthPulse } from './skills/growth-pulse';
 import { runAdsManagerReport } from './skills/ad-manager';
+import { MISSING_AR, draftReportRequest, runReportBuilder, splitUploadBrief, type ReportInputs } from './skills/report-builder';
 import { vatEtaLabel, runVatEta } from './skills/vat-eta';
+import { monthEndPrepLabel, runMonthEndPrep } from './skills/month-end-prep';
 import { runPayrollEg } from './skills/payroll-eg';
+import { runCallList } from './skills/call-list';
+import { runCrmAutopilot } from './skills/crm-autopilot';
 import { getConnection } from './integrations/store';
 import { getTenantAdapter, type AdapterEnv } from './integrations/adapters';
 import { analyzeReputation, applyReviewActions, parseReviews } from './skills/review-reputation';
+import { analyzeReactivation, applyReactivateActions, parseCustomerHistory, type CustomerRecord, type Purchase } from './skills/reactivate';
+import { apProcessorLabel, runApProcessor } from './skills/ap-processor';
 
 interface BusinessEnv extends TracingEnv {
   DB: D1Database;
@@ -39,6 +45,8 @@ export const reportLabels = {
   'sales-followup': 'فرص المتابعة من المكالمات',
   'cash-flow-snapshot': 'لمحة الكاش',
   'payroll-eg': 'المرتبات',
+  'call-list': 'قائمة المكالمات',
+  'crm-autopilot': 'أوتوبايلوت الـCRM',
 } as const;
 
 const drafts = {
@@ -52,6 +60,7 @@ const drafts = {
   'knowledge-answer': ['اسأل معرفة المنشأة','أجب عن سؤال المالك من بنود المعرفة المعتمدة وأرفق معرف البند لكل معلومة. اذكر بوضوح ما لا تغطيه المصادر المتاحة.'],
   'speed-to-lead': ['الرد السريع على العملاء الجدد','حلّل الاستفسار الوارد (من طلبات العملاء أو المكالمات أو نص ملصوق) وحدد الاستعجال والملاءمة، واكتب مسودة رد عربي واحدة قصيرة (أقل من ١٠٠ كلمة) بالعامية المصرية بمواعيد حقيقية من التقويم إن توفرت. لا تخترع رقمًا أو سعرًا أو ميعادًا. الطلبات الحساسة (باسورد أو دفع أو صلاحية حساب) مفيش لها مسودة وتتصعّد للمالك. كل مسودة تتحفظ كمهمة موافقة، ومفيش إرسال تلقائي.'],
   'inbox-reply': ['الرد على الوارد','اكتب مسودة رد قصيرة بنبرة المالك على الرسالة المرفقة. لا تخترع سعرًا أو ميعادًا أو وعدًا، واسأل عن الناقص. لا ترسل أي رد.'],
+  'reactivate': ['استرجاع العملاء الساكتين','اقرأ تاريخ مشتريات العملاء (Zoho Books أو CSV) واحسب إيقاع كل عميل من تاريخه هو، ورتّب الساكتين بالقيمة والغياب. أي عميل عنده شكوى: مفيش رسالة له، ومتابعة للمالك. اكتب مسودة رسالة عربية واحدة لكل عميل بتشاور على آخر طلب حقيقي. مفيش خصم أو عرض من عندك: العرض من المالك بس، والناقص «غير متاح». كل رسالة مسودة باعتماد منفصل، ومفيش إرسال.'],
 } as const;
 
 // Native skills run deterministic Mizan code, not a draft model.
@@ -59,6 +68,8 @@ const native = {
   'proposal-builder': proposalBuilderLabel,
   'content-strategy': contentStrategyLabel,
   'vat-eta': vatEtaLabel,
+  'month-end-prep': monthEndPrepLabel,
+  'ap-processor': apProcessorLabel,
 } as const;
 
 // Skills that run on D1 alone: no LLM and no `AI`/`PRIMARY_LLM` binding needed.
@@ -73,6 +84,7 @@ export const businessSkillLabels: Record<string,string> = {
   ...Object.fromEntries(Object.entries(drafts).map(([id,[label]])=>[id,label])),
   'invoice-chase': 'متابعة الفواتير المتأخرة',
   'growth-pulse': 'نبض النمو',
+  'report-builder': 'منشئ التقارير',
   'ad-manager': 'مدير الإعلانات',
 };
 
@@ -81,7 +93,7 @@ export function isBusinessSkill(id: string) {
 }
 
 export function businessSkillAvailable(env: Partial<Pick<BusinessEnv, "AI" | "PRIMARY_LLM">>, id: string) {
-  return Object.hasOwn(reportLabels,id) || Object.hasOwn(native,id) || Object.hasOwn(dataSkills,id) || id==='invoice-chase' || id==='growth-pulse' || id==='ad-manager' || (Object.hasOwn(drafts,id) && !!env.AI && !!env.PRIMARY_LLM);
+  return Object.hasOwn(reportLabels,id) || Object.hasOwn(native,id) || Object.hasOwn(dataSkills,id) || id==='invoice-chase' || id==='growth-pulse' || id==='ad-manager' || id==='report-builder' || (Object.hasOwn(drafts,id) && !!env.AI && !!env.PRIMARY_LLM);
 }
 
 async function requestSummary(db: D1Database, slug: string) {
@@ -131,6 +143,7 @@ async function report(db: D1Database, slug: string, id: keyof typeof reportLabel
   }
   if (id==='cash-flow-snapshot') return runCashFlowReport(db, slug, now);
   if (id==='payroll-eg') return runPayrollEg({ DB: db }, slug, brief, now);
+  if (id==='crm-autopilot') return runCrmAutopilot({ DB: db }, slug, brief, now);
   const leads = await db.prepare(`SELECT id,intent_id FROM call_sessions WHERE tenant_slug=?
     AND intent_id IN ('callback_request','book_appointment') AND booking_confirmed=0
     ORDER BY started_at DESC,id LIMIT 12`).bind(slug).all<{id:string;intent_id:string}>();
@@ -176,13 +189,39 @@ export async function runBusinessSkill(env: Omit<BusinessEnv, "AI" | "PRIMARY_LL
         `- ${receipt.review_id}: ${receipt.ok ? 'مسجل' : 'لم يتسجل'}${receipt.id ? ' · ' + receipt.id : ''} — ${receipt.detail}`)].join('\n');
     }
   }
+  if (id === 'call-list') {
+    const sheet = await runCallList({ DB: env.DB }, slug, brief, now);
+    if (!/(?:^|\s)(?:اكتب|مسود[ةه]|draft)(?:\s|$)/iu.test(brief)) return sheet;
+    if (!env.AI || !env.PRIMARY_LLM) return sheet + '\n\n> المسودة محتاجة موديل الكتابة؛ القائمة جاهزة فوق.';
+    const prompt = await resolvePrompt(env, 'mizan-business-call-list', promptCatalog['mizan-business-call-list']);
+    const tracing = VoiceTrace.start(env, 'business:' + slug, slug, 'business-skill');
+    try {
+      const result = await tracing.step('mizan-business-call-list', 'generation', () => generateText({
+        model: createAI({ binding: workersAiBinding(env.AI!, env.PRIMARY_LLM!) })(env.PRIMARY_LLM as CloudflareLanguageModelId),
+        system: prompt.text,
+        prompt: redactPII(JSON.stringify({ request: brief, call_sheet: sheet })),
+        maxOutputTokens: 800, maxRetries: 0, abortSignal: AbortSignal.timeout(45000),
+      }), { 'langfuse.observation.model.name': env.PRIMARY_LLM, ...prompt.attributes }, generationUsage);
+      return [sheet, '', '---', '', result.text].join('\n');
+    } finally {
+      await tracing.finish();
+    }
+  }
+  if (id === 'reactivate') {
+    const parsed = parseCustomerHistory(brief, slug);
+    if (parsed.customers.length) return reactivateDigest(env, slug, parsed.customers, brief, now);
+    if (!brief.trim() || /zoho|كل العملاء|كل الفواتير|(?:سجّل|سجل|اعمل|افتح|صعّد)(?=[\s،,.؛;:!؟?]|$)/iu.test(brief)) return reactivate(env, slug, brief, now);
+  }
   if (Object.hasOwn(reportLabels,id)) return report(env.DB,slug,id as keyof typeof reportLabels,now,brief);
   if (id === 'invoice-chase') return invoiceChase(env, slug, brief, now);
   if (id === 'growth-pulse') return growthPulse(env, slug, brief, now);
   if (id === 'ad-manager') return runAdsManagerReport(env.DB, slug, brief, now);
+  if (id === 'report-builder') return reportBuilder(env, slug, brief, now);
   if (id==='proposal-builder') return runProposalBuilder(env,slug,brief,now);
   if (id==='content-strategy') return contentStrategy(env,slug,brief,now);
   if (id==='vat-eta') return runVatEta(env,slug,brief,now);
+  if (id==='month-end-prep') return runMonthEndPrep(env,slug,brief,now);
+  if (id==='ap-processor') return runApProcessor(env,slug,brief,now);
   if (!Object.hasOwn(drafts,id)) throw Error('Unknown business skill');
   if (!env.AI || !env.PRIMARY_LLM) throw Error("Draft model unavailable");
   const words = [...new Set(brief.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(0,12);
@@ -263,4 +302,90 @@ async function growthPulse(env: Parameters<typeof runBusinessSkill>[0], slug: st
           getTenantAdapter('zoho_books').execute(adapterEnv, zoho, operation, parameters) }
     : { kind: 'csv' as const, text: brief };
   return renderGrowthPulse(await runGrowthPulse(env, slug, { revenue }, now));
+}
+
+// Report builder: a plain-language request becomes a saved, repeatable report
+// definition over the whitelisted tables, rendered deterministically. Zoho
+// Books invoices are read through the tenant's verified connection when the
+// definition names them; a pasted CSV export becomes the upload source.
+// No external write: the only write is the tenant's own definition row.
+async function reportBuilder(env: Parameters<typeof runBusinessSkill>[0], slug: string, brief: string, now: Date) {
+  const adapterEnv = env as BusinessEnv & AdapterEnv;
+  const split = splitUploadBrief(brief);
+  const inputs: ReportInputs = {};
+  const draft = await draftReportRequest(split.request || brief, { tenant: slug, now, uploadColumns: split.upload?.columns });
+  if (draft.ok && draft.definition.metrics.some(metric => metric.source === 'invoices')) {
+    const connection = env.CONTACT_ENC_KEY ? await getConnection(adapterEnv, slug, 'zoho_books') : null;
+    if (connection?.state === 'verified') {
+      const execute = (operation: string, parameters: Record<string, unknown>) =>
+        getTenantAdapter('zoho_books').execute(adapterEnv, connection, operation, parameters);
+      const rows: Record<string, unknown>[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const result = await execute('invoices.list', { page, per_page: 50 });
+        const data = result.data as { items?: Record<string, unknown>[]; has_more?: boolean };
+        rows.push(...(data.items ?? []));
+        if (!data.has_more) break;
+      }
+      inputs.invoices = { rows, label: 'Zoho Books' };
+    }
+  }
+  if (split.upload) inputs.upload = split.upload;
+  const run = await runReportBuilder(env, slug, brief, inputs, now);
+  if (!run.ok) return run.question ?? 'محتاج توضيح للتقرير.';
+  return [run.document, '', `- ${run.saved?.ok ? run.saved.detail : 'الحفظ: ' + (run.saved?.detail ?? MISSING_AR)}`].join('\n');
+}
+
+// Reactivate: the tenant's verified Zoho Books connection is the customer
+// history when one exists; otherwise the brief is a CSV export or the owner's
+// list. It drafts one approval-gated message per customer and opens an owner
+// follow-up for a stopped sequence; nothing is sent here.
+async function reactivate(env: Parameters<typeof runBusinessSkill>[0], slug: string, brief: string, now: Date) {
+  const adapterEnv = env as BusinessEnv & AdapterEnv;
+  const connection = env.CONTACT_ENC_KEY ? await getConnection(adapterEnv, slug, 'zoho_books') : null;
+  const zoho = connection?.state === 'verified' ? connection : null;
+  if (!zoho) return 'ارفع كشف فواتير العملاء (CSV) أو اربط Zoho Books من التكاملات، وبعدها أعيد الاسترجاع.';
+  const execute = (operation: string, parameters: Record<string, unknown>) =>
+    getTenantAdapter('zoho_books').execute(adapterEnv, zoho, operation, parameters);
+  const invoices: Record<string, unknown>[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const result = await execute('invoices.list', { page, per_page: 50 });
+    const data = result.data as { items?: Record<string, unknown>[]; has_more?: boolean };
+    invoices.push(...(data.items ?? []));
+    if (!data.has_more) break;
+  }
+  const byCustomer = new Map<string, { name: string | null; purchases: Purchase[] }>();
+  for (const invoice of invoices) {
+    const status = String(invoice.status ?? '').toLowerCase();
+    if (['draft', 'void', 'cancelled'].includes(status)) continue;
+    const ref = String(invoice.customer_id ?? '').trim();
+    const date = String(invoice.date ?? '').trim();
+    if (!ref || !date) continue;
+    const entry = byCustomer.get(ref) ?? {
+      name: typeof invoice.customer_name === 'string' ? invoice.customer_name.slice(0, 80) : null,
+      purchases: [],
+    };
+    const total = invoice.total == null || invoice.total === '' ? null : Number(invoice.total);
+    entry.purchases.push({
+      at: date,
+      amount_egp: Number.isFinite(total) ? total : null,
+      currency: typeof invoice.currency_code === 'string' ? invoice.currency_code : null,
+      reference: typeof invoice.invoice_number === 'string' ? invoice.invoice_number : null,
+    });
+    byCustomer.set(ref, entry);
+  }
+  if (!byCustomer.size) return 'Zoho Books مرجّعش فواتير مقروءة. راجع الاتصال أو ارفع CSV.';
+  const customers: CustomerRecord[] = [...byCustomer].map(([ref, entry]) => ({
+    tenant_slug: slug, customer_ref: ref, name: entry.name, purchases: entry.purchases,
+  }));
+  return reactivateDigest(env, slug, customers, brief, now);
+}
+
+async function reactivateDigest(env: Parameters<typeof runBusinessSkill>[0], slug: string, customers: CustomerRecord[], brief: string, now: Date) {
+  const report = analyzeReactivation({ tenant_slug: slug, customers, now });
+  const wantsTasks = /(?:سجّل|سجل|اعمل|افتح|صعّد)(?=[\s،,.؛;:!؟?]|$)/iu.test(brief);
+  const receipts = wantsTasks ? await applyReactivateActions({
+    scheduleTask: input => scheduleTask(env, slug, input),
+  }, slug, report.owner_followups) : [];
+  return [report.digest, '', ...receipts.map(receipt =>
+    `- ${receipt.customer_ref}: ${receipt.ok ? 'مسجل' : 'لم يتسجل'}${receipt.id ? ' · ' + receipt.id : ''} — ${receipt.detail}`)].join('\n');
 }
