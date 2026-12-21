@@ -1819,6 +1819,11 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     audioDiagnostics.open=new URLSearchParams(location.search).get('debug')==='latency';
     let firstAudioTiming=null,discardReplyAudio=false,replyStreaming=false,lastVoiceAt=-Infinity;
     const playbackSources=new Set();let playbackEpoch=0;let humanPaused=false;let playbackBusy=false,playbackPending=0,playbackResumeAt=0,playbackDecodeQueue=Promise.resolve();
+    // Playback health: an underrun is an audible gap when decode or scheduling
+    // fell behind; a backlog past the threshold is drained at a slightly faster
+    // rate instead of letting the delay between speech and hearing it grow.
+    const PLAYBACK_BACKLOG_S=0.8,PLAYBACK_MAX_RATE=1.08;
+    let playbackUnderruns=0;
     let localSpeech=null,localSpeechTimer=null;
     // Device voices are only listed after the first getVoices() call on some
     // mobile browsers (iOS in particular), so warm the list at page load.
@@ -2245,6 +2250,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
       // makes every later frame look like it arrived mid-playback and the
       // microphone silently stops sending for the rest of the page's life.
       playbackBusy=false;playbackResumeAt=performance.now()+120;
+      if(playbackUnderruns){console.info('Playback underruns this reply:',playbackUnderruns);playbackUnderruns=0}
       document.getElementById('interruptBtn').hidden=true;
       if(document.getElementById('call-phase').textContent==='ميزان بيرد')document.getElementById('call-phase').textContent='';
       if(calling&&!humanPaused&&!privateContact.paused&&document.getElementById('status').textContent==='المساعد بيتكلم...')document.getElementById('status').textContent='متصل — تحدث الآن';
@@ -2252,7 +2258,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
     }
     function interruptAssistant(){discardReplyAudio=true;replyStreaming=false;stopPlayback();if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'interrupt_audio'}));if(calling&&!humanPaused&&!privateContact.paused)document.getElementById('status').textContent=stream?'اتفضل، قولّي طلبك':'اتفضل، اكتب طلبك';}
     function stopPlayback(){
-      playbackEpoch++;playbackPending=0;
+      playbackEpoch++;playbackPending=0;playbackUnderruns=0;
       if(localSpeech){localSpeech=null;clearTimeout(localSpeechTimer);window.speechSynthesis.cancel()}
       for(const source of playbackSources){try{source.stop()}catch(err){}}
       playbackSources.clear();
@@ -2323,12 +2329,23 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
           const source=audioCtx.createBufferSource();
           source.buffer=buf;
           source.connect(audioCtx.destination);
-          const startAt=playbackTime>audioCtx.currentTime?playbackTime:audioCtx.currentTime+0.025;
+          const now=audioCtx.currentTime;
+          // A gap means the next packet was scheduled after the previous one
+          // already ended: audible stutter, worth counting.
+          if(playbackTime>0&&now-playbackTime>0.05)playbackUnderruns++;
+          const startAt=playbackTime>now?playbackTime:now+0.025;
+          const rate=startAt-now>PLAYBACK_BACKLOG_S?PLAYBACK_MAX_RATE:1;
+          if(rate!==1){source.playbackRate.value=rate;if('preservesPitch' in source)source.preservesPitch=true;}
           playbackSources.add(source);
           source.onended=()=>{playbackSources.delete(source);finishPlayback()};
-          source.start(startAt);
+          try{source.start(startAt)}catch(err){
+            // A source that never started would never fire onended, leaving the
+            // microphone gated for the rest of the call: drop it and continue.
+            playbackSources.delete(source);try{source.disconnect()}catch{}
+            console.warn('Audio packet dropped:',err);
+          }
           if(timing)showAudioTiming(timing,receivedAt,startAt);
-          playbackTime=startAt+buf.duration;
+          playbackTime=startAt+buf.duration/rate;
           const s=document.getElementById('status');
           if(!humanPaused&&!privateContact.paused)document.getElementById('call-phase').textContent='ميزان بيرد';
           if(!humanPaused&&!s.classList.contains('error')){s.textContent=privateContact.paused?'الميكروفون متوقف أثناء النموذج':'المساعد بيتكلم...';s.className='st'}
