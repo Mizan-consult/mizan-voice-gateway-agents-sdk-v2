@@ -61,6 +61,7 @@ const catalog: Array<[string, string, string, string]> = [
   ["cash_flow", "توقع الكاش", "workflow", "اربط Zoho Books أو ارفع CSV من بوابة المنشأة؛ الرصيد الافتتاحي يُطلب من المالك ولا يُفترض."],
   ["ad_manager", "إدارة الإعلانات", "workflow", "ارفع CSV من إدارة إعلانات Meta أو TikTok؛ ميزان لا يربط حساب إعلانات ولا يغيّر ميزانية بدون مهمة موافقة."],
   ["payroll", "المرتبات", "workflow", "ارفع كشف المرتبات والورديات أو استخدم بيانات HR في D1؛ النسب من نسخة جدول يعتمدها المحاسب، والدفع عبر بوابة R4 فقط."],
+  ["call_list", "قائمة المكالمات", "crm", "رتّب الفرص والطلبات المفتوحة بالأولوية واعرض مين تتصل بيه؛ الحجز في Zoho Bookings بعد اعتمادك."],
 ];
 
 export function canUseCapability(role: OwnerRole, permission: string): boolean {
@@ -158,10 +159,15 @@ export async function discoverCapabilities(env: CapabilityEnv, slug: string, rol
     const setup = id === "proposal-builder" ? "جهّز قائمة أسعار معتمدة واربط الفرصة قبل بناء العرض؛ الإرسال يحتاج اعتماد المالك."
       : id === "lead-finder" ? "اربط Zoho Books أو ارفع قائمة عملاء، وسجّل العملاء والفرص في سجل المنشأة."
       : id === "content-strategy" ? "ارفع تصدير المبيعات CSV أو اربط Zoho Books؛ الخطة مسودة والنشر بعد اعتماد المالك."
+      : id === "report-builder" ? "اربط Zoho Books أو ارفع CSV؛ التقرير بيقرأ بيانات منشأتك بس، وتعريفه بيتحفظ عندك وتقدر تشغله تاني."
       : id === "review-reputation" ? "الصق نص التقييمات أو ملف التصدير؛ الردود مسودات تحتاج اعتمادك، ومفيش نشر تلقائي."
+      : id === "reactivate" ? "الصق كشف فواتير العملاء (CSV) أو اربط Zoho Books؛ رسائل الاسترجاع مسودات لكل عميل تحتاج اعتمادك، ومفيش إرسال تلقائي."
       : id === "vat-eta" ? "جهّز كشف المبيعات والمشتريات للفترة وبيانات الممول؛ الإقرار يقدمه المحاسب من بوابة المصلحة، وميزان لا يرسل شيئًا."
+      : id === "call-list" ? "القائمة بتتقرأ من الفرص والطلبات والمهام المسجلة؛ حجز وقت المكالمة عبر Zoho Bookings بعد اعتماد المالك."
+      : id === "month-end-prep" ? "ارفع كشف الدفتر وكشف البنك والإيصالات؛ ميزان بيعلّم الفروق والتكرار والناقص، ومابيصلحش ومابيكتبش في Zoho."
+      : id === "ap-processor" ? "ابعت فواتير الموردين نصًا أو CSV أو صورة مقروءة، واربط Zoho Books للقراءة أو ارفع تصدير Daftra؛ القيد والدفع محتاجين موافقتك، وميزان ما بيدفعش."
       : inboxSkill ? "افتح صندوق الرسائل أو الصق نص الإيميل؛ الردود مسودات تحتاج اعتمادك." : "";
-    all.push({ id, label, permission: id === "proposal-builder" ? "crm" : "workflow", setup, visibleToActor: true,
+    all.push({ id, label, permission: id === "proposal-builder" || id === "crm-autopilot" ? "crm" : "workflow", setup, visibleToActor: true,
       status: businessSkillAvailable(env, id) ? "implemented" : "unavailable" });
   }
   const speedToLead = all.find(row => row.id === "speed-to-lead");
