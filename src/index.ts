@@ -2035,6 +2035,10 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
         const AudioContextClass=window.AudioContext||window.webkitAudioContext;
         if(!AudioContextClass)throw Object.assign(new Error('المتصفح لا يدعم Web Audio API'),{name:'NotSupportedError'});
         const context=audioCtx=new AudioContextClass({sampleRate:16000});
+        // STT, the gate timings and every frame-count constant assume 16 kHz. A
+        // browser that silently ignores the requested rate would corrupt speech and
+        // every timing by the same factor, so refuse with a clear message instead.
+        if(Math.round(context.sampleRate)!==16000)throw Object.assign(new Error('المتصفح لا يدعم تسجيل الصوت بالمعدل المطلوب. جرّب متصفح آخر أو أكمل بالكتابة.'),{name:'NotSupportedError'});
         context.onstatechange=()=>{if(audioCtx===context&&calling&&context.state!=='running')context.resume().catch(()=>{})};
         if(!context.audioWorklet)throw Object.assign(new Error('المتصفح لا يدعم معالجة الصوت المطلوبة'),{name:'NotSupportedError'});
         const loadWorklet=async()=>{

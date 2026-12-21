@@ -101,6 +101,7 @@ export interface Env extends TracingEnv {
   ELEVENLABS_TTS_ENABLED?: string;
   ELEVENLABS_TTS_KEY?: string;
   ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_MODEL?: string;
   GOOGLE_TTS_API_KEY?: string;
   GRADIUM_API_KEY?: string;
   GRADIUM_VOICE_ID?: string;
@@ -174,6 +175,7 @@ const GRADIUM_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const GRADIUM_COMPLETION_TIMEOUT_MS = 30_000;
 const GRADIUM_IDLE_TIMEOUT_MS = 10_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
+const TOOL_EXECUTION_TIMEOUT_MS = 10_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
 const ENGLISH_NAME_WORD = "(?!(?:and|from|but|can|could|please|what|how|may|i|we)\\b)[\\p{Script=Latin}][\\p{Script=Latin}'’-]*";
 const ENGLISH_SELF_INTRODUCTION = new RegExp(`\\bmy name(?: is|['’]s) (${ENGLISH_NAME_WORD}(?: +${ENGLISH_NAME_WORD}){0,2})`, "iu");
@@ -201,6 +203,21 @@ async function generateBeforeDeadline<T>(
     });
     // Some inference transports only notice cancellation after their response arrives.
     return await Promise.race([generate(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A tool that never returns must not leave the caller in silence: the turn
+// still gets an outcome, and the model can apologise or retry. Any side effect
+// the tool already committed stays guarded by its idempotency keys.
+async function executeToolWithinDeadline<T>(work: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>(resolve => { timer = setTimeout(() => resolve(fallback), TOOL_EXECUTION_TIMEOUT_MS); }),
+    ]);
   } finally {
     clearTimeout(timer);
   }
@@ -830,7 +847,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     if (!this.cellularGateway) this.noteSpokenName(transcript);
-    if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused)return;}
+    if(this.activeConnection){await this.syncOperationsBounded(connection);if(this.aiPaused)return;}
     const cleaned = this.protect(transcript.trim());
     if (!cleaned) return;
 
@@ -1217,11 +1234,14 @@ export class MizanVoiceAgent extends Agent<Env> {
             input?: Record<string, unknown>;
           };
           if (parsedTool.name) {
-            const outcome = await voiceTrace.step("execute-conversation-tool", "tool", () => executeTool(
-              toolDeps,
-              this.cmSession,
-              parsedTool.name!,
-              coreToolInput(parsedTool.name!, parsedTool.input ?? {}, transcript)
+            const outcome = await voiceTrace.step("execute-conversation-tool", "tool", () => executeToolWithinDeadline(
+              executeTool(
+                toolDeps,
+                this.cmSession,
+                parsedTool.name!,
+                coreToolInput(parsedTool.name!, parsedTool.input ?? {}, transcript)
+              ),
+              { content: JSON.stringify({ ok: false, detail: "The tool took too long. Tell the caller it is still being checked and continue." }), isError: true }
             ));
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
             if (!outcome.isError && parsedTool.name === "update_slots" && toolDeps.allowedTools?.has("perform_action") && !this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
@@ -1267,7 +1287,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (playedEarly) this.metrics.msaHits += detectNonEgyptian(playedEarly.text).length;
     reply = playedEarly ? [playedEarly.text, remainingSpeech].filter(Boolean).join(" ") : remainingSpeech;
 
-    if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
+    if(this.activeConnection){await this.syncOperationsBounded(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
     if (formInstructionId && (this.contactPending?.id !== formInstructionId || this.contactPending.phase === "saved" || this.contactPending.phase === "resuming")) return;
     this.ctx.waitUntil(captureKnowledgeGap(this.env, this.tenantSlug, this.sessionId, this.turnCount,
       this.protect(transcript), this.protect(reply)).catch(() => console.error("Could not record knowledge gap")));
@@ -1441,8 +1461,22 @@ export class MizanVoiceAgent extends Agent<Env> {
     const canSendAudio = () => !speechAbort.signal.aborted && !this.sessionClosed && !this.aiPaused &&
       operationsEpoch === this.operationsEpoch;
     if (!canSendAudio()) return "interrupted";
-    const ttsCapture=this.env.AUDIO_BUCKET&&this.tenantSlug&&this.sessionId
-      ? await TtsOutputCapture.start(this.env,this.tenantSlug,this.sessionId).catch(()=>null) : null;
+    // The clip reservation is a D1 insert: run it alongside speech instead of
+    // blocking the first frame on it, and queue frames until it lands. Turns are
+    // serialized, so the reservation order still matches the speech order.
+    let ttsCapture: TtsOutputCapture | null = null;
+    const pendingCaptureFrames: Array<{ frame: ArrayBuffer; provider: TtsProviderId }> = [];
+    const captureReady = this.env.AUDIO_BUCKET && this.tenantSlug && this.sessionId
+      ? TtsOutputCapture.start(this.env, this.tenantSlug, this.sessionId).then(capture => {
+          ttsCapture = capture;
+          if (capture) for (const { frame, provider } of pendingCaptureFrames) capture.add(frame, provider);
+          pendingCaptureFrames.length = 0;
+        }).catch(() => {})
+      : Promise.resolve();
+    const captureFrame = (frame: ArrayBuffer, provider: TtsProviderId) => {
+      if (ttsCapture) ttsCapture.add(frame, provider);
+      else if (pendingCaptureFrames.length < 128) pendingCaptureFrames.push({ frame, provider });
+    };
     const ttsStart = Date.now();
     let googleAttemptMs: number | null = null;
     // Glass Box execution evidence for this turn: which providers were tried,
@@ -1452,7 +1486,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       audioReadyAt: number, googleFirstAudioMs: number | null, model?: string) => {
       if (audio.chunks++) {
         connection.send(frame);
-        try{ttsCapture?.add(frame,provider);}catch{/* capture cannot interrupt voice */}
+        try{captureFrame(frame,provider);}catch{/* capture cannot interrupt voice */}
         return;
       }
       audio.provider = provider;
@@ -1489,7 +1523,7 @@ export class MizanVoiceAgent extends Agent<Env> {
         (streamOnly || (!isLibraryOnly(this.env) && resolveProviderOrder(this.env)[0] === "google"));
       const preferredModel = this.env.GOOGLE_TTS_STREAM_MODEL?.trim() || DEFAULT_GOOGLE_TTS_MODEL;
       const elevenConfig = streamOnly && elevenKey && this.elevenLabsConfig?.voice_id
-        ? { ...this.elevenLabsConfig, model_id: "eleven_v4_turbo" }
+        ? { ...this.elevenLabsConfig, model_id: this.env.ELEVENLABS_MODEL?.trim() || "eleven_v4" }
         : null;
       const chirpUrl = this.env.GOOGLE_CHIRP_URL?.trim();
       const chirpToken = this.env.MIZAN_CHIRP_TOKEN?.trim();
@@ -1613,7 +1647,8 @@ export class MizanVoiceAgent extends Agent<Env> {
       console.error("Voice TTS failed");
       return !canSendAudio() ? "interrupted" : audio.chunks ? "partial" : "unavailable";
     } finally {
-      if(ttsCapture)this.ctx.waitUntil(ttsCapture.persist().catch(()=>console.warn("TTS output archive unavailable")));
+      this.ctx.waitUntil(captureReady.then(() =>
+        ttsCapture ? ttsCapture.persist().catch(()=>console.warn("TTS output archive unavailable")) : undefined));
     }
   }
 
@@ -1664,6 +1699,15 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
     connection.send(JSON.stringify({type:'handoff',status:next?'human_required':'ai_resumed',target:next?row.escalation_target:null,auto_dial:false}));
     if(!next && (!this.contactPaused || this.contactPending?.phase==='resuming'))this.startStt(connection);
+  }
+
+  // The two-second poller refreshes operations anyway; a turn must not wait on
+  // a slow D1 read for freshness it already has.
+  private async syncOperationsBounded(connection: Connection): Promise<void> {
+    await Promise.race([
+      this.syncOperations(connection),
+      new Promise<void>(resolve => setTimeout(resolve, 250)),
+    ]);
   }
 
   private async synthesizeAgentSpeech(text: string, afterGoogleStream = false) {
