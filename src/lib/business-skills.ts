@@ -11,13 +11,13 @@ import { createOpportunity, scheduleTask } from './business-core';
 import { proposalBuilderLabel, runProposalBuilder } from './skills/proposal-builder';
 import { applyApprovedCrmWrite, findLeads, renderLeadFinderReport } from './skills/lead-finder';
 import { renderChaseReport, runInvoiceChase } from './skills/invoice-chase';
-import { runCashFlowReport } from './skills/cash-flow';
+import { runCashFlowReport, snapshotCashFlow } from './skills/cash-flow';
 import { contentStrategyLabel, runContentStrategy } from './skills/content-strategy';
 import { renderGrowthPulse, runGrowthPulse } from './skills/growth-pulse';
 import { runAdsManagerReport } from './skills/ad-manager';
-import { MISSING_AR, draftReportRequest, runReportBuilder, splitUploadBrief, type ReportInputs } from './skills/report-builder';
-import { vatEtaLabel, runVatEta } from './skills/vat-eta';
-import { monthEndPrepLabel, runMonthEndPrep } from './skills/month-end-prep';
+import { MISSING_AR, draftReportRequest, runReportBuilder, runSavedReport, splitUploadBrief, type ReportInputs } from './skills/report-builder';
+import { vatEtaLabel, runVatEta, saveVatWorkingPaper } from './skills/vat-eta';
+import { monthEndPrepLabel, runMonthEndPrep, saveClosePrep } from './skills/month-end-prep';
 import { runPayrollEg } from './skills/payroll-eg';
 import { runCallList } from './skills/call-list';
 import { runCrmAutopilot } from './skills/crm-autopilot';
@@ -26,6 +26,12 @@ import { getTenantAdapter, type AdapterEnv } from './integrations/adapters';
 import { analyzeReputation, applyReviewActions, parseReviews } from './skills/review-reputation';
 import { analyzeReactivation, applyReactivateActions, parseCustomerHistory, type CustomerRecord, type Purchase } from './skills/reactivate';
 import { apProcessorLabel, runApProcessor } from './skills/ap-processor';
+import { closeMonthLabel, runCloseMonthSkill } from './skills/close-month';
+import { contractReviewLabel, runContractReview } from './skills/contract-review';
+import { inventoryPlannerLabel, runInventoryPlanner } from './skills/inventory-planner';
+import { payTheBillsLabel, runPayTheBills } from './skills/pay-the-bills';
+import { handlePackRequest } from './skills/report-pack';
+import { restockLabel, runRestock } from './skills/restock';
 
 interface BusinessEnv extends TracingEnv {
   DB: D1Database;
@@ -70,6 +76,11 @@ const native = {
   'vat-eta': vatEtaLabel,
   'month-end-prep': monthEndPrepLabel,
   'ap-processor': apProcessorLabel,
+  'close-month': closeMonthLabel,
+  'contract-review': contractReviewLabel,
+  'inventory-planner': inventoryPlannerLabel,
+  'pay-the-bills': payTheBillsLabel,
+  'restock': restockLabel,
 } as const;
 
 // Skills that run on D1 alone: no LLM and no `AI`/`PRIMARY_LLM` binding needed.
@@ -85,6 +96,7 @@ export const businessSkillLabels: Record<string,string> = {
   'invoice-chase': 'متابعة الفواتير المتأخرة',
   'growth-pulse': 'نبض النمو',
   'report-builder': 'منشئ التقارير',
+  'report-pack': 'حزم التقارير',
   'ad-manager': 'مدير الإعلانات',
 };
 
@@ -93,7 +105,7 @@ export function isBusinessSkill(id: string) {
 }
 
 export function businessSkillAvailable(env: Partial<Pick<BusinessEnv, "AI" | "PRIMARY_LLM">>, id: string) {
-  return Object.hasOwn(reportLabels,id) || Object.hasOwn(native,id) || Object.hasOwn(dataSkills,id) || id==='invoice-chase' || id==='growth-pulse' || id==='ad-manager' || id==='report-builder' || (Object.hasOwn(drafts,id) && !!env.AI && !!env.PRIMARY_LLM);
+  return Object.hasOwn(reportLabels,id) || Object.hasOwn(native,id) || Object.hasOwn(dataSkills,id) || id==='invoice-chase' || id==='growth-pulse' || id==='ad-manager' || id==='report-builder' || id==='report-pack' || (Object.hasOwn(drafts,id) && !!env.AI && !!env.PRIMARY_LLM);
 }
 
 async function requestSummary(db: D1Database, slug: string) {
@@ -221,7 +233,18 @@ export async function runBusinessSkill(env: Omit<BusinessEnv, "AI" | "PRIMARY_LL
   if (id==='content-strategy') return contentStrategy(env,slug,brief,now);
   if (id==='vat-eta') return runVatEta(env,slug,brief,now);
   if (id==='month-end-prep') return runMonthEndPrep(env,slug,brief,now);
+  if (id==='close-month') return runCloseMonthSkill(env,slug,brief,now,{
+    monthEndPrep: saveClosePrep,
+    cashFlow: snapshotCashFlow,
+    kpiReport: (stepEnv,stepSlug,request,at) => runReportBuilder(stepEnv,stepSlug,request,{},at),
+    vatQuestions: saveVatWorkingPaper,
+  });
   if (id==='ap-processor') return runApProcessor(env,slug,brief,now);
+  if (id==='contract-review') return runContractReview(env,slug,brief,now);
+  if (id==='inventory-planner') return runInventoryPlanner(env,slug,brief,now);
+  if (id==='pay-the-bills') return runPayTheBills(env,slug,brief,now);
+  if (id==='report-pack') return reportPack(env,slug,brief,now);
+  if (id==='restock') return runRestock(env,slug,brief,now);
   if (!Object.hasOwn(drafts,id)) throw Error('Unknown business skill');
   if (!env.AI || !env.PRIMARY_LLM) throw Error("Draft model unavailable");
   const words = [...new Set(brief.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(0,12);
@@ -388,4 +411,22 @@ async function reactivateDigest(env: Parameters<typeof runBusinessSkill>[0], slu
   }, slug, report.owner_followups) : [];
   return [report.digest, '', ...receipts.map(receipt =>
     `- ${receipt.customer_ref}: ${receipt.ok ? 'مسجل' : 'لم يتسجل'}${receipt.id ? ' · ' + receipt.id : ''} — ${receipt.detail}`)].join('\n');
+}
+
+// Report pack: a saved set of reports delivered as one artifact. There is no
+// scheduler a skill can create in this runtime (wrangler.toml's crons are
+// deploy-time and run fixed maintenance), so the module saves the requested
+// cadence with an honest dated reminder task and never claims an automatic
+// run. Nothing leaves Mizan: the portal artifact is the stored chat result,
+// email is the artifact delivery endpoint after the owner approves, and
+// Telegram waits on a review task.
+async function reportPack(env: Parameters<typeof runBusinessSkill>[0], slug: string, brief: string, now: Date) {
+  const reply = await handlePackRequest(env, slug, brief, {
+    runReport: async id => {
+      const output = await runSavedReport(env, slug, id);
+      return output ? { document: output.document } : null;
+    },
+    now,
+  });
+  return reply.text;
 }
