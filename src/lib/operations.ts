@@ -191,7 +191,10 @@ export async function calendarBooking(env: OperationsEnv, slug: string, session:
    const u=new URL(providerRequest.url);
    result=await zohoRequest(env,zohoAccess,u.pathname+u.search,providerRequest.init);
   }else {
-   const r=await fetch(providerRequest.url,providerRequest.init);
+   // A calendar provider that never answers must not leave the caller in
+   // silence: the timeout rejects into the catch below, which settles the
+   // booking as uncertain instead of replaying it.
+   const r=await fetch(providerRequest.url,{...providerRequest.init,signal:AbortSignal.timeout(8_000)});
    if(!r.ok){await settleUncertain('provider_rejected');return {ok:false,detail:'Calendar did not confirm; manual reconciliation required'};}
    result=await r.json<any>();
   }
