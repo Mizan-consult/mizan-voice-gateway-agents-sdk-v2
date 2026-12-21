@@ -13,7 +13,6 @@ import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
 import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, GRADIUM_DEFAULT_MODEL, elevenLabsTtsKey, gradiumVoiceId, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGradiumSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
-import { KEMETONE_MODEL, kemetoneCanSpeak, streamKemetoneSpeech, warmKemetone } from "./lib/tts/kemetone";
 import { createLlmModel, resolveLlmProvider } from "./lib/llm-model";
 import {
   resolveTenant,
@@ -53,7 +52,8 @@ import {
   buildCoreVoicePrompt
 } from "./lib/conversation-manager/prompt";
 import { evaluateCall, type ConversationEvaluation } from "./lib/conversation-manager/evaluator";
-import { observesTenant, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { readReviewedGuidance, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { resolveLearningPolicy } from "./lib/learning-policy";
 import { SMART_TURN_MODEL, SmartTurnDetector, smartTurnMode } from "./lib/smart-turn";
 import {
   executeTenantBusinessAction,
@@ -107,7 +107,6 @@ export interface Env extends TracingEnv {
   GRADIUM_VOICE_ID?: string;
   GRADIUM_MODEL?: string;
   GRADIUM_OUTPUT_FORMAT?: string;
-  KEMETONE_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
   GOOGLE_TTS_STREAM_MODEL?: string;
   GOOGLE_CHIRP_URL?: string;
@@ -165,9 +164,6 @@ const FALLBACK_LLM_TIMEOUT_MS = 4_000;
 const TURN_GENERATION_BUDGET_MS = 11_000;
 const DEEPSEEK_VOICE_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
-const KEMETONE_FIRST_AUDIO_TIMEOUT_MS = 8_000;
-const KEMETONE_COMPLETION_TIMEOUT_MS = 45_000;
-const KEMETONE_IDLE_TIMEOUT_MS = 15_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
@@ -333,6 +329,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.tenantIndustry = this.tenantSlug === "mizan-hq" ? "general" : (tenant.industry || "general");
     this.intents=structuredClone(DEFAULT_INTENTS).map(intent => ({...intent,slots:intent.slots.filter(slot => slot.name !== 'doctor')}));
     this.voiceEnvironment = await loadVoiceEnvironment(this.env.DB,this.tenantSlug);
+    this.reviewedGuidance = await readReviewedGuidance(this.env, this.tenantSlug, await resolveLearningPolicy(this.env, this.tenantSlug));
     if(this.voiceEnvironment.calendar==='calcom')for(const intent of this.intents)if(intent.action==='book_appointment'){
       const email=intent.slots.find(slot=>slot.name==='email');if(email){email.required=true;email.label='attendee email (private form)';}
     }
@@ -478,9 +475,6 @@ export class MizanVoiceAgent extends Agent<Env> {
     await this.syncOperations(connection);
     if(this.sessionClosed)return;
     if(!this.aiPaused)this.startStt(connection);
-    if (!this.aiPaused && !this.cellularGateway && this.env.KEMETONE_API_KEY?.trim()) {
-      this.ctx.waitUntil(warmKemetone());
-    }
     this.operationsTimer=setInterval(()=>{void this.syncOperations(connection).catch(()=>{
       this.aiPaused=true;this.stopStt();
       connection.send(JSON.stringify({type:'handoff',status:'human_required',auto_dial:false}));
@@ -1061,7 +1055,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     let formInstructionId: string | undefined;
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
     const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
-      (!!this.env.KEMETONE_API_KEY?.trim() || (!!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt)) && this.tenantIndustry === "general" &&
+      (!!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt) && this.tenantIndustry === "general" &&
       (!this.cmSession.intent || this.cmSession.intent === "inquiry") && !actionSpec?.action && !this.contactPending &&
       !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
     const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
@@ -1528,17 +1522,13 @@ export class MizanVoiceAgent extends Agent<Env> {
       const chirpUrl = this.env.GOOGLE_CHIRP_URL?.trim();
       const chirpToken = this.env.MIZAN_CHIRP_TOKEN?.trim();
       const chirp = chirpUrl && chirpToken ? { url: chirpUrl, token: chirpToken } : undefined;
-      const kemetoneKey = this.env.KEMETONE_API_KEY?.trim() ?? "";
-      const attempts: Array<{ provider: "google" | "elevenlabs" | "kemetone" | "gradium"; model: string; startupMs: number }> = [];
+      const attempts: Array<{ provider: "google" | "elevenlabs" | "gradium"; model: string; startupMs: number }> = [];
       const gradiumKey = this.env.GRADIUM_API_KEY?.trim() ?? "";
       const gradiumVoice = gradiumVoiceId(this.env);
       const gradiumModel = this.env.GRADIUM_MODEL?.trim() || GRADIUM_DEFAULT_MODEL;
       const gradiumFirst = Boolean(gradiumKey && gradiumVoice) && resolveProviderOrder(this.env)[0] === "gradium";
       if (gradiumFirst && streamOnly) {
         attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      if (streamOnly && kemetoneKey && kemetoneCanSpeak(reply, this.responseLanguage)) {
-        attempts.push({ provider: "kemetone", model: KEMETONE_MODEL, startupMs: KEMETONE_FIRST_AUDIO_TIMEOUT_MS });
       }
       if (streamOnly && chirp) {
         attempts.push({ provider: "google", model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
@@ -1582,9 +1572,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
         try {
           const stats = await voiceTrace.step("stream-speech", "span", () =>
-            provider === "kemetone"
-              ? streamKemetoneSpeech(reply, kemetoneKey, {firstAudioTimeoutMs, timeoutMs: KEMETONE_COMPLETION_TIMEOUT_MS, idleTimeoutMs: KEMETONE_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
-              : provider === "gradium"
+            provider === "gradium"
               ? streamGradiumSpeech(reply, gradiumKey, {voiceId: gradiumVoice, model: gradiumModel, outputFormat: this.env.GRADIUM_OUTPUT_FORMAT, firstAudioTimeoutMs, timeoutMs: GRADIUM_COMPLETION_TIMEOUT_MS, idleTimeoutMs: GRADIUM_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
               : provider === "elevenlabs" && elevenConfig
               ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward, fetch, speechAbort.signal)
@@ -1656,7 +1644,6 @@ export class MizanVoiceAgent extends Agent<Env> {
   private ttsVoiceLabel(provider: TtsProviderId): string {
     if (provider === "gradium") return gradiumVoiceId(this.env);
     if (provider === "elevenlabs") return this.elevenLabsConfig?.voice_id ?? "";
-    if (provider === "kemetone") return KEMETONE_MODEL;
     if (provider === "library") return "library";
     return this.env.GOOGLE_TTS_VOICE ?? "";
   }
@@ -1756,6 +1743,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     return result;
   }
 
+  private reviewedGuidance: string[] = [];
+
   private buildSystemPrompt(language: "ar" | "en") {
     const toolDeps = this.createToolDeps();
     const safeContext={...toolDeps.ctx,business:{...toolDeps.ctx.business,knowledge:this.tenantSlug === "mizan-hq" ? MIZAN_HQ_FACTS : this.protect(toolDeps.ctx.business.knowledge ?? ""),hours:this.protect(toolDeps.ctx.business.hours ?? "")},callerPhone:null,caller:{firstName:null,title:null,gender:"unknown" as const,lastSummary:null,lastCallAt:null,email:null}};
@@ -1775,7 +1764,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       : this.contactDeclined
       ? "Contact collection was deferred by the caller. Answer their questions; they can reopen the form themselves later."
       : "";
-    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Supported intent meanings and non-private fields: "+intentCatalog,"Available tool schemas: "+schemas,restrictions].join("\n"),language);
+    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Supported intent meanings and non-private fields: "+intentCatalog,"Available tool schemas: "+schemas,restrictions,...(this.reviewedGuidance.length ? ["Reviewed operating guidance (owner-approved, applies to this business): "+this.reviewedGuidance.join(" | ")] : [])].join("\n"),language);
   }
 
   async onClose(_connection: Connection, _code: number, _reason: string, _wasClean: boolean) {
@@ -1845,7 +1834,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     } catch {
       console.warn("Direct call settlement failed; attempting durable queue recovery");
     }
-    const observeLearning = observesTenant(this.env, this.tenantSlug);
+    const learningPolicy = await resolveLearningPolicy(this.env, this.tenantSlug);
+    const observeLearning = learningPolicy.observation;
     await pendingClose;
 
     if (hasAssistantTurn && !this.cellularGateway) {
@@ -1887,7 +1877,7 @@ export class MizanVoiceAgent extends Agent<Env> {
           .bind(this.sessionId,this.tenantSlug,JSON.stringify(storedEvaluation));
         if (observeLearning) {
           try {
-            const job = await stageLearningObservation(this.env,evaluationWrite,this.tenantSlug,this.sessionId,evaluation);
+            const job = await stageLearningObservation(this.env,evaluationWrite,this.tenantSlug,this.sessionId,evaluation,learningPolicy);
             if (job) this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send(job).catch(() => {
               console.warn("Learning job pending scheduled recovery");
             }));

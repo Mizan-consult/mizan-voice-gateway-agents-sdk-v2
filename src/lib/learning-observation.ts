@@ -1,5 +1,6 @@
 import { validateLearning } from './conversation-manager/evaluator';
 import type { LearningEvaluation } from './conversation-manager/db';
+import type { LearningPolicy } from './learning-policy';
 
 const evaluatorVersion = 'post-call-v1';
 
@@ -36,8 +37,9 @@ interface ApplicationEnv {
   LEARNING_APPLICATION_TENANT?: string;
 }
 
-export async function readReviewedGuidance(env: ApplicationEnv, tenantSlug: string): Promise<string[]> {
-  if (!tenantSlug || env.LEARNING_APPLICATION_TENANT?.trim() !== tenantSlug) return [];
+export async function readReviewedGuidance(env: ApplicationEnv, tenantSlug: string, policy?: LearningPolicy): Promise<string[]> {
+  const applicationAllowed = policy ? policy.application : env.LEARNING_APPLICATION_TENANT?.trim() === tenantSlug;
+  if (!tenantSlug || !applicationAllowed) return [];
 
   const {results} = await env.DB.prepare(`
     SELECT c.category, c.rule_ar
@@ -87,8 +89,9 @@ export async function stageLearningObservation(
   tenantSlug: string,
   sessionId: string,
   evaluation: LearningEvaluation,
+  policy?: LearningPolicy,
 ): Promise<LearningObservationMessage | null> {
-  const signals = observesTenant(env,tenantSlug) ? collectSignals(evaluation) : [];
+  const signals = (policy ? policy.observation : observesTenant(env,tenantSlug)) ? collectSignals(evaluation) : [];
   if (!signals.length) {
     await evaluationWrite.run();
     return null;
@@ -110,8 +113,8 @@ async function fingerprint(category: ObservationCategory): Promise<string> {
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function processLearningObservation(env: ObservationEnv, msg: LearningObservationMessage): Promise<void> {
-  if (!observesTenant(env,msg.tenantSlug) || msg.evaluatorVersion !== evaluatorVersion) return;
+export async function processLearningObservation(env: ObservationEnv, msg: LearningObservationMessage, policy?: LearningPolicy): Promise<void> {
+  if (!(policy ? policy.observation : observesTenant(env,msg.tenantSlug)) || msg.evaluatorVersion !== evaluatorVersion) return;
   const key = [msg.tenantSlug,msg.sessionId,msg.evaluatorVersion] as const;
   const pendingFilter = 'tenant_slug=? AND session_id=? AND evaluator_version=? AND processed_at IS NULL';
   const event = await env.DB.prepare(`SELECT signals_json FROM learning_observation_events WHERE ${pendingFilter}`)
@@ -139,14 +142,14 @@ export async function recoverLearningObservations(
   env: ObservationEnv,
   enqueue: (messages: MessageSendRequest<LearningObservationMessage>[]) => Promise<unknown>,
 ): Promise<void> {
-  const tenantSlug = env.LEARNING_OBSERVATION_TENANT?.trim();
-  if (!tenantSlug) return;
-  const pending = await env.DB.prepare(`SELECT session_id FROM learning_observation_events
-    WHERE tenant_slug=? AND evaluator_version=? AND processed_at IS NULL ORDER BY created_at,session_id LIMIT 20`)
-    .bind(tenantSlug,evaluatorVersion).all<{session_id:string}>();
+  // Recover every tenant with pending events, not one env-scoped tenant. The
+  // processor checks each tenant's policy before it writes anything.
+  const pending = await env.DB.prepare(`SELECT tenant_slug,session_id FROM learning_observation_events
+    WHERE evaluator_version=? AND processed_at IS NULL ORDER BY created_at,tenant_slug,session_id LIMIT 20`)
+    .bind(evaluatorVersion).all<{tenant_slug:string;session_id:string}>();
   if (pending.results.length) {
     await enqueue(pending.results.map(row => ({
-      body:{type:'observe_learning',tenantSlug,sessionId:row.session_id,evaluatorVersion},
+      body:{type:'observe_learning',tenantSlug:row.tenant_slug,sessionId:row.session_id,evaluatorVersion},
     })));
   }
 }
