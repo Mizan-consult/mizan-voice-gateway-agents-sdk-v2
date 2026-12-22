@@ -33,9 +33,7 @@ function calculate(run: () => unknown): CallToolResult {
   }
 }
 
-function createServer(): McpServer {
-  const server = new McpServer({ name: "mizan-public", version: "0.1.0" });
-
+export function registerPublicTools(server: McpServer): void {
   server.registerTool("mizan_vat_calculator", {
     title: "Mizan VAT calculator",
     description: "Calculate net, VAT and total from an amount and a caller-supplied VAT rate. Arithmetic only; not a tax opinion or filing.",
@@ -80,7 +78,11 @@ function createServer(): McpServer {
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ start_date, days, business_days, weekend }) => calculate(() =>
     calculateDeadline({ startDate: start_date, days, businessDays: business_days, weekend })));
+}
 
+export function createPublicServer(): McpServer {
+  const server = new McpServer({ name: "mizan-public", version: "0.1.0" });
+  registerPublicTools(server);
   return server;
 }
 
@@ -103,7 +105,7 @@ export async function publicMcpApi(request: Request): Promise<Response | null> {
   const client = request.headers.get("CF-Connecting-IP") ?? "unknown";
   if (!allowed(client)) return jsonError(429, "Rate limit reached", { "Retry-After": "3600" });
 
-  const handler = createMcpHandler(() => createServer(), {
+  const handler = createMcpHandler(() => createPublicServer(), {
     route: "/mcp/public",
     legacy: "stateless",
     responseMode: "auto",

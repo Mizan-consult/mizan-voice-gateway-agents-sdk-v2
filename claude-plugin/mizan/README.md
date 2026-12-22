@@ -12,6 +12,8 @@ These need no account and read no customer data:
 
 Endpoint: `https://mizanconsult.com/mcp/public`
 
+The same public tools are also served at `https://mizanconsult.com/mcp` when no credential is sent. A valid credential adds the tenant tools below.
+
 ## Private tenant tools
 
 These are read-only and derive the tenant from the connector credential:
