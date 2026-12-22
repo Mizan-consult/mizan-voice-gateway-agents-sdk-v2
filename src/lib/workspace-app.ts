@@ -12,7 +12,7 @@ import type { SessionUser } from "./auth";
 import type { OwnerRole } from "./capabilities";
 import {
   WORKSPACE_LIMITS, WorkspaceError, cancelRun, createConversation, executeRun, getConversation,
-  getRun, isRunId, listConversations, listMessages, ownerRole, readRunEvents, runEventStream, sseHeaders,
+  getRun, isRunId, listConversations, listMessages, ownerRole, readRunEvents, reapStaleRuns, runEventStream, sseHeaders,
   submitMessage, updateConversation, validateAgent, type WorkspaceEnv,
 } from "./workspace-conversations";
 import { workspaceAgentAvailability } from "./workspace-catalog";
@@ -213,6 +213,8 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
   // Owner-scoped run history for the Tasks view. Only this user's runs in this
   // tenant are returned; the cursor is keyset on (created_at, id).
   app.get("/api/client/workspace/runs", async c => {
+    // A run whose executor died never finalizes; recover it so the owner can act again.
+    await reapStaleRuns(c.env.DB);
     const params = onlyQuery(c, ["before", "limit", "state"]);
     const rawLimit = limitOf(params);
     const limit = rawLimit === undefined ? 20 : rawLimit;

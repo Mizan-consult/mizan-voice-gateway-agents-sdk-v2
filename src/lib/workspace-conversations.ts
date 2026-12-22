@@ -450,6 +450,20 @@ async function finalizeRun(env: WorkspaceEnv, runId: string, state: RunState, er
     WHERE id = ?`).bind(state, errorCode, runId).run();
 }
 
+/**
+ * A run whose executor died (isolate evicted, deploy, crash) never reaches
+ * finalizeRun, so it stays 'running' and the owner can neither send nor act
+ * again. Mark it interrupted once it stops heartbeating. The executor's
+ * queued->running compare-and-swap keeps a late executor from reviving it.
+ */
+export async function reapStaleRuns(db: D1Database, staleAfterSeconds = Math.ceil(WORKSPACE_LIMITS.runTimeoutMs / 1000) + 120): Promise<number> {
+  const cutoff = Math.floor(Date.now() / 1000) - staleAfterSeconds;
+  const result = await db.prepare(`UPDATE workspace_runs
+    SET state = 'interrupted', error_code = 'executor_lost', finished_at = unixepoch(), updated_at = unixepoch()
+    WHERE state = 'running' AND COALESCE(heartbeat_at, started_at, updated_at) < ?`).bind(cutoff).run();
+  return result.meta.changes ?? 0;
+}
+
 async function loadHistory(db: D1Database, conversationId: string): Promise<SupportMessage[]> {
   const rows = await db.prepare(`SELECT id,role,body,created_at FROM workspace_messages
     WHERE conversation_id = ? AND state IN ('complete','cancelled','failed') AND body <> ''
@@ -518,10 +532,16 @@ export async function executeRun(env: WorkspaceEnv, runId: string, outerSignal?:
     }
     // Loaded on demand: the workspace API and its tests stay light, while the
     // Worker bundle still contains the real agent runtime.
-    const [{ streamText, stepCountIs }, { createLlmModel }, { prepareSupportTurn }] = await Promise.all([
-      import("ai"), import("./llm-model"), import("./support"),
+    const [{ streamText, stepCountIs }, { createLlmModel }, { prepareSupportTurn }, { workspaceAgentAvailability }] = await Promise.all([
+      import("ai"), import("./llm-model"), import("./support"), import("./workspace-catalog"),
     ]);
-    const turn = await prepareSupportTurn(env, run.tenant_slug, history, actor, { memoryBlock });
+    const availability = await workspaceAgentAvailability(env, sessionUser, role, conversation.agent);
+    if (availability.status !== "available") {
+      await emit("run.failed", { run_id: runId, code: "agent_unavailable", reason: availability.reason });
+      await finalizeRun(env, runId, "failed", "agent_unavailable");
+      return;
+    }
+    const turn = await prepareSupportTurn(env, run.tenant_slug, history, actor, { memoryBlock, agent: conversation.agent });
     if (turn.unavailable) {
       await emit("run.failed", { run_id: runId, code: "account_unavailable" });
       await finalizeRun(env, runId, "failed", "account_unavailable");
