@@ -258,7 +258,10 @@
   }
 
   function failureMessage(error, subject) {
-    if (error.code === 403) return 'لا تملك صلاحية عرض ' + subject + ' لهذا الحساب.';
+    if (error.code === 403) {
+      const reason = error.data && typeof error.data.reason === 'string' ? error.data.reason : '';
+      return 'لا تملك صلاحية عرض ' + subject + ' لهذا الحساب.' + (reason ? ' ' + reason : '');
+    }
     if (error.code === 404) return subject + ' غير متاح أو لا يخص منشأتك.';
     if (error.code === 400) return 'طلب غير صالح. راجع المعرّف أو الفلتر.';
     if (error.code === 503) return 'المصدر غير متاح الآن؛ لا يمكن استنتاج أي نتيجة من غيابه.';
@@ -400,11 +403,11 @@
   }
 
   function workspaceCard(execution) {
-    const card = element('details', 'ws-op');
+    const card = element('div', 'ws-op');
     card.dataset.state = String(execution.status || '');
     card.dataset.executionId = execution.id;
 
-    const summary = document.createElement('summary');
+    const head = element('div', 'ws-op-head');
     const category = element('span', 'ws-op-cat');
     category.append(icon(execution.kind));
     const title = element('span', 'ws-op-title');
@@ -422,17 +425,54 @@
       time.append(element('time', null, dateSeconds(execution.updated_at)));
       side.append(time);
     }
-    summary.append(category, title, side);
+    head.append(category, title, side);
 
     const body = element('div', 'ws-op-body');
     body.dataset.loaded = 'false';
-    card.append(summary, body);
-    card.addEventListener('toggle', () => {
-      if (card.open && body.dataset.loaded === 'false' && body.dataset.loading !== 'true') {
-        loadWorkspaceDetail(execution, body);
+
+    const actions = element('div', 'ws-op-actions');
+    const detailBtn = element('button', 'ws-btn', 'عرض التفاصيل');
+    detailBtn.type = 'button';
+    detailBtn.dataset.variant = 'secondary';
+    detailBtn.dataset.size = 'sm';
+    detailBtn.addEventListener('click', () => {
+      if (body.dataset.loaded === 'true') {
+        body.hidden = !body.hidden;
+        detailBtn.textContent = body.hidden ? 'عرض التفاصيل' : 'إخفاء التفاصيل';
+        return;
       }
+      detailBtn.disabled = true;
+      detailBtn.textContent = 'جاري التحميل…';
+      loadWorkspaceDetail(execution, body).then(() => {
+        detailBtn.disabled = false;
+        detailBtn.textContent = body.hidden ? 'عرض التفاصيل' : 'إخفاء التفاصيل';
+        body.hidden = false;
+      }).catch(() => {
+        detailBtn.disabled = false;
+        detailBtn.textContent = 'عرض التفاصيل';
+      });
     });
+    actions.append(detailBtn);
+
+    card.append(head, body, actions);
     return card;
+  }
+
+  async function loadWorkspaceDetail(execution, body) {
+    body.dataset.loading = 'true';
+    body.replaceChildren(skeleton());
+    try {
+      const data = await request('/api/client/workspace/executions/' + encodeURIComponent(execution.id));
+      if (!data?.execution) throw Object.assign(Error('missing'), { code: 404 });
+      body.replaceChildren(...await renderWorkspaceDetail(data));
+      body.dataset.loaded = 'true';
+    } catch (error) {
+      if (error.code === 401) return;
+      body.replaceChildren(alertBox(failureMessage(error, 'تفاصيل التنفيذ'), 'danger', () => loadWorkspaceDetail(execution, body)));
+      body.dataset.loaded = 'false';
+    } finally {
+      body.dataset.loading = 'false';
+    }
   }
 
   async function loadWorkspaceDetail(execution, body) {

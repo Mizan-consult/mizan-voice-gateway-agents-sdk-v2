@@ -88,7 +88,13 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
     const member = await c.env.DB.prepare(`SELECT u.role FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
       WHERE u.id = ? AND u.tenant_slug = ? AND t.status <> 'suspended'`)
       .bind(user.id, user.tenantSlug).first<{ role: string }>();
-    if (!member) return json(c, { error: "Forbidden" }, 403);
+    if (!member) {
+      console.warn("workspace_membership_denied", { tenantSlug: user.tenantSlug });
+      return json(c, {
+        error: "Forbidden",
+        reason: "الحساب غير مفعّل في هذه المنشأة أو المنشأة غير متاحة الآن. سجّل الدخول بحساب المنشأة أو تواصل مع مسؤولها.",
+      }, 403);
+    }
     c.set("role", ownerRole(member.role));
     await next();
   });

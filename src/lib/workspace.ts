@@ -316,7 +316,11 @@ export async function workspaceApi(request: Request, env: WorkspaceEnv, user: Se
   const path = url.pathname;
   try {
     if (request.method !== "GET") throw new InputError("Method not allowed", 405);
-    if (!await workspaceMember(env.DB, user)) return json({ contract: WORKSPACE_CONTRACT, error: "Forbidden" }, 403);
+    if (!await workspaceMember(env.DB, user)) return json({
+      contract: WORKSPACE_CONTRACT,
+      error: "Forbidden",
+      reason: "الحساب غير مفعّل في هذه المنشأة أو المنشأة غير متاحة الآن. سجّل الدخول بحساب المنشأة أو تواصل مع مسؤولها.",
+    }, 403);
     if (path === "/api/client/workspace") {
       assertParams(url, []);
       return json(await workspaceSummary(env, user));
