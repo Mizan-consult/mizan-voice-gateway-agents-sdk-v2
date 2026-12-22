@@ -126,21 +126,40 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
    .bind(slug,page.id,page.name,await encryptPII(body.token,env),page.id,slug).run();
   return saved.meta.changes?reply({ok:true}):reply({error:'الصفحة مرتبطة بمنشأة أخرى'},409);
  }
- if(typeof body.id!=='string')return reply({error:'طلب غير صالح'},400);
+  if(typeof body.id!=='string')return reply({error:'طلب غير صالح'},400);
   if(action==='approve'||action==='reject'){
-   const decision=db.prepare("UPDATE company_tasks SET state=?,reviewed_by=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='review'").bind(action==='approve'?'approved':'rejected',actor,body.id,slug);
-   const changed=await decision.run();
-   if(changed.meta.changes&&action==='approve'){
-    const approved=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=?").bind(body.id,slug).first<{role:string}>();
-    if(approved?.role==='business-profile'){
-     // The profile is written only after this approval; a failure leaves it unchanged.
-     let note='';
-     try{ note='\n'+(await applyBusinessProfile({DB:db},slug,body.id)).detail; }
-     catch{ note='\nتعذر تحديث ملف النشاط؛ أعد المحاولة.'; }
-     await db.prepare("UPDATE company_tasks SET result=COALESCE(result,'')||? WHERE id=? AND tenant_slug=?").bind(note,body.id,slug).run();
+    const ids = Array.isArray(body.ids) && body.ids.every(id => typeof id === 'string')
+      ? body.ids
+      : [body.id];
+    if(ids.length === 0 || ids.length > 50) return reply({error:'عدد المهام غير صالح'},400);
+    const results: Array<{id:string; ok:true} | {id:string; error:string}> = [];
+    await db.exec('BEGIN');
+    try {
+      for(const id of ids){
+        const decision=db.prepare("UPDATE company_tasks SET state=?,reviewed_by=?,touched=unixepoch() WHERE id=? AND tenant_slug=? AND state='review'").bind(action==='approve'?'approved':'rejected',actor,id,slug);
+        const changed=await decision.run();
+        if(changed.meta.changes){
+          if(action==='approve'){
+            const approved=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=?").bind(id,slug).first<{role:string}>();
+            if(approved?.role==='business-profile'){
+              let note='';
+              try{ note='\n'+(await applyBusinessProfile({DB:db},slug,id)).detail; }
+              catch{ note='\nتعذر تحديث ملف النشاط؛ أعد المحاولة.'; }
+              await db.prepare("UPDATE company_tasks SET result=COALESCE(result,'')||? WHERE id=? AND tenant_slug=?").bind(note,id,slug).run();
+            }
+          }
+          results.push({id, ok:true});
+        } else {
+          results.push({id, error:'المهمة ليست في حالة انتظار الموافقة أو غير تابعة لهذه المنشأة'});
+        }
+      }
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK');
+      throw error;
     }
-   }
-   return changed.meta.changes?reply({ok:true}):reply({error:'اتغيرت حالة المهمة. حدّث الصفحة.'},409);
+    const allOk = results.every(r => 'ok' in r);
+    return reply({ok:allOk, results}, allOk ? 200 : 207);
   }
  if(action==='resume'){
   const job=await db.prepare("SELECT role FROM company_tasks WHERE id=? AND tenant_slug=? AND state='blocked' AND failure_code='executor_unconfigured'").bind(body.id,slug).first<{role:Role}>();
