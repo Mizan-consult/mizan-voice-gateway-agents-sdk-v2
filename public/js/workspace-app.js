@@ -2342,7 +2342,7 @@
       <form class="ws-card form-grid" id="memory-form">
         <label class="field">${esc(t("memory.scope"))}<select name="scope" id="memory-scope">
           ${["tenant", "customer", "task", "owner", "global"].filter(scope => owner || !["owner", "global"].includes(scope)).map(scope => `<option value="${scope}">${esc(t("memory." + scope))}</option>`).join("")}
-        </select></label>
+        </select><span class="faint" id="memory-scope-desc"></span></label>
         <label class="field" data-memory-field="customer" hidden>${esc(t("memory.subject"))}<input name="subject_id" maxlength="160" dir="ltr"></label>
         <label class="field" data-memory-field="task" hidden>${esc(t("memory.conversation"))}<select name="conversation_id">${conversations.conversations.map(conversation => `<option value="${esc(conversation.id)}">${esc(conversation.title || conversation.id)}</option>`).join("")}</select></label>
         <label class="field" style="grid-column:1/-1">${esc(t("memory.content"))}<textarea name="content" maxlength="2000" required></textarea></label>
@@ -2359,9 +2359,11 @@
   function bindMemory() {
     const form = $("#memory-form");
     const scope = $("#memory-scope");
+    const scopeDesc = $("#memory-scope-desc");
     const syncFields = () => {
       const value = scope.value;
       main().querySelectorAll("[data-memory-field]").forEach(field => { field.hidden = field.dataset.memoryField !== value; });
+      if (scopeDesc) scopeDesc.textContent = t("memory.scope." + value + "Desc");
     };
     scope.addEventListener("change", syncFields);
     syncFields();
