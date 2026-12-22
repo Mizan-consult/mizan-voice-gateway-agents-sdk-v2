@@ -7,6 +7,7 @@ import { redactPII } from "../lib/crypto";
 import { TenantRateLimiter } from "../lib/rate-limit";
 import { searchClientData } from "../lib/search";
 import { timingSafeEqual } from "../lib/secure-compare";
+import { createPublicServer, registerPublicTools } from "./public";
 
 export interface MizanMcpEnv {
   DB: D1Database;
@@ -74,8 +75,20 @@ async function limited(env: MizanMcpEnv, tenant: string, tool: string, run: () =
   }
 }
 
+async function runReadReport(env: MizanMcpEnv, tenant: string, report: (typeof READ_REPORTS)[number], brief = "") {
+  const { runBusinessSkill } = await import("../lib/business-skills");
+  const output = await runBusinessSkill({
+    DB: env.DB,
+    CONTACT_ENC_KEY: env.CONTACT_ENC_KEY,
+    ...(env.AI ? { AI: env.AI } : {}),
+    ...(env.PRIMARY_LLM ? { PRIMARY_LLM: env.PRIMARY_LLM } : {}),
+  }, tenant, report, brief, new Date());
+  return { report, output: redactPII(output) };
+}
+
 function createServer(env: MizanMcpEnv, tenant: string): McpServer {
   const server = new McpServer({ name: "mizan-voice", version: "0.1.0" });
+  registerPublicTools(server);
 
   server.registerTool("mizan_business_summary", {
     title: "Mizan business summary",
@@ -147,16 +160,32 @@ function createServer(env: MizanMcpEnv, tenant: string): McpServer {
       brief: z.string().max(2000).optional(),
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async ({ report, brief }) => limited(env, tenant, "mizan_run_report", async () => {
-    const { runBusinessSkill } = await import("../lib/business-skills");
-    const output = await runBusinessSkill({
-      DB: env.DB,
-      CONTACT_ENC_KEY: env.CONTACT_ENC_KEY,
-      ...(env.AI ? { AI: env.AI } : {}),
-      ...(env.PRIMARY_LLM ? { PRIMARY_LLM: env.PRIMARY_LLM } : {}),
-    }, tenant, report, brief ?? "", new Date());
-    return { report, output: redactPII(output) };
-  }));
+  }, async ({ report, brief }) => limited(env, tenant, "mizan_run_report",
+    () => runReadReport(env, tenant, report, brief ?? "")));
+
+  server.registerTool("mizan_booking_status", {
+    title: "Mizan booking status",
+    description: "Read this tenant's recent booking operations and confirmation status. Read-only and tenant-scoped.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async () => limited(env, tenant, "mizan_booking_status",
+    () => runReadReport(env, tenant, "booking-status")));
+
+  server.registerTool("mizan_cash_flow", {
+    title: "Mizan cash flow",
+    description: "Read a tenant-scoped cash-flow snapshot. Read-only; it cannot move money or create records.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async () => limited(env, tenant, "mizan_cash_flow",
+    () => runReadReport(env, tenant, "cash-flow-snapshot")));
+
+  server.registerTool("mizan_knowledge_gaps", {
+    title: "Mizan knowledge gaps",
+    description: "List the tenant's repeated unanswered questions that need an approved knowledge answer. Read-only.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async () => limited(env, tenant, "mizan_knowledge_gaps",
+    () => runReadReport(env, tenant, "ticket-deflector")));
 
   return server;
 }
@@ -183,15 +212,15 @@ export async function mcpApi(request: Request, env: MizanMcpEnv): Promise<Respon
   if (url.pathname !== "/mcp") return null;
 
   const expected = env.MIZAN_MCP_TOKEN ?? "";
-  if (expected.length < 32) return jsonError(503, "MCP is not configured");
   const supplied = bearer(request);
-  if (!supplied || !timingSafeEqual(supplied, expected)) {
+  if (supplied && (expected.length < 32 || !timingSafeEqual(supplied, expected))) {
     return jsonError(401, "Unauthorized", { "WWW-Authenticate": 'Bearer realm="mizan"' });
   }
+  const authorized = supplied !== null;
   const tenant = (env.MIZAN_MCP_TENANT || "mizan-hq").trim();
-  if (!TENANT_SLUG.test(tenant)) return jsonError(503, "MCP tenant is not configured");
+  if (authorized && !TENANT_SLUG.test(tenant)) return jsonError(503, "MCP tenant is not configured");
 
-  const handler = createMcpHandler(() => createServer(env, tenant), {
+  const handler = createMcpHandler(() => authorized ? createServer(env, tenant) : createPublicServer(), {
     route: "/mcp",
     legacy: "stateless",
     responseMode: "auto",
@@ -204,7 +233,7 @@ export async function mcpApi(request: Request, env: MizanMcpEnv): Promise<Respon
       headers: "Content-Type, Authorization, mcp-session-id, mcp-protocol-version",
       exposeHeaders: "mcp-session-id",
     },
-    authContext: { props: { tenantSlug: tenant } },
+    ...(authorized ? { authContext: { props: { tenantSlug: tenant } } } : {}),
     onerror: error => console.error("mizan_mcp_error", {
       name: error.name,
       message: redactPII(error.message).slice(0, 200),

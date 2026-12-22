@@ -16,5 +16,9 @@ database_id = "04efb171-e903-4f16-b9c2-9ab7a0f7c9a6"
 pattern = "mizanconsult.com/mcp"
 zone_name = "mizanconsult.com"
 
+[[routes]]
+pattern = "mizanconsult.com/mcp/public"
+zone_name = "mizanconsult.com"
+
 [observability]
 enabled = true
