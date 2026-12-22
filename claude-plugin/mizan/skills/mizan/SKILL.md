@@ -1,9 +1,11 @@
 ---
 name: mizan
-description: Use the Mizan MCP tools to query a Mizan HQ workspace for business summaries, approved knowledge, open requests, tasks and read-only reports.
+description: Use the private Mizan MCP tools to query a tenant workspace for business summaries, approved knowledge, requests, tasks, bookings, cash flow, knowledge gaps and read-only reports.
 ---
 
 Use the Mizan tools when the user asks about their Mizan workspace or business records.
+
+Available tenant tools: `mizan_business_summary`, `mizan_search_knowledge`, `mizan_list_requests`, `mizan_list_tasks`, `mizan_run_report`, `mizan_booking_status`, `mizan_cash_flow`, `mizan_knowledge_gaps`.
 
 Rules:
 - The authenticated connector determines the tenant. Never ask for or accept a tenant override.

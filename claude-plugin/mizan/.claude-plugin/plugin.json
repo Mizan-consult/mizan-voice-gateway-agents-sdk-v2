@@ -1,7 +1,7 @@
 {
   "name": "mizan",
-  "description": "Read-only access to a Mizan HQ business workspace from Claude.",
-  "version": "0.1.0",
+  "description": "Egyptian business calculators and read-only access to a Mizan tenant workspace from Claude.",
+  "version": "0.2.0",
   "author": {
     "name": "Mizan Consult"
   },

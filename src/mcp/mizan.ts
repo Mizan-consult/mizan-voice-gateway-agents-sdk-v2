@@ -74,6 +74,17 @@ async function limited(env: MizanMcpEnv, tenant: string, tool: string, run: () =
   }
 }
 
+async function runReadReport(env: MizanMcpEnv, tenant: string, report: (typeof READ_REPORTS)[number], brief = "") {
+  const { runBusinessSkill } = await import("../lib/business-skills");
+  const output = await runBusinessSkill({
+    DB: env.DB,
+    CONTACT_ENC_KEY: env.CONTACT_ENC_KEY,
+    ...(env.AI ? { AI: env.AI } : {}),
+    ...(env.PRIMARY_LLM ? { PRIMARY_LLM: env.PRIMARY_LLM } : {}),
+  }, tenant, report, brief, new Date());
+  return { report, output: redactPII(output) };
+}
+
 function createServer(env: MizanMcpEnv, tenant: string): McpServer {
   const server = new McpServer({ name: "mizan-voice", version: "0.1.0" });
 
@@ -147,16 +158,32 @@ function createServer(env: MizanMcpEnv, tenant: string): McpServer {
       brief: z.string().max(2000).optional(),
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async ({ report, brief }) => limited(env, tenant, "mizan_run_report", async () => {
-    const { runBusinessSkill } = await import("../lib/business-skills");
-    const output = await runBusinessSkill({
-      DB: env.DB,
-      CONTACT_ENC_KEY: env.CONTACT_ENC_KEY,
-      ...(env.AI ? { AI: env.AI } : {}),
-      ...(env.PRIMARY_LLM ? { PRIMARY_LLM: env.PRIMARY_LLM } : {}),
-    }, tenant, report, brief ?? "", new Date());
-    return { report, output: redactPII(output) };
-  }));
+  }, async ({ report, brief }) => limited(env, tenant, "mizan_run_report",
+    () => runReadReport(env, tenant, report, brief ?? "")));
+
+  server.registerTool("mizan_booking_status", {
+    title: "Mizan booking status",
+    description: "Read this tenant's recent booking operations and confirmation status. Read-only and tenant-scoped.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async () => limited(env, tenant, "mizan_booking_status",
+    () => runReadReport(env, tenant, "booking-status")));
+
+  server.registerTool("mizan_cash_flow", {
+    title: "Mizan cash flow",
+    description: "Read a tenant-scoped cash-flow snapshot. Read-only; it cannot move money or create records.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async () => limited(env, tenant, "mizan_cash_flow",
+    () => runReadReport(env, tenant, "cash-flow-snapshot")));
+
+  server.registerTool("mizan_knowledge_gaps", {
+    title: "Mizan knowledge gaps",
+    description: "List the tenant's repeated unanswered questions that need an approved knowledge answer. Read-only.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async () => limited(env, tenant, "mizan_knowledge_gaps",
+    () => runReadReport(env, tenant, "ticket-deflector")));
 
   return server;
 }
