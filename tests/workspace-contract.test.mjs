@@ -212,6 +212,10 @@ assert.equal((await call('/api/client/workspace/executions/task:t1?tenant=beta')
 const encodedTask = await call('/api/client/workspace/executions/' + encodeURIComponent('task:t1'));
 assert.equal(encodedTask.status, 200, 'a URL-encoded execution id resolves to the same execution');
 assert.equal(encodedTask.body.execution.id, 'task:t1');
+assert.equal(encodedTask.body.execution.status, 'awaiting_approval');
+assert.deepEqual(encodedTask.body.events, task.body.events);
+assert.equal(db.prepare("SELECT state FROM company_tasks WHERE id='t1' AND tenant_slug='alpha'").get().state, 'review');
+assert.equal((await call('/api/client/workspace/executions/' + encodeURIComponent('task:t3'))).status, 404, 'encoded cross-tenant id is not found');
 assert.equal((await call('/api/client/workspace/executions/%E0%A4%A')).status, 400, 'malformed URL encoding is rejected');
 
 // --- Authorization is rechecked live ------------------------------------
