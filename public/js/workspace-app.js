@@ -221,6 +221,8 @@
     "activity.empty": ["لا توجد أحداث محفوظة لهذا التنفيذ بعد.", "No stored events for this run yet."],
     "activity.evidence": ["الدليل", "Evidence"],
     "activity.taskBrief": ["المطلوب", "Brief"],
+    "activity.taskTarget": ["الهدف", "Target"],
+    "activity.taskReceipt": ["الإيصال", "Receipt"],
     "activity.taskStart": ["بدء المهمة المقترحة", "Start proposed task"],
     "activity.taskRetry": ["تأكيد إعادة المحاولة", "Confirm retry"],
     "activity.taskActionSending": ["جارٍ تسجيل المهمة…", "Recording task…"],
@@ -854,11 +856,12 @@
       const taskAction = canAct ? `
         <div class="activity-action">
           ${item.action.brief ? `<p class="activity-brief"><span class="muted">${esc(t("activity.taskBrief"))}:</span> ${esc(item.action.brief)}</p>` : ""}
+          ${item.action.skill ? `<p class="activity-brief"><span class="muted">${esc(t("activity.taskTarget"))}:</span> <span class="mono ltr">${esc(item.action.skill)}</span></p>` : ""}
           <div class="row">
             <button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-task-action="${esc(runId)}" data-event-seq="${esc(item.seq)}" ${actionState?.state === "pending" ? 'disabled aria-busy="true"' : ""}>${esc(t(item.action.action === "start" ? "activity.taskStart" : "activity.taskRetry"))}</button>
             ${actionState?.state === "pending" ? `<span class="muted" role="status">${esc(t("activity.taskActionSending"))}</span>` : ""}
           </div>
-          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))}` : ""}</p>` : ""}
+          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.delivery_id ? ` · <span class="muted">${esc(t("activity.taskReceipt"))}:</span> <span class="mono ltr">${esc(actionState.task.delivery_id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))}` : ""}</p>` : ""}
           ${actionState?.state === "error" ? `<p class="task-action-result" data-tone="danger" role="alert">${esc(t("activity.taskActionFailed"))} · ${esc(actionState.message || "")}</p>` : ""}
         </div>` : "";
       return `<li data-tone="${esc(item.tone || "info")}">
