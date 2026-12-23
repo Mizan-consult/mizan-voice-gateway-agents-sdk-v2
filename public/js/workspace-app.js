@@ -252,6 +252,7 @@
     "run.statusCheck": ["تحديث الحالة", "Refresh status"],
     "run.agent": ["الوكيل", "Agent"],
     "runError.run_timeout": ["انتهت مهلة التنفيذ.", "The run timed out."],
+    "runError.output_truncated": ["الرد طويل جدًا واتقطع قبل ما يكمل. اطلب تكملة أو جزء أصغر.", "The reply was too long and was cut off. Ask for a continuation or a smaller part."],
     "runError.generation_failed": ["تعذر توليد الرد.", "The reply could not be generated."],
     "runError.interrupted": ["انقطع التنفيذ قبل الاكتمال.", "The run was interrupted before completion."],
     "runError.empty_result": ["لم يرجع التنفيذ ردًا أو نتيجة.", "The run returned no reply or result."],
