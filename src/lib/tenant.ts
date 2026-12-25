@@ -10,21 +10,20 @@
 
 import {MIZAN_PROFILE} from './mizan-profile';
 
-export const DEFAULT_MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT";
+export const DEFAULT_MIZAN_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb";
 export const DEFAULT_MIZAN_VOICE_SETTINGS = {stability:0.5,similarity_boost:0.75,speed:1.0} as const;
+const VOICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const LEGACY_VOICE_IDS = new Set([
+  "2DkHmQavK9V2UzTYrMYT",
   "MX8opBj7bbi4G2cE9j2w",
-  "SAz9YHcvj6GT2YYXdXww",
-  "P2DK6Lg0vxyKGYj3QOik",
-  "JBFqnCBsd6RMkjVDRZzb",
-  "onwK4e9ZLuTAKqWW03F9"
+  "P2DK6Lg0vxyKGYj3QOik"
 ]);
 
 function normalizeVoiceId(raw: unknown, override?: string): string {
+  const preferred = typeof override === "string" ? override.trim() : "";
+  if (preferred && VOICE_ID_PATTERN.test(preferred)) return preferred;
   const trimmed = typeof raw === "string" ? raw.trim() : "";
-  if (!trimmed || LEGACY_VOICE_IDS.has(trimmed) || !/^[A-Za-z0-9_-]{8,128}$/.test(trimmed)) {
-    return override && /^[A-Za-z0-9_-]{8,128}$/.test(override.trim()) ? override.trim() : DEFAULT_MIZAN_VOICE_ID;
-  }
+  if (!trimmed || LEGACY_VOICE_IDS.has(trimmed) || !VOICE_ID_PATTERN.test(trimmed)) return DEFAULT_MIZAN_VOICE_ID;
   return trimmed;
 }
 

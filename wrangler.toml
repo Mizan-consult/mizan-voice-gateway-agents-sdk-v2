@@ -82,7 +82,9 @@ ENTITLEMENTS_ENFORCED = "true"
 META_GRAPH_VERSION = "v27.0"
 WHATSAPP_TENANT = "mizan-hq"
 WHATSAPP_PHONE_ID = "1500769083116474"
-MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
+# Voice used by Mizan HQ/global defaults. This explicit override takes priority
+# over saved D1/KV voice selections; update it here to choose another voice.
+MIZAN_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
 # Host the public voice page opens its WebSocket against (/c/<slug> builds
 # `${WS_BASE}/agents/mizan-voice-agent/<slug>`). Must be a hostname that resolves
 # and that this worker actually answers on /agents/*.
@@ -113,6 +115,9 @@ DEEPGRAM_LANGUAGE = "multi"
 TTS_STREAM_ONLY = "true"
 VOICE_STREAM_FIRST_SENTENCE = "true"
 ELEVENLABS_TTS_ENABLED = "true"
+# Streaming model for ElevenLabs TTS: eleven_v4 uses the HTTP stream;
+# eleven_v4_turbo uses the Text-to-Dialogue WebSocket.
+ELEVENLABS_MODEL = "eleven_v4"
 # Gradium cloud voice. Mizan's voice is Egyptian Arabic; any ar-eg voice from the
 # live catalog may replace this ID (GET https://api.gradium.ai/api/voices/?include_catalog=true&language=ar).
 # The product has no gender identity, so the voice is swappable within ar-eg.
@@ -244,7 +249,7 @@ head_sampling_rate = 1
 #   SESSION_SECRET       — HMAC-SHA256 session token signing
 #   CONTACT_ENC_KEY      — 256-bit AES-GCM key for patient PII
 #   ADMIN_PASSKEY_HASH   — Super Admin passkey gate
-#   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice ID 2DkHmQavK9V2UzTYrMYT)
+#   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice configured by MIZAN_VOICE_ID)
 #   GOOGLE_TTS_API_KEY  — Gemini speech synthesis API key
 #   GRADIUM_API_KEY     — Gradium cloud voice key; stays in the Worker, never on Android
 #   MIZAN_HUB_CLIENT_SECRET — AI Hub OAuth client secret for central sign-in
