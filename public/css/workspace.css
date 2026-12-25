@@ -2453,6 +2453,13 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .toast-banner 
   .workspace-metric { padding: 10px; }
   .workspace-metric strong { font-size: 20px; }
   body:is([data-tour-context="client"],[data-tour-context="admin"]) .tb .us > span:not(.av) { display: none; }
+  .ws-op-head { grid-template-columns: auto minmax(0, 1fr); }
+  .ws-op-side { grid-column: 1 / -1; justify-content: flex-start; }
+  .ws-op-actions { padding-inline: var(--ws-3); }
+  .ws-op-actions .ws-btn { inline-size: 100%; min-height: 44px; }
+  .ws-op-title small { max-inline-size: 100%; }
+  .ws-kv-grid dt,
+  .ws-kv-grid dd { overflow-wrap: anywhere; }
 }
 
 /* Touch targets: keep the 44px minimum where a finger is the pointer. */
