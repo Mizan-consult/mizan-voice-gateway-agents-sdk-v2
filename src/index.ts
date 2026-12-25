@@ -46,6 +46,7 @@ import { businessSummary, createOpportunity, getBusinessReceipt, getCustomerProf
 import {MIZAN_PROFILE} from "./lib/mizan-profile";
 import {CENTRAL_LEGAL, centralLegalTarget} from "./lib/central-legal";
 import { widgetScript } from "./lib/widget-script";
+import { renderCallLobbyPage } from "./lib/call-lobby-page";
 import { centralAuthStart, centralAuthCallback } from "./lib/central-auth";
 import { httpsOnlyResponse } from "./lib/https-only";
 import {submitQuote,listQuotes,updateQuote,syncQuoteOpportunity,listClientQuotes} from "./lib/quote-requests";
@@ -250,6 +251,24 @@ export default {
     const publicMatch = url.pathname.match(/^\/c\/([\w-]+)(\/embed)?\/?$/);
     if (publicMatch) {
       return handlePublicVoicePage(request, env, publicMatch[1], Boolean(publicMatch[2]));
+    }
+
+    // Pre-call lobby: /call/:slug renders the tenant's real call link and QR.
+    // /call redirects to the Mizan tenant lobby, which resolves the same way as /c/mizan-hq.
+    if (request.method === "GET" || request.method === "HEAD") {
+      if (url.pathname === "/call" || url.pathname === "/call/") {
+        return Response.redirect(new URL("/call/mizan-hq", url).href, 302);
+      }
+      const callLobbyMatch = url.pathname.match(/^\/call\/([\w-]+)\/?$/);
+      if (callLobbyMatch) {
+        const tenant = await resolveTenant(callLobbyMatch[1], env);
+        if (!tenant) return callLobbyUnavailable(request);
+        const callUrl = `${MIZAN_PROFILE.website}/c/${tenant.slug}`;
+        return new Response(request.method === "HEAD" ? null : renderCallLobbyPage(tenant, callUrl), {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...securityHeaders }
+        });
+      }
     }
 
     // Serve updated Mizan Enterprise AI SaaS UI routes directly with no-cache headers
@@ -1695,6 +1714,21 @@ function handleTenantManifest(env: Env, slug: string) {
       "Content-Type": "application/manifest+json; charset=utf-8",
       "Cache-Control": "public, max-age=300"
     }
+  });
+}
+
+
+function callLobbyUnavailable(request: Request): Response {
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رابط المكالمة غير متاح — ميزان</title><link rel="stylesheet" href="/css/site.css"></head>
+<body><main class="legal"><h1>رابط المكالمة غير متاح</h1>
+<p>راجع الرابط أو اطلب رابطًا جديدًا من المنشأة.</p>
+<a class="btn" href="/">الصفحة الرئيسية</a></main></body></html>`;
+  return new Response(request.method === "HEAD" ? null : html, {
+    status: 404,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...securityHeaders }
   });
 }
 

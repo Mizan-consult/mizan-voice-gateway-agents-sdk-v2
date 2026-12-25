@@ -36,6 +36,7 @@
       </a>
 
       <nav class="main-nav" aria-label="التنقل الرئيسي" data-en-aria="Main navigation">
+        <a href="#call" data-en="Voice call">مكالمة صوتية</a>
         <a href="#what" data-en="What Mizan does">ما يفعله ميزان</a>
         <a href="#who" data-en="Who it is for">لمن صُمّم</a>
         <a href="#trust" data-en="Truth &amp; receipts">الثقة والإيصالات</a>
@@ -45,6 +46,10 @@
       </nav>
 
       <div class="header-actions">
+        <a class="btn btn-sm btn-ghost btn-ws-hdr" id="headerCallBtn" href="/call/mizan-hq" aria-label="اتصل بميزان" data-en-aria="Call Mizan">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+          <span data-en="Call Mizan">اتصل بميزان</span>
+        </a>
         <button class="btn btn-sm btn-ghost" id="langToggle" type="button" aria-label="Switch language">EN</button>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="تبديل المظهر" data-en-aria="Toggle theme">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
@@ -111,6 +116,112 @@
         <div class="strip-sources"><span class="strip-src"><i style="background:#2563a8"></i><code>customer_messages</code><span data-en="Messages">الرسائل</span></span><span class="strip-src"><i style="background:#6750a4"></i><code>company_tasks</code><span data-en="Tasks">المهام</span></span><span class="strip-src"><i style="background:#0f766e"></i><code>client_queries</code><span data-en="Requests">الطلبات</span></span><span class="strip-src"><i style="background:#b96a0b"></i><code>booking_operations</code><span data-en="Bookings">الحجوزات</span></span><span class="strip-src"><i style="background:#b42318"></i><code>owner_business_actions</code><span data-en="Owner actions">إجراءات المالك</span></span></div>
       </div>
     </div>
+
+
+    <section class="section section-alt" id="call">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-en="CUSTOMER VOICE ACCESS · /c/:tenant">وصول الزوار إلى ميزان · مكالمات صوتية مباشرة</span>
+          <h2 data-en="One tap from your site visitor to Mizan's voice.">بضغطة واحدة من زائر موقعك إلى صوت ميزان.</h2>
+          <p data-en="Visitors don't need accounts or the operator workspace. Each business gets a public call page on /c/:tenant, a floating website call button from /widget/:slug.js, and a QR code with share links. Signed-in staff can fetch the active link from GET /api/client/share-links.">الزائر لا يحتاج حسابًا ولا يدخل مساحة عمل المشغّل الخاصة. لكل منشأة صفحة مكالمة صوتية عامة على /c/:tenant، وزر اتصال عائم عبر /widget/:slug.js، ورمز QR مع روابط مشاركة. الموظف المسجّل الدخول يقدر يجيب الرابط النشط من GET /api/client/share-links.</p>
+        </div>
+
+        <div class="active-link-bar">
+          <div class="alb-left">
+            <span class="src-badge sample" id="landSourceBadge">صفحة المنشأة</span>
+            <div class="alb-code"><code id="landActiveUrl" dir="ltr">/c/mizan-hq</code></div>
+          </div>
+          <div class="alb-actions">
+            <a class="btn btn-sm" id="landLobbyBtn" href="/call/mizan-hq" data-en="Open visitor call page">افتح صفحة اتصال الزوار</a>
+            <button class="btn btn-sm" id="landFetchLiveBtn" type="button" data-en="Fetch live share links">جلب رابط المنشأة الحقيقي</button>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon" style="background:var(--brand-soft);color:var(--brand)">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h8v8H8z"/></svg>
+            </div>
+            <h3 data-en="Floating call button (widget)">الزر العائم على موقعك (الودجت)</h3>
+            <p data-en="Paste the embed_code before &lt;/body&gt; on any site. Visitors tap the bubble on any page to open the voice call without leaving your site.">ضع كود embed_code قبل وسم &lt;/body&gt; في موقعك. الزائر يضغط الفقاعة من أي صفحة ليفتح المكالمة الصوتية من غير ما يسيب موقعك.</p>
+
+            <div class="embed-stage" aria-hidden="true">
+              <div class="embed-browser-bar"><i></i><i></i><i></i></div>
+              <div class="embed-stage-lines"><span></span><span></span><span></span></div>
+              <span class="stage-mini-bubble" id="stageBubble" data-side="right">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L6 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+                ميزان
+              </span>
+            </div>
+            <div class="pos-chips" role="group" aria-label="Widget corner position" data-en-aria="Widget corner position">
+              <button class="chip-filter" type="button" data-widget-pos="left" aria-pressed="false" data-en="Corner: left">الزاوية اليسرى</button>
+              <button class="chip-filter" type="button" data-widget-pos="right" aria-pressed="true" data-en="Corner: right">الزاوية اليمنى</button>
+            </div>
+
+            <div class="code-snippet" id="embedSnippet"></div>
+            <div style="font-size:11px;color:var(--muted)"><code id="embedCodeTag" style="font-size:10.5px" dir="ltr">/widget/mizan-hq.js</code> · <span data-en="Generated from your active tenant link">يُبنى من رابط منشأتك النشط</span></div>
+            <div class="embed-actions">
+              <button class="btn btn-sm" id="copyEmbedBtn" type="button" data-en="Copy embed code">نسخ كود التضمين</button>
+              <button class="btn btn-sm btn-primary" id="openLiveWidgetBtn" type="button" data-en="Try live widget on this page">جرّب الودجت الحي الآن</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" style="background:var(--blue-bg);color:var(--blue)">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+            </div>
+            <h3 data-en="Direct voice link (call_url)">رابط الاتصال المباشر (call_url)</h3>
+            <p data-en="A public URL on /c/:tenant that opens the existing voice runtime directly — put it in your bio, ads, WhatsApp, or SMS campaigns.">رابط عام على المسار /c/:tenant يفتح مشغّل الصوت الحالي لميزان مباشرة — ضعه في البايو أو الإعلانات أو واتساب أو رسائل الحملات.</p>
+            <div style="margin-block:14px;padding:14px;background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;text-align:center">
+              <div style="font-size:11.5px;color:var(--muted);margin-block-end:8px" data-en="Customer-facing button preview">معاينة الزر كما يراه عميلك</div>
+              <a class="btn btn-primary" data-widget-call href="/c/mizan-hq" style="width:100%;min-height:46px">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L6 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+                <span data-en="Talk to our voice assistant">كلّم مساعدنا الصوتي</span>
+              </a>
+            </div>
+            <div class="code-snippet" style="text-align:center" id="landCallSlug" dir="ltr">/c/mizan-hq</div>
+            <div class="embed-actions">
+              <button class="btn btn-sm" id="copyCallUrlBtn" type="button" data-en="Copy call link">نسخ الرابط</button>
+              <a class="btn btn-sm" id="landCallLobbyBtn" href="/call/mizan-hq" data-en="Pre-call lobby & mic check">صفحة التهيئة وفحص المايك</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" style="background:var(--green-bg);color:var(--green)">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
+            </div>
+            <h3 data-en="QR code & social sharing">رمز QR ومشاركة المنصات</h3>
+            <p data-en="Print the QR in branches, receipts, or packaging — customers scan and call. Share the link on WhatsApp, Telegram, and other channels.">اطبع رمز QR في الفروع أو الفواتير أو العبوات — العميل يمسح ويتصل فورًا. وشارك الرابط على واتساب وتيليجرام والقنوات الأخرى.</p>
+            <div class="land-qr-row">
+              <div class="land-qr-box" id="landQrBox"></div>
+              <div style="flex:1 1 130px;min-width:0">
+                <p style="font-size:12px;color:var(--muted);margin:0" data-en="Scannable QR for the active link — scan with any phone camera.">رمز QR حقيقي للرابط النشط — امسحه بأي كاميرا هاتف.</p>
+              </div>
+            </div>
+            <div class="social-row" id="landSocialRow" style="display:flex;flex-wrap:wrap;gap:7px"></div>
+            <p style="margin-block-start:12px;font-size:12px;color:var(--muted)" data-en="Phone-line routing through Mizan Android gateway devices is managed separately in Portal → Voice devices.">توجيه خط الهاتف الأرضي عبر أجهزة بوابة ميزان (أندرويد) يُدار بشكل مستقل من البوابة ← أجهزة بوابة ميزان.</p>
+          </article>
+        </div>
+
+        <div class="owner-link-box">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
+            <div>
+              <strong style="font-size:14px" data-en="Own a business on Mizan? Preview your real link">صاحب منشأة على ميزان؟ جرّب رابطك الحقيقي هنا</strong>
+              <p style="margin:3px 0 0;font-size:12.5px;color:var(--muted)" data-en="Fetch it from your signed-in Portal session, or paste a call link (/c/slug) or tenant slug from Portal → Share links. Previewed only in this browser.">اجلبه من جلسة دخولك في البوابة، أو الصق رابط اتصال (/c/slug) أو معرّف المنشأة من البوابة ← روابط ومشاركة. يُعرض في هذا المتصفح فقط.</p>
+            </div>
+            <a class="btn btn-sm" href="/client" data-en="Portal → Links & QR">البوابة ← روابط ومشاركة</a>
+          </div>
+          <div class="owner-link-form">
+            <input id="landUrlInput" type="text" dir="ltr" placeholder="https://www.mizanconsult.com/c/mizan-hq  أو  mizan-hq" aria-label="call_url or tenant slug">
+            <div class="owner-link-btns">
+              <button class="btn btn-primary btn-sm" id="landSaveUrlBtn" type="button" data-en="Apply link to previews">تطبيق الرابط على المعاينات</button>
+              <button class="btn btn-sm" id="landResetUrlBtn" type="button" data-en="Reset to default">رجوع للافتراضي</button>
+            </div>
+          </div>
+          <div class="lmsg" id="landLinkMsg" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
 
     <section class="section" id="what">
       <div class="container">
@@ -609,6 +720,8 @@
     <div class="dlg-body" id="guideDialogBody"></div>
   </dialog>
 
+  <script src="/js/qrcode-generator.js" defer></script>
+  <script src="/widget/mizan-hq.js" data-position="right" data-label="اتصل بميزان" defer></script>
   <script src="/js/landing.js" defer></script>
   <script src="/js/quote-form.js" defer></script>
   <script src="/js/account.js" defer></script>

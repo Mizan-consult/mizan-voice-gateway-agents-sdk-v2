@@ -7,13 +7,17 @@ call card (identity, live timer, end-call control).
 ## URLs
 
 - `https://<host>/widget/<slug>.js` - the script to paste (canonical).
+- `/call/:slug` - public pre-call lobby with launch button, microphone check, QR and share links; `/call` redirects to `/call/mizan-hq`.
+- `/c/:slug` - the actual public voice call page opened by the widget and lobby.
 - `https://<host>/widget/<slug>` - the call page in widget mode (redirects to
   `/c/<slug>/embed`).
 - `/embed/<slug>.js` - alias of the script, kept for older share links.
 
-The client portal's share page (`GET /api/client/share-links`) returns
-`widget_url` / `widget_code` (and the older `embed_url` / `embed_code`, now the
-same widget URL), plus the direct call link and social share URLs.
+The client portal's share page (`GET /api/client/share-links`) is signed-session
+only and returns `widget_url` / `widget_code` (and the older `embed_url` /
+`embed_code`, now the same widget URL), plus the direct call link and social share
+URLs. The public landing `#call` section and `/call/:slug` lobby use the same
+official widget/link; without a session they keep browser-local default state.
 
 ## Embed
 
@@ -47,4 +51,7 @@ Customisation with data attributes (all optional):
   the iframe and stops the timer.
 - Styles live on the injected elements and the widget's own `mzw-` classes, so
   the host page CSS does not reshape it.
+- Landing and call-lobby QR codes are generated locally with the vendored
+  `qrcode-generator` library (MIT, Kazuhiko Arase) in
+  `public/js/qrcode-generator.js`; no external QR image service is called.
 - Tests: `npm run test:widget` (runs the generated script against a DOM stub).

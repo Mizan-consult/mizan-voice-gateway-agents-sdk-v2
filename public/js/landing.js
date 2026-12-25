@@ -547,6 +547,290 @@ const L = {
   document.getElementById("guideCloseBtn").addEventListener("click", () => guideDialog.close());
   guideDialog.addEventListener("click", e => { if (e.target === guideDialog) guideDialog.close(); });
 
+
+  // Customer voice access: share links, QR, embed preview (local-only preview state)
+  const SHARE_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
+  const SHARE_DEFAULT_SLUG = "mizan-hq";
+  let widgetPos = "right";
+  const shareState = {
+    slug: SHARE_DEFAULT_SLUG,
+    tenantName: "",
+    callUrl: new URL(`/c/${SHARE_DEFAULT_SLUG}`, location.origin).href,
+    source: "tenant",
+    social: null
+  };
+
+  function shareSlugFromUrl(raw) {
+    try {
+      const url = new URL(raw, location.origin);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+      const parts = url.pathname.split("/").filter(Boolean);
+      if (parts.length !== 2 || parts[0] !== "c") return "";
+      const slug = parts[1].toLowerCase();
+      return SHARE_SLUG_RE.test(slug) ? slug : "";
+    } catch {
+      return "";
+    }
+  }
+  function normalizeShareSlug(raw) {
+    const value = String(raw || "").trim();
+    if (!value) return "";
+    if (SHARE_SLUG_RE.test(value.toLowerCase())) return value.toLowerCase();
+    return shareSlugFromUrl(value);
+  }
+  function buildShareCallUrl(slug) {
+    return new URL(`/c/${encodeURIComponent(slug)}`, location.origin).href;
+  }
+  function buildShareLobbyUrl(slug) {
+    return new URL(`/call/${encodeURIComponent(slug)}`, location.origin).href;
+  }
+  function safeShareUrl(raw) {
+    try {
+      const url = new URL(raw, location.origin);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    } catch {
+      return null;
+    }
+  }
+  function qrSvg(text, size = 200) {
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(text);
+      qr.make();
+      const n = qr.getModuleCount();
+      const quiet = 3;
+      const total = n + quiet * 2;
+      const cell = size / total;
+      let d = "";
+      for (let r = 0; r < n; r++) {
+        let run = 0;
+        for (let c = 0; c <= n; c++) {
+          if (c < n && qr.isDark(r, c)) run++;
+          else if (run > 0) {
+            const x = ((c - run + quiet) * cell).toFixed(2);
+            const y = ((r + quiet) * cell).toFixed(2);
+            d += `M${x} ${y}h${(run * cell).toFixed(2)}v${cell.toFixed(2)}h-${(run * cell).toFixed(2)}z`;
+            run = 0;
+          }
+        }
+      }
+      return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR code"><rect width="${size}" height="${size}" rx="10" fill="#ffffff"/><path d="${d}" fill="#133f32"/></svg>`;
+    } catch {
+      return '<div class="qr-fallback">QR unavailable</div>';
+    }
+  }
+  async function shareCopyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+  function showShareMsg(kind, html) {
+    const el = document.getElementById("landLinkMsg");
+    if (!el) return;
+    el.className = `lmsg show ${kind}`;
+    el.innerHTML = html;
+  }
+  function shareEmbedSnippet() {
+    return `<script src="${location.origin}/widget/${shareState.slug}.js" data-position="${widgetPos}" defer><\/script>`;
+  }
+  function applyOfficialWidgetSide(side) {
+    const left = side === "right" ? "auto" : "max(18px, env(safe-area-inset-left))";
+    const right = side === "right" ? "max(18px, env(safe-area-inset-right))" : "auto";
+    document.querySelectorAll(".mzw-btn").forEach(el => {
+      el.style.left = left;
+      el.style.right = right;
+    });
+    document.querySelectorAll(".mzw-panel").forEach(el => {
+      el.style.left = left === "auto" ? "auto" : "max(12px, env(safe-area-inset-left))";
+      el.style.right = side === "right" ? "max(12px, env(safe-area-inset-right))" : "auto";
+    });
+  }
+  function renderShare() {
+    const isAr = lang === "ar";
+    const badge = document.getElementById("landSourceBadge");
+    if (badge) {
+      const labels = {
+        tenant: ["صفحة المنشأة", "Business page", "live"],
+        live: ["من حسابك (مباشر)", "Live from account", "live"],
+        manual: ["معاينة محلية", "Local preview", "manual"]
+      };
+      const [arLabel, enLabel, cls] = labels[shareState.source] || labels.tenant;
+      badge.textContent = isAr ? arLabel : enLabel;
+      badge.className = `src-badge ${cls}`;
+    }
+    const activeUrl = document.getElementById("landActiveUrl");
+    if (activeUrl) activeUrl.textContent = shareState.callUrl;
+    const lobbyUrl = buildShareLobbyUrl(shareState.slug);
+    const lobbyBtn = document.getElementById("landLobbyBtn");
+    if (lobbyBtn) lobbyBtn.href = lobbyUrl;
+    const callLobbyBtn = document.getElementById("landCallLobbyBtn");
+    if (callLobbyBtn) callLobbyBtn.href = lobbyUrl;
+    document.querySelectorAll("[data-widget-call]").forEach(a => { a.href = shareState.callUrl; });
+    const slugBox = document.getElementById("landCallSlug");
+    if (slugBox) slugBox.textContent = `/c/${shareState.slug}`;
+    const qrBox = document.getElementById("landQrBox");
+    if (qrBox) qrBox.innerHTML = qrSvg(shareState.callUrl, 112);
+    const snippetBox = document.getElementById("embedSnippet");
+    if (snippetBox) snippetBox.textContent = shareEmbedSnippet();
+    const codeTag = document.getElementById("embedCodeTag");
+    if (codeTag) codeTag.textContent = `/widget/${shareState.slug}.js`;
+    const stage = document.getElementById("stageBubble");
+    if (stage) stage.dataset.side = widgetPos;
+    document.querySelectorAll("[data-widget-pos]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.widgetPos === widgetPos));
+    });
+    const socialWrap = document.getElementById("landSocialRow");
+    if (socialWrap) {
+      const encoded = encodeURIComponent(shareState.callUrl);
+      const links = [
+        { label: isAr ? "واتساب" : "WhatsApp", url: safeShareUrl(shareState.social?.whatsapp) || `https://wa.me/?text=${encoded}` },
+        { label: isAr ? "تيليجرام" : "Telegram", url: safeShareUrl(shareState.social?.telegram) || `https://t.me/share/url?url=${encoded}` }
+      ];
+      const facebook = safeShareUrl(shareState.social?.facebook);
+      if (facebook) links.push({ label: "Facebook", url: facebook });
+      socialWrap.innerHTML = links.map(link =>
+        `<a class="btn btn-sm" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`
+      ).join("");
+    }
+    const input = document.getElementById("landUrlInput");
+    if (input && document.activeElement !== input && shareState.source !== "tenant") {
+      input.value = shareState.callUrl;
+    }
+  }
+  function applyShareSlug(slug, source, tenantName) {
+    if (!SHARE_SLUG_RE.test(slug)) return false;
+    shareState.slug = slug;
+    shareState.callUrl = buildShareCallUrl(slug);
+    shareState.source = source;
+    if (tenantName && String(tenantName).trim()) shareState.tenantName = String(tenantName).trim();
+    renderShare();
+    return true;
+  }
+  function openMizanWidget() {
+    if (shareState.slug !== "mizan-hq") return false;
+    const launcher = document.querySelector('[data-mizan-widget="mizan-hq"]');
+    if (!launcher) return false;
+    const panel = document.querySelector(".mzw-panel");
+    if (panel && !panel.hidden) return true;
+    launcher.click();
+    return true;
+  }
+  function resetSharePreview() {
+    shareState.social = null;
+    applyShareSlug(SHARE_DEFAULT_SLUG, "tenant", "");
+    const input = document.getElementById("landUrlInput");
+    if (input) input.value = "";
+  }
+
+  document.getElementById("headerCallBtn")?.addEventListener("click", event => {
+    if (openMizanWidget()) event.preventDefault();
+  });
+  document.getElementById("home-voice-demo")?.addEventListener("click", event => {
+    if (openMizanWidget()) event.preventDefault();
+  });
+  document.getElementById("openLiveWidgetBtn")?.addEventListener("click", () => {
+    if (!openMizanWidget()) window.open(shareState.callUrl, "_blank", "noopener,noreferrer");
+  });
+  document.querySelectorAll("[data-widget-pos]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      widgetPos = btn.dataset.widgetPos === "left" ? "left" : "right";
+      applyOfficialWidgetSide(widgetPos);
+      renderShare();
+    });
+  });
+  document.getElementById("landFetchLiveBtn")?.addEventListener("click", async event => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/client/share-links", {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/json" }
+      });
+      if (res.status === 401 || res.status === 403) {
+        showShareMsg("warn", lang === "ar"
+          ? `هذه الميزة تحتاج تسجيل الدخول (HTTP ${res.status}). <a href="/login" style="font-weight:700;text-decoration:underline">سجّل الدخول</a> ثم أعد المحاولة، أو الصق رابط منشأتك بالأسفل.`
+          : `This needs sign-in (HTTP ${res.status}). <a href="/login" style="font-weight:700;text-decoration:underline">Sign in</a> and retry, or paste your business link below.`);
+        return;
+      }
+      if (!res.ok) {
+        showShareMsg("err", lang === "ar" ? `تعذّر الجلب من الخادم (HTTP ${res.status}).` : `Server fetch failed (HTTP ${res.status}).`);
+        return;
+      }
+      let data;
+      try { data = await res.json(); } catch {
+        showShareMsg("err", lang === "ar" ? "استجابة غير صالحة من الخادم." : "Invalid server response.");
+        return;
+      }
+      const slug = shareSlugFromUrl(data?.call_url);
+      if (!slug) {
+        showShareMsg("err", lang === "ar" ? "لم يُرجع الخادم رابط منشأة صالحًا." : "The server did not return a valid business link.");
+        return;
+      }
+      shareState.social = data.social && typeof data.social === "object" ? data.social : null;
+      applyShareSlug(slug, "live", data.tenant_name);
+      showShareMsg("ok", lang === "ar"
+        ? `تم جلب رابط المنشأة${data.tenant_name ? ` (${esc(data.tenant_name)})` : ""} وتحديث المعاينات.`
+        : `Fetched the business link${data.tenant_name ? ` (${esc(data.tenant_name)})` : ""} and updated the previews.`);
+    } catch {
+      showShareMsg("err", lang === "ar" ? "تعذّر الوصول إلى /api/client/share-links." : "Could not reach /api/client/share-links.");
+    } finally {
+      btn.disabled = false;
+      renderShare();
+    }
+  });
+  document.getElementById("landSaveUrlBtn")?.addEventListener("click", () => {
+    const input = document.getElementById("landUrlInput");
+    const slug = normalizeShareSlug(input?.value);
+    if (!slug) {
+      showShareMsg("err", lang === "ar"
+        ? "صيغة غير صالحة. الصق رابطًا ينتهي بـ /c/&lt;slug&gt; أو معرّف منشأة فقط."
+        : "Invalid format. Paste a link ending in /c/&lt;slug&gt; or a tenant slug only.");
+      return;
+    }
+    shareState.social = null;
+    applyShareSlug(slug, "manual", "");
+    showShareMsg("ok", lang === "ar"
+      ? "تم تحديث معاينة الرابط والودجت ورمز QR في هذا المتصفح فقط."
+      : "Updated the link, widget and QR previews in this browser only.");
+  });
+  document.getElementById("landUrlInput")?.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      document.getElementById("landSaveUrlBtn")?.click();
+    }
+  });
+  document.getElementById("landResetUrlBtn")?.addEventListener("click", () => {
+    resetSharePreview();
+    showShareMsg("warn", lang === "ar" ? "عُدنا إلى رابط المنشأة الافتراضي." : "Restored the default business link.");
+  });
+  document.getElementById("copyEmbedBtn")?.addEventListener("click", async () => {
+    try {
+      await shareCopyText(shareEmbedSnippet());
+      showShareMsg("ok", lang === "ar" ? "تم نسخ كود التضمين ✓" : "Embed code copied ✓");
+    } catch {
+      showShareMsg("err", lang === "ar" ? "تعذّر النسخ — انسخ الكود يدويًا." : "Copy failed — copy the code manually.");
+    }
+  });
+  document.getElementById("copyCallUrlBtn")?.addEventListener("click", async () => {
+    try {
+      await shareCopyText(shareState.callUrl);
+      showShareMsg("ok", lang === "ar" ? "تم نسخ رابط الاتصال ✓" : "Call link copied ✓");
+    } catch {
+      showShareMsg("err", lang === "ar" ? "تعذّر النسخ — انسخ الرابط يدويًا." : "Copy failed — copy the link manually.");
+    }
+  });
+
   // Language & theme
   const i18nNodes = Array.from(document.querySelectorAll("[data-en]")).map(el => ({ el, ar: el.innerHTML, en: el.dataset.en }));
   const ariaNodes = Array.from(document.querySelectorAll("[data-en-aria]")).map(el => ({ el, ar: el.getAttribute("aria-label") || "", en: el.dataset.enAria }));
@@ -563,7 +847,7 @@ const L = {
     document.getElementById("langToggle").setAttribute("aria-label", lang === "ar" ? "Switch to English" : "التبديل إلى العربية");
     document.getElementById("statusSearch").placeholder = lang === "ar" ? "ابحث في الحالات (succeeded, review, حجز…)" : "Search statuses (succeeded, review, booking…)";
     document.title = lang === "ar" ? "ميزان — مساحة عمليات تعرف الحقيقة وتثبتها بالإيصال | Mizan Consult" : "Mizan — Operations workspace built on verified truth | Mizan Consult";
-    renderHero(); renderInv(); renderStatuses();
+    renderHero(); renderInv(); renderStatuses(); renderShare();
   }
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", theme);
