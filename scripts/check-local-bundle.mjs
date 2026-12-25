@@ -15,7 +15,7 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 [vars]
 ENVIRONMENT = "staging"
-MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
+MIZAN_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
 VOICE_WS_BASE = "wss://mizan-local-bundle-staging.example.workers.dev"
 PRIMARY_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 FALLBACK_LLM = "@cf/google/gemma-4-26b-a4b-it"

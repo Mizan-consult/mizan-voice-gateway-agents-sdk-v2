@@ -8,7 +8,8 @@ This document replaces the previous `SPRINT_LOG.md` (renamed; see git history).
 
 | Surface | WorkBuddy reference | Local replica | Implementation |
 |---|---|---|---|
-| Public landing (AR/RTL + EN) | <https://www.workbuddy.ai/space/d/NU0gydpBbc5ZSQmTeEzxFq> | [`docs/design/workbuddy/mizan-landing.html`](docs/design/workbuddy/mizan-landing.html) | `public/index.html`, `public/css/site.css` |
+| Public landing (AR/RTL + EN) | <https://www.workbuddy.ai/space/d/NU0gydpBbc5ZSQmTeEzxFq> | [`docs/design/workbuddy/mizan-landing.html`](docs/design/workbuddy/mizan-landing.html) | `public/index.html`, `public/css/landing.css`, `public/js/landing.js` |
+| Visitor call lobby (AR/RTL + EN) | New WorkBuddy export (2026-12-25) | [`docs/design/workbuddy/mizan-call.html`](docs/design/workbuddy/mizan-call.html) | `src/lib/call-lobby-page.ts`, `public/css/call-lobby.css`, `public/js/call-lobby.js` |
 | Workspace execution ledger (EN) | <https://www.workbuddy.ai/space/d/A58jOEE0SBCPeUm1eZBeXv> | [`docs/design/workbuddy/mizan-workspace.html`](docs/design/workbuddy/mizan-workspace.html) | `public/workspace.html`, `public/js/workspace-app.js`, `public/js/workspace-executions.js`, `public/css/workspace.css` |
 | Workspace conversation + ledger (AR/RTL + EN) | <https://www.workbuddy.ai/space/d/IRhuZliriwUtaNG50RbNWS> | [`docs/design/workbuddy/mizan-conversation.html`](docs/design/workbuddy/mizan-conversation.html) | `public/workspace.html`, `public/js/workspace-app.js`, `public/js/workspace-executions.js`, `public/css/workspace.css` |
 
@@ -54,6 +55,10 @@ Contract source of truth: [`src/lib/workspace-contract.ts`](src/lib/workspace-co
 | GET | `/api/client/workspace/contract` | Machine-readable contract descriptor |
 | GET | `/api/client/workspace/executions?kind=&before=&limit=` | Keyset-paginated projections |
 | GET | `/api/client/workspace/executions/<kind>:<source id>` | One execution plus its stored events |
+| GET | `/api/client/share-links` | Signed-session tenant call link, widget code, QR/social links (401 without a session) |
+| GET | `/call/:slug` | Public server-rendered pre-call lobby for a non-suspended tenant (404 otherwise) |
+| GET | `/c/:slug` | Public voice call page (existing runtime) |
+| GET | `/widget/:slug.js` | Official embeddable floating call widget for the tenant |
 
 ### Statuses (10, fixed meaning across all sources)
 
@@ -149,6 +154,14 @@ projection over it.
 - Five receipt kinds guide dialog.
 - Declared limits from day one (see §7).
 - Bilingual content, theme persistence, dialogs; no production writes.
+- Customer voice access (`#call`): active `call_url`, official widget embed code, direct/pre-call links, locally generated QR, social share links, and a browser-local owner preview. The official `/widget/<slug>.js` script is used instead of a second mock widget; QR generation is local (`qrcode-generator`, MIT) rather than an external image API.
+
+### Visitor call lobby (`/call/:slug`)
+
+- Server-rendered per tenant from `resolveTenant`; suspended or unknown slugs return a 404 page. `/call` redirects to `/call/mizan-hq`.
+- Voice launch targets the real `/c/:slug` call page; microphone check is an optional local browser test that never records or uploads audio.
+- QR and share links target the same tenant call page. Signed-in staff can fetch their own link from `GET /api/client/share-links`; manual input accepts only a tenant slug or `/c/<slug>` link and never creates an external redirect target.
+- The owner preview updates only the current browser view; it does not write tenant configuration or persist cross-tenant state.
 
 ### Workspace execution ledger (`mizan-workspace.html`)
 
