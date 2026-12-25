@@ -225,3 +225,12 @@ application with the same tokens and primitives:
   claimed, and the control is absent when the reference says email is
   unsupported.
 - No client-side call recording or caller microphone storage.
+
+## Design references
+
+- [`design/README.md`](design/README.md) indexes the three WorkBuddy design
+  references replicated under `docs/design/workbuddy/` (landing, workspace
+  execution ledger, conversation + ledger).
+- [`../design-contracts.md`](../design-contracts.md) holds the canonical
+  `mizan.workspace.v1` contract, statuses, receipt kinds, invariants, declared
+  limits and design tokens shared by the prototypes and this UI.

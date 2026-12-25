@@ -564,12 +564,15 @@ export async function executeRun(env: WorkspaceEnv, runId: string, outerSignal?:
 
     let text = "";
     let parts = 0;
+    let finishReason: string | null = null;
     for await (const part of result.fullStream) {
       if (controller.signal.aborted) break;
       if (part.type === "text-delta") {
         text += part.text;
         await env.DB.prepare(`UPDATE workspace_messages SET body = ?, updated_at = unixepoch() WHERE id = ?`).bind(text, assistantId).run();
         await emit("message.delta", { message_id: assistantId, text: part.text });
+      } else if (part.type === "finish") {
+        finishReason = part.finishReason ?? null;
       } else if (part.type === "tool-call") {
         await emit("tool.started", { tool: part.toolName, tool_call_id: part.toolCallId });
       } else if (part.type === "tool-result") {
@@ -586,6 +589,12 @@ export async function executeRun(env: WorkspaceEnv, runId: string, outerSignal?:
       }
     }
 
+    if (finishReason === "length") {
+      await env.DB.prepare("UPDATE workspace_messages SET state = 'failed', updated_at = unixepoch() WHERE id = ?").bind(assistantId).run();
+      await emit("run.failed", { run_id: runId, code: "output_truncated", message_id: assistantId });
+      await finalizeRun(env, runId, "failed", "output_truncated");
+      return;
+    }
     const tools = turn.tools;
     if (tools.taskProposal) await emit("task.proposed", { ...tools.taskProposal });
     if (tools.outboundProposal) await emit("outbound.proposed", { id: tools.outboundProposal.id ?? null, channel: "outbound" });
