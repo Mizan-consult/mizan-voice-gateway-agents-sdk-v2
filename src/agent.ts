@@ -1054,8 +1054,11 @@ export class MizanVoiceAgent extends Agent<Env> {
     let llmMs: number | null = null;
     let formInstructionId: string | undefined;
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
+    const primaryStreamProvider = resolveProviderOrder(this.env)[0];
     const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
-      (!!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt) && this.tenantIndustry === "general" &&
+      !isLibraryOnly(this.env) &&
+      !(primaryStreamProvider === "google" && Date.now() < this.googleRetryAt) &&
+      this.tenantIndustry === "general" &&
       (!this.cmSession.intent || this.cmSession.intent === "inquiry") && !actionSpec?.action && !this.contactPending &&
       !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
     const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
@@ -1513,8 +1516,9 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
       const googleKey = this.env.GOOGLE_TTS_API_KEY?.trim() ?? "";
       const elevenKey = elevenLabsTtsKey(this.env);
+      const providerOrder = resolveProviderOrder(this.env);
       const googleFirst = Boolean(googleKey) &&
-        (streamOnly || (!isLibraryOnly(this.env) && resolveProviderOrder(this.env)[0] === "google"));
+        (streamOnly || (!isLibraryOnly(this.env) && providerOrder[0] === "google"));
       const preferredModel = this.env.GOOGLE_TTS_STREAM_MODEL?.trim() || DEFAULT_GOOGLE_TTS_MODEL;
       const elevenConfig = streamOnly && elevenKey && this.elevenLabsConfig?.voice_id
         ? { ...this.elevenLabsConfig, model_id: this.env.ELEVENLABS_MODEL?.trim() || "eleven_v4" }
@@ -1526,30 +1530,32 @@ export class MizanVoiceAgent extends Agent<Env> {
       const gradiumKey = this.env.GRADIUM_API_KEY?.trim() ?? "";
       const gradiumVoice = gradiumVoiceId(this.env);
       const gradiumModel = this.env.GRADIUM_MODEL?.trim() || GRADIUM_DEFAULT_MODEL;
-      const gradiumFirst = Boolean(gradiumKey && gradiumVoice) && resolveProviderOrder(this.env)[0] === "gradium";
-      if (gradiumFirst && streamOnly) {
-        attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      if (streamOnly && chirp) {
-        attempts.push({ provider: "google", model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
-      }
-      if (googleFirst && (!elevenConfig || Date.now() >= this.googleRetryAt)) {
-        attempts.push({ provider: "google", model: preferredModel,
-          startupMs: streamOnly ? PRIMARY_STREAM_TIMEOUT_MS : GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      if (elevenConfig) {
-        attempts.push({ provider: "elevenlabs", model: elevenConfig.model_id,
-          startupMs: ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      // Gradium as the configured fallback, before retrying Google's other model.
-      if (!gradiumFirst && streamOnly && gradiumKey && gradiumVoice) {
-        attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      // Try a supported alternate model after the independent provider. Keep a fallback
-      // even if ElevenLabs has no usable credentials or configured voice.
-      if (streamOnly && googleFirst) {
-        const model = preferredModel === FALLBACK_GOOGLE_TTS_MODEL ? DEFAULT_GOOGLE_TTS_MODEL : FALLBACK_GOOGLE_TTS_MODEL;
-        attempts.push({ provider: "google", model, startupMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
+      // Follow the configured provider priority (ElevenLabs, then Google, then
+      // Gradium by default). Keep Google's alternate model adjacent so it is
+      // tried before moving on to the next provider.
+      for (const provider of providerOrder) {
+        if (provider === "elevenlabs") {
+          if (elevenConfig) {
+            attempts.push({ provider, model: elevenConfig.model_id, startupMs: ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS });
+          }
+        } else if (provider === "google") {
+          if (!googleFirst) continue;
+          if (streamOnly && chirp) {
+            attempts.push({ provider, model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
+          }
+          if (Date.now() >= this.googleRetryAt) {
+            attempts.push({ provider, model: preferredModel,
+              startupMs: streamOnly ? PRIMARY_STREAM_TIMEOUT_MS : GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
+          }
+          if (streamOnly) {
+            const model = preferredModel === FALLBACK_GOOGLE_TTS_MODEL ? DEFAULT_GOOGLE_TTS_MODEL : FALLBACK_GOOGLE_TTS_MODEL;
+            attempts.push({ provider, model, startupMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
+          }
+        } else if (provider === "gradium") {
+          if (streamOnly && gradiumKey && gradiumVoice) {
+            attempts.push({ provider, model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
+          }
+        }
       }
 
       let sentChunks = 0;
@@ -1698,10 +1704,9 @@ export class MizanVoiceAgent extends Agent<Env> {
   }
 
   private async synthesizeAgentSpeech(text: string, afterGoogleStream = false) {
-    const googlePrimary = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
-      resolveProviderOrder(this.env)[0] === "google";
-    // Library clips are not allowed to preempt Google when Google is available.
-    if (!googlePrimary || afterGoogleStream || isLibraryOnly(this.env)) {
+    const cloudPrimary = !isLibraryOnly(this.env);
+    // Library clips are not allowed to preempt the configured cloud provider.
+    if (!cloudPrimary || afterGoogleStream) {
       const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
       if (libraryClip) {
         console.info("TTS provider result", {
@@ -1715,10 +1720,13 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
     if (isLibraryOnly(this.env)) return null;
     const config = this.elevenLabsConfig;
-    if (!googlePrimary && !config?.voice_id) throw new Error("HQ voice config is unavailable");
+    const elevenLabsReady = Boolean(elevenLabsTtsKey(this.env) && config?.voice_id);
+    const otherCloudReady = Boolean(this.env.GOOGLE_TTS_API_KEY?.trim()) ||
+      Boolean(this.env.GRADIUM_API_KEY?.trim() && gradiumVoiceId(this.env));
+    if (!elevenLabsReady && !otherCloudReady) throw new Error("HQ voice config is unavailable");
     const result = await synthesizeSpeech(
       {
-        ELEVENLABS_TTS_ENABLED: this.env.ELEVENLABS_TTS_ENABLED,
+        ELEVENLABS_TTS_ENABLED: elevenLabsReady ? this.env.ELEVENLABS_TTS_ENABLED : "false",
         ELEVENLABS_TTS_KEY: this.env.ELEVENLABS_TTS_KEY,
         ELEVENLABS_API_KEY: this.env.ELEVENLABS_API_KEY,
         GOOGLE_TTS_API_KEY: this.env.GOOGLE_TTS_API_KEY,

@@ -11,6 +11,7 @@ import {
   metaIdentity, providerIs, telegramMessage, telegramToken, type CustomerProvider,
 } from './providers';
 import { receivePersonalTelegram } from '../telegram-personal';
+import { whatsappReadiness } from './whatsapp-readiness';
 
 interface ChannelsEnv extends CustomerEnv { TELEGRAM_BOT_TOKEN?: string }
 
@@ -91,7 +92,8 @@ export async function customerMessagingApi(request: Request, env: ChannelsEnv, u
   const pathname = url.pathname;
   if (pathname !== '/api/client/channels' && !pathname.startsWith('/api/client/channels/') &&
       pathname !== '/api/client/inbox' && !pathname.startsWith('/api/client/inbox/')) return null;
-  if (!customerInboxEnabled(env)) {
+  const readinessRequest = pathname === '/api/client/channels/whatsapp/readiness' && request.method === 'GET';
+  if (!customerInboxEnabled(env) && !readinessRequest) {
     if (request.method === 'GET' && pathname === '/api/client/channels') {
       return accountJson({ channels: CUSTOMER_PROVIDERS.map(provider => ({ provider, enabled: false, state: 'disconnected' })) });
     }
@@ -100,6 +102,21 @@ export async function customerMessagingApi(request: Request, env: ChannelsEnv, u
 
   await channelAdmin(env.DB, user);
   const tenant = user.tenantSlug;
+  if (readinessRequest) {
+    const channels = await customerChannelStatus(env, tenant);
+    const whatsapp = channels.find(channel => channel.provider === 'whatsapp');
+    const subscription = await tenantSubscriptionAccess(env.DB, tenant);
+    return accountJson(whatsappReadiness({
+      platformEnabled: enabledChannel(env, 'whatsapp'),
+      webhookOrigin: env.MIZAN_ACCOUNT_ORIGIN,
+      verifyTokenConfigured: !!env.WHATSAPP_VERIFY_TOKEN,
+      subscriptionAllowed: subscription.customerMessagingAllowed,
+      channel: whatsapp ? {
+        state: whatsapp.state, hasCredential: whatsapp.hasCredential,
+        tested: whatsapp.tested, label: whatsapp.label,
+      } : null,
+    }));
+  }
   if (pathname === '/api/client/channels' && request.method === 'GET') return accountJson({ channels: (await customerChannelStatus(env, tenant)).map(({ hasCredential, ...channel }) => channel) });
   if (pathname === '/api/client/inbox' && request.method === 'GET') return accountJson({ messages: await customerInbox(env, tenant, url) });
 
