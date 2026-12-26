@@ -4,7 +4,12 @@ export const MAX_CALL_SECONDS = 25 * 60;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const enc = new TextEncoder();
 const b64 = (data: Uint8Array) => btoa(String.fromCharCode(...data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const unb64 = (data: string) => Uint8Array.from(atob(data.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const unb64 = (data: string) => {
+  if (!/^[A-Za-z0-9_-]+$/u.test(data)) throw new Error('Invalid base64url');
+  const bytes = Uint8Array.from(atob(data.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  if (b64(bytes) !== data) throw new Error('Non-canonical base64url');
+  return bytes;
+};
 async function key(secret: string) {
   if (!secret || secret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters');
   return crypto.subtle.importKey('raw', enc.encode(secret), {name:'HMAC', hash:'SHA-256'}, false, ['sign','verify']);

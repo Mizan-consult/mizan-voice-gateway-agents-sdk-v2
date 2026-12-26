@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>اتصل بميزان — مكالمة صوتية مباشرة</title>
+  <meta name="description" content="اتصل بميزان صوتيًا، افحص الميكروفون، وافتح صفحة المكالمة الرسمية للمنشأة.">
+  <link rel="icon" href="/brand/mizan-mark.webp" type="image/webp">
+  <link rel="stylesheet" href="/css/call-lobby.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">تخطي إلى المحتوى الرئيسي</a>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Mizan Consult">
+      <span class="brand-mark" aria-hidden="true">م</span>
+      <span><strong>ميزان</strong><small>الاتصال الصوتي</small></span>
+    </a>
+    <div class="header-actions">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="تبديل المظهر">◐</button>
+      <button class="icon-btn" id="lang-toggle" type="button" aria-label="Switch language">EN</button>
+    </div>
+  </header>
+
+  <main id="main" class="page">
+    <div class="lobby-grid">
+      <section class="hero-card" aria-labelledby="call-title">
+        <span class="eyebrow" data-i18n="eyebrow">مساعد صوتي · بالعربية المصرية والإنجليزية</span>
+        <div class="caller">
+          <span class="orb" aria-hidden="true">م</span>
+          <div><small data-i18n="calling">أنت تتصل بـ</small><strong id="tenant-name" data-i18n="mizan">مساعد ميزان الصوتي</strong></div>
+        </div>
+        <h1 id="call-title" data-i18n="title">اتحدّث مع ميزان صوتيًا. من غير تطبيق.</h1>
+        <p data-i18n="lead">اسأل عن الخدمات والأسعار والمواعيد، أو اطلب حجزًا. ميزان يرد من معرفة المنشأة ويقول بوضوح ما هو مؤكد وما يحتاج مراجعة.</p>
+        <div class="source-pill" id="source-pill" data-i18n="sample">رابط تجريبي حتى ربط منشأة حقيقية</div>
+        <a class="call-button" id="start-call" href="/c/mizan-hq" target="_blank" rel="noopener">
+          <span aria-hidden="true">●</span>
+          <span data-i18n="start">ابدأ المكالمة الصوتية</span>
+        </a>
+        <div class="call-actions">
+          <button class="btn" id="copy-link" type="button" data-i18n="copy">نسخ رابط الاتصال</button>
+          <button class="btn" id="share-link" type="button" data-i18n="share">مشاركة</button>
+        </div>
+        <div class="privacy"><strong data-i18n="privacyTitle">الخصوصية افتراضيًا</strong><span data-i18n="privacy">صوت المتصل لا يُحفظ. أرشفة صوت ميزان الصادر اختيارية ومتوقفة افتراضيًا.</span></div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card" aria-labelledby="mic-title">
+          <h2 id="mic-title" data-i18n="micTitle">افحص الميكروفون قبل الاتصال</h2>
+          <p data-i18n="micLead">اختبار اختياري داخل المتصفح. لا يبدأ مكالمة ولا يرفع أو يسجل الصوت.</p>
+          <div class="meter" id="mic-meter" aria-hidden="true"></div>
+          <p class="mic-status" id="mic-status" role="status" data-i18n="micReady">لم يتم فحص الميكروفون بعد.</p>
+          <div class="button-row">
+            <button class="btn primary" id="mic-start" type="button" data-i18n="micStart">افحص الميكروفون</button>
+            <button class="btn" id="mic-stop" type="button" disabled data-i18n="micStop">إيقاف الفحص</button>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="setup-title">
+          <h2 id="setup-title" data-i18n="setupTitle">اربط المنشأة بهذه الصفحة</h2>
+          <p data-i18n="setupLead">سجّل الدخول في البوابة لجلب رابط المنشأة، أو الصق call_url أو معرّف المنشأة يدويًا.</p>
+          <label for="call-url"><span data-i18n="linkLabel">رابط المكالمة أو معرّف المنشأة</span></label>
+          <input id="call-url" dir="ltr" type="text" placeholder="https://.../c/tenant">
+          <div class="button-row">
+            <button class="btn primary" id="save-link" type="button" data-i18n="save">حفظ الرابط</button>
+            <button class="btn" id="fetch-link" type="button" data-i18n="fetch">جلب من البوابة</button>
+          </div>
+          <div class="setup-message" id="setup-message" role="status" aria-live="polite"></div>
+        </section>
+      </aside>
+    </div>
+
+    <section class="trust-grid" aria-label="ملخص الثقة">
+      <article><strong data-i18n="dialect">يفهم لك بالعربية المصرية</strong><p data-i18n="dialectText">يتنقل بين المصرية والإنجليزية حسب ما يتحدث به الزائر.</p></article>
+      <article><strong data-i18n="truth">التأكيد يعني تأكيدًا فعليًا</strong><p data-i18n="truthText">الحجز يُسمى مؤكدًا فقط بعد تحقيقه من النظام.</p></article>
+      <article><strong data-i18n="handoff">يعرف متى يحوّل للبشر</strong><p data-i18n="handoffText">إذا تعذر التحقق، يقول ذلك ولا يختلق إجابة.</p></article>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/js/call-lobby.js" defer></script>
+</body>
+</html>

@@ -44,6 +44,7 @@
 .app-brand-name span { color: var(--ws-muted); font-weight: 500; }
 .app-top-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; }
 .app-menu { display: none; }
+#contract-chip { font-family: var(--ws-mono); font-size: var(--ws-text-2xs); direction: ltr; }
 
 .app-body { display: grid; grid-template-columns: 296px minmax(0, 1fr); min-height: 0; }
 
