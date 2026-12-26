@@ -144,6 +144,8 @@ test('workspace CSS keeps logical RTL/LTR properties, mobile layout, focus-visib
   assert.match(css, /border-inline-start:/u);
   assert.match(css, /@media \(max-width: 640px\)/u);
   assert.match(css, /@media \(max-width: 900px\)/u);
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*?#tenant-badge,[\s\S]*?#contract-chip \{ display: none; \}/u);
+  assert.match(css, /@media \(hover: none\) and \(pointer: coarse\)[\s\S]*?\.app-topbar \.ws-btn,[\s\S]*?\.app-brand \{ min-height: 44px; \}/u);
   assert.match(css, /@media \(hover: none\) and \(pointer: coarse\)[\s\S]*?min-height: 44px/u);
   assert.match(css, /:focus-visible/u);
   assert.match(css, /\.workspace-app \[hidden\] \{ display: none !important; \}/u);

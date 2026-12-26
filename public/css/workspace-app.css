@@ -435,6 +435,12 @@
 }
 
 @media (max-width: 640px) {
+  .app-topbar { gap: 4px; padding-inline: 8px; }
+  .app-brand { gap: 6px; font-size: var(--ws-text-md); }
+  .app-brand-name span { display: none; }
+  .app-top-actions { gap: 2px; flex-wrap: nowrap; }
+  #tenant-badge,
+  #contract-chip { display: none; }
   .search-form { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
   .kv dt { margin-block-start: 8px; font-size: var(--ws-text-2xs); }
@@ -446,6 +452,8 @@
 }
 
 @media (hover: none) and (pointer: coarse) {
+  .app-topbar .ws-btn,
+  .app-brand { min-height: 44px; }
   .app-nav button,
   .conversation-list button { min-height: 44px; }
   .field input, .field select, .field textarea, .composer textarea { min-height: 44px; }
