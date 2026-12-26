@@ -355,10 +355,14 @@ export function mapBookingExecution(row: BookingExecutionRow): WorkspaceExecutio
     ? workspaceReceipt("calendar_confirmation", String(row.external_id), "booking_operations.external_id",
       "The calendar provider returned this booking id. It is an external confirmation, not a Mizan promise.")
     : null;
-  const status: WorkspaceStatus = receipt ? "succeeded" : "uncertain";
+  const status: WorkspaceStatus = receipt ? "succeeded"
+    : row.status === "cancelled" ? "cancelled"
+      : row.status === "failed" ? "failed" : "uncertain";
   const semantics = receipt ? "The calendar provider confirmed the booking."
     : row.status === "confirmed" ? "Marked confirmed without a provider booking id; confirmation is unproven."
-      : "A booking attempt has no provider confirmation recorded. It may be in flight or ambiguous; reconcile before retrying.";
+      : row.status === "cancelled" ? "A verified resolution says this booking was withdrawn; no external booking is asserted."
+        : row.status === "failed" ? "A verified resolution says this booking failed; no external booking is asserted."
+          : "A booking attempt has no provider confirmation recorded. It may be in flight or ambiguous; reconcile before retrying.";
   return execution({
     tenantScope: row.tenant_slug, kind: "booking", sourceId: row.idempotency_key,
     nativeStatus: row.status, statusSource: "booking_operations.status", status, semantics, receipt,

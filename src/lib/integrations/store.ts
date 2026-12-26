@@ -3,6 +3,7 @@
 // encrypted payload carries a tenant/provider binding, and the provider's own
 // account_id is recorded separately and is uniquely owned by one tenant.
 import { encryptPII, decryptPII } from '../crypto';
+import { ACTION_LEASE_SECONDS, recordExternalAttempt } from './attempts';
 import { IntegrationError, type IntegrationProviderId } from './types';
 
 export interface IntegrationStoreEnv {
@@ -42,9 +43,15 @@ export interface IntegrationActionRecord {
   idempotency_key: string;
   connection_revision: string;
   request_hash: string;
-  state: 'pending' | 'confirmed' | 'failed' | 'uncertain';
+  state: 'pending' | 'confirmed' | 'failed' | 'uncertain' | 'cancelled' | 'refunded';
   external_id: string | null;
   error_code: string | null;
+  attempt_count: number;
+  last_attempt_at: number | null;
+  lease_expires_at: number | null;
+  finalized_at: number | null;
+  resolved_by: string | null;
+  resolution_evidence: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -230,13 +237,22 @@ export async function claimIntegrationAction(
   }
   const existing = await getIntegrationAction(env, slug, provider, idempotencyKey);
   if (existing) return existingAction(env, existing, input);
+  const now = Math.floor(Date.now() / 1000);
+  // The claim (with its lease) is committed before the adapter sends anything.
   const inserted = await env.DB.prepare(`INSERT OR IGNORE INTO integration_actions(
-    tenant_slug,provider,operation,idempotency_key,connection_revision,request_hash,state
-  ) VALUES(?,?,?,?,?,?,'pending')`)
-    .bind(slug, provider, operation, idempotencyKey, connectionRevision, requestHash).run();
+    tenant_slug,provider,operation,idempotency_key,connection_revision,request_hash,state,
+    attempt_count,last_attempt_at,lease_expires_at,updated_at
+  ) VALUES(?,?,?,?,?,?,'pending',1,?,?,?)`)
+    .bind(slug, provider, operation, idempotencyKey, connectionRevision, requestHash,
+      now, now + ACTION_LEASE_SECONDS, now).run();
   const record = await getIntegrationAction(env, slug, provider, idempotencyKey);
   if (!record) throw new IntegrationError('action_claim_failed', 503);
-  if (inserted.meta.changes === 1) return { record, replayed: false };
+  if (inserted.meta.changes === 1) {
+    await recordExternalAttempt(env, {
+      tenantSlug: slug, source: 'integration', provider, key: idempotencyKey, state: 'requested',
+    });
+    return { record, replayed: false };
+  }
   return existingAction(env, record, input);
 }
 
@@ -252,13 +268,44 @@ async function existingAction(
     throw new IntegrationError('action_connection_changed', 409);
   }
   if (existing.state === 'failed') {
+    const now = Math.floor(Date.now() / 1000);
     const reopened = await env.DB.prepare(`UPDATE integration_actions
-      SET state='pending', error_code=NULL, external_id=NULL, updated_at=unixepoch()
+      SET state='pending', error_code=NULL, external_id=NULL, updated_at=?,
+          attempt_count=attempt_count+1, last_attempt_at=?, lease_expires_at=?
       WHERE tenant_slug=? AND provider=? AND idempotency_key=? AND state='failed'`)
-      .bind(input.tenantSlug, input.provider, input.idempotencyKey).run();
+      .bind(now, now, now + ACTION_LEASE_SECONDS, input.tenantSlug, input.provider, input.idempotencyKey).run();
     const record = await getIntegrationAction(env, input.tenantSlug, input.provider, input.idempotencyKey);
     if (!record) throw new IntegrationError('action_claim_failed', 503);
+    if (reopened.meta.changes === 1) {
+      await recordExternalAttempt(env, {
+        tenantSlug: input.tenantSlug, source: 'integration', provider: input.provider,
+        key: input.idempotencyKey, state: 'requested', evidence: 'retry after a definite provider failure',
+      });
+    }
     return { record, replayed: false, retried: reopened.meta.changes === 1 };
+  }
+  // A claim whose lease expired belongs to an interrupted worker. It is
+  // settled as uncertain (never replayed) before the caller sees it.
+  if (existing.state === 'pending' && existing.lease_expires_at !== null
+      && existing.lease_expires_at <= Math.floor(Date.now() / 1000)) {
+    const now = Math.floor(Date.now() / 1000);
+    const changed = await env.DB.prepare(`UPDATE integration_actions
+      SET state='uncertain',error_code='lease_expired',lease_expires_at=NULL,updated_at=?
+      WHERE tenant_slug=? AND provider=? AND idempotency_key=?
+        AND state='pending' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?`)
+      .bind(now, input.tenantSlug, input.provider, input.idempotencyKey, now).run();
+    if (changed.meta.changes === 1) {
+      await recordExternalAttempt(env, {
+        tenantSlug: input.tenantSlug, source: 'integration', provider: input.provider,
+        key: input.idempotencyKey, state: 'uncertain', errorCode: 'lease_expired',
+        evidence: 'worker claim expired without a recorded provider outcome; no automatic replay',
+      });
+      const recovered = await getIntegrationAction(env, input.tenantSlug, input.provider, input.idempotencyKey);
+      if (recovered) return { record: recovered, replayed: true };
+    }
+    // A concurrent recovery may have settled it between our read and CAS.
+    const current = await getIntegrationAction(env, input.tenantSlug, input.provider, input.idempotencyKey);
+    if (current) return { record: current, replayed: true };
   }
   return { record: existing, replayed: true };
 }
@@ -277,12 +324,19 @@ export async function completeIntegrationAction(
     throw new IntegrationError('invalid_external_id', 400);
   }
   const result = await env.DB.prepare(`UPDATE integration_actions
-    SET state=?, external_id=?, error_code=?, updated_at=unixepoch()
+    SET state=?, external_id=?, error_code=?, updated_at=unixepoch(), lease_expires_at=NULL,
+        finalized_at=CASE WHEN ? IN ('confirmed','failed') THEN unixepoch() ELSE finalized_at END
     WHERE tenant_slug=? AND provider=? AND idempotency_key=? AND connection_revision=? AND state='pending'`)
-    .bind(state, externalId, errorCode, slug, provider, idempotencyKey, connectionRevision).run();
+    .bind(state, externalId, errorCode, state, slug, provider, idempotencyKey, connectionRevision).run();
   const record = await getIntegrationAction(env, slug, provider, idempotencyKey);
   if (!record) throw new IntegrationError('action_not_found', 404);
-  if (result.meta.changes === 1) return record;
+  if (result.meta.changes === 1) {
+    await recordExternalAttempt(env, {
+      tenantSlug: slug, source: 'integration', provider, key: idempotencyKey,
+      state, providerRef: externalId, errorCode,
+    });
+    return record;
+  }
   if (record.state === state && record.external_id === externalId) return record;
   throw new IntegrationError('action_state_conflict', 409);
 }

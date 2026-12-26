@@ -1,0 +1,11 @@
+{
+  "name": "mizan",
+  "description": "Egyptian business calculators and read-only access to a Mizan tenant workspace from Claude.",
+  "version": "0.2.0",
+  "author": {
+    "name": "Mizan Consult"
+  },
+  "homepage": "https://mizanconsult.com",
+  "license": "UNLICENSED",
+  "keywords": ["mizan", "business", "crm", "knowledge", "egypt"]
+}

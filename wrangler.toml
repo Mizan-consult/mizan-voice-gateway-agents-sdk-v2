@@ -7,7 +7,7 @@
 # Architecture:
 #   - Deepgram Streaming STT (`wss://api.deepgram.com/v1/listen`, `nova-3`)
 #   - Workers AI LLM (Gemma 4 primary, PhoneLLM fallback)
-#   - Google streaming TTS with ElevenLabs and Google buffered fallback
+#   - ElevenLabs streaming TTS with Google then Gradium fallback
 #   - Queues for background work (`mizan-background`)
 #   - SQLite-backed DO (`MizanVoiceAgent`) for persistent conversation state
 # ============================================================================
@@ -82,7 +82,9 @@ ENTITLEMENTS_ENFORCED = "true"
 META_GRAPH_VERSION = "v27.0"
 WHATSAPP_TENANT = "mizan-hq"
 WHATSAPP_PHONE_ID = "1500769083116474"
-MIZAN_VOICE_ID = "2DkHmQavK9V2UzTYrMYT"
+# Voice used by Mizan HQ/global defaults. This explicit override takes priority
+# over saved D1/KV voice selections; update it here to choose another voice.
+MIZAN_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
 # Host the public voice page opens its WebSocket against (/c/<slug> builds
 # `${WS_BASE}/agents/mizan-voice-agent/<slug>`). Must be a hostname that resolves
 # and that this worker actually answers on /agents/*.
@@ -112,17 +114,19 @@ FALLBACK_LLM = "@cf/daily-co/phonellm-mini-alpha-2"
 DEEPGRAM_LANGUAGE = "multi"
 TTS_STREAM_ONLY = "true"
 VOICE_STREAM_FIRST_SENTENCE = "true"
-ELEVENLABS_TTS_ENABLED = "false"
+ELEVENLABS_TTS_ENABLED = "true"
+# Streaming model for ElevenLabs TTS: eleven_v4 uses the HTTP stream;
+# eleven_v4_turbo uses the Text-to-Dialogue WebSocket.
+ELEVENLABS_MODEL = "eleven_v4"
 # Gradium cloud voice. Mizan's voice is Egyptian Arabic; any ar-eg voice from the
 # live catalog may replace this ID (GET https://api.gradium.ai/api/voices/?include_catalog=true&language=ar).
 # The product has no gender identity, so the voice is swappable within ar-eg.
 # GRADIUM_API_KEY is a Worker secret, never a value here.
 GRADIUM_VOICE_ID = "OBGuDWadgJGq6KaG"
-# Google TTS (Gemini TTS via AI Studio key) is the primary voice provider.
-# Gradium remains the first fallback; ElevenLabs stays available when enabled.
+# Voice priority: ElevenLabs first, Google second, Gradium third.
 # GOOGLE_TTS_API_KEY and GRADIUM_API_KEY are Worker secrets, never values here.
-TTS_PROVIDER = "google"
-TTS_FALLBACK_PROVIDER = "gradium"
+TTS_PROVIDER = "elevenlabs"
+TTS_FALLBACK_PROVIDER = "google"
 GOOGLE_TTS_STREAM_MODEL = "gemini-3.8-flash-lite-tts"
 LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
 
@@ -245,7 +249,7 @@ head_sampling_rate = 1
 #   SESSION_SECRET       — HMAC-SHA256 session token signing
 #   CONTACT_ENC_KEY      — 256-bit AES-GCM key for patient PII
 #   ADMIN_PASSKEY_HASH   — Super Admin passkey gate
-#   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice ID 2DkHmQavK9V2UzTYrMYT)
+#   ELEVENLABS_TTS_KEY   — ElevenLabs TTS API key (voice configured by MIZAN_VOICE_ID)
 #   GOOGLE_TTS_API_KEY  — Gemini speech synthesis API key
 #   GRADIUM_API_KEY     — Gradium cloud voice key; stays in the Worker, never on Android
 #   MIZAN_HUB_CLIENT_SECRET — AI Hub OAuth client secret for central sign-in

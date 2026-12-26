@@ -280,8 +280,12 @@ export function detectNonEgyptian(text: string): string[] {
   const normalized = norm(raw);
   const found = new Set<string>();
 
+  // Whole phrases, not substrings: "أهلاً" must not read as the Levantine
+  // "هلأ" (now). Arabic letters have no \b, so use the same letter
+  // lookarounds as the rest of this file.
   for (const marker of NON_EGYPTIAN_PHRASES) {
-    if (raw.includes(marker) || normalized.includes(norm(marker))) {
+    const escaped = norm(marker).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    if (new RegExp(`${L}${escaped}${R}`, "u").test(normalized)) {
       found.add(marker);
     }
   }
@@ -415,6 +419,20 @@ export function guardUnconfirmedActionClaim(
     /(?:تم\s+(?:تسجيل|تأكيد|حجز)|اتسجل(?:ت|ك)?|اتحجز(?:لك|ت)?|(?:سجلت|حجزت|أكدت)\s*لك|(?:سجلت|سجلنا|اتسجل)\s+(?:الطلب|طلبك)|(?:سجلت|سجلنا|اتسجلت?)[،,.!؟\s]+(?:و?هنتواصل|و?هنكلم|و?حد هيتواصل)|أكدت\s+الحجز|الحجز\s+اتأكد)/u;
   const englishClaim = ENGLISH_BOOKING_CLAIM.test(cleaned) || /\b(?:(?:i(?: have|'ve|’ve)?|we(?: have|'ve|’ve)?) (?:registered|recorded|logged|scheduled|confirmed|created) your (?:request|ticket|complaint|callback)|your (?:request|ticket|complaint|callback) (?:is|was|has been) (?:registered|recorded|logged|scheduled|confirmed|created))\b/iu.test(cleaned);
   const english = opts.language === "en";
+
+  // A promise of future execution ("I'll do it and get back to you") is the same
+  // false claim one tense later: nothing was queued, so nothing will come back.
+  // Offer a proposal instead of an unkept promise.
+  const falsePromisePattern = /(?:هنفذ|هعمل|هجهز|هبعت|هكلم|هتصل|هحجز|هتابع|هرد)[^.!؟?\n]{0,60}(?:وأرجعلك|وأبلغك|وابلغك|وأبعتلك|وهرد عليك|وهرجعلك)/u;
+  const englishPromise = /\b(?:i|we)(?:'ll| will| am going to| are going to)\s+(?:do|send|handle|follow up|prepare|call|book)\b[^.!?\n]{0,60}\b(?:and (?:get back|report back|let you know|send it))\b/iu;
+  if (!opts.actionConfirmed && (falsePromisePattern.test(cleaned) || englishPromise.test(cleaned))) {
+    return {
+      text: english
+        ? "I cannot run that in the background and come back on my own. I can prepare it now and show it to you for approval before anything runs."
+        : "مش بنفذ في الخلفية من غيرك. أقدر أجهزها دلوقتي وأعرضها عليك للموافقة قبل أي تنفيذ.",
+      blockedClaim: true,
+    };
+  }
 
   if (!falseCompletionPattern.test(cleaned) && !englishClaim) {
     return { text: cleaned, blockedClaim: false };

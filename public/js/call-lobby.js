@@ -1,220 +1,437 @@
 (() => {
   "use strict";
-  const LANG_KEY = "mizan-call-lang";
-  const THEME_KEY = "mizan-call-theme";
-  const LINK_KEY = "mizan-call-link";
-  let lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ar";
-  let callUrl = "/c/mizan-hq";
-  let tenantSlug = "mizan-hq";
 
-  const DICT = {
-    eyebrow: ["مساعد صوتي · بالعربية المصرية والإنجليزية", "Voice assistant · Egyptian Arabic and English"],
-    calling: ["أنت تتصل بـ", "You are calling"],
-    mizan: ["مساعد ميزان الصوتي", "Mizan voice assistant"],
-    title: ["اتحدّث مع ميزان صوتيًا. من غير تطبيق.", "Talk to Mizan by voice. No app needed."],
-    lead: ["اسأل عن الخدمات والأسعار والمواعيد، أو اطلب حجزًا. ميزان يرد من معرفة المنشأة ويقول بوضوح ما هو مؤكد وما يحتاج مراجعة.", "Ask about services, prices or hours, or request a booking. Mizan answers from the business knowledge and distinguishes confirmed from unverified."],
-    sample: ["رابط تجريبي حتى ربط منشأة حقيقية", "Demo link until a real tenant link is connected"],
-    start: ["ابدأ المكالمة الصوتية", "Start voice call"],
-    copy: ["نسخ رابط الاتصال", "Copy call link"],
-    share: ["مشاركة", "Share"],
-    privacyTitle: ["الخصوصية افتراضيًا", "Privacy by default"],
-    privacy: ["صوت المتصل لا يُحفظ. أرشفة صوت ميزان الصادر اختيارية ومتوقفة افتراضيًا.", "Caller audio is never stored. Archiving Mizan's outgoing voice is optional and disabled by default."],
-    micTitle: ["افحص الميكروفون قبل الاتصال", "Check your microphone first"],
-    micLead: ["اختبار اختياري داخل المتصفح. لا يبدأ مكالمة ولا يرفع أو يسجل الصوت.", "Optional browser test. It never starts a call or records or uploads audio."],
-    micReady: ["لم يتم فحص الميكروفون بعد.", "Microphone not tested yet."],
-    micStart: ["افحص الميكروفون", "Check microphone"],
-    micStop: ["إيقاف الفحص", "Stop test"],
-    setupTitle: ["اربط المنشأة بهذه الصفحة", "Connect your business"],
-    setupLead: ["سجّل الدخول في البوابة لجلب رابط المنشأة، أو الصق call_url أو معرّف المنشأة يدويًا.", "Sign in to the Portal to fetch the tenant link, or paste a call_url or tenant slug."],
-    linkLabel: ["رابط المكالمة أو معرّف المنشأة", "Call URL or tenant slug"],
-    save: ["حفظ الرابط", "Save link"],
-    fetch: ["جلب من البوابة", "Fetch from Portal"],
-    dialect: ["يفهم لك بالعربية المصرية", "Speaks your dialect"],
-    dialectText: ["يتنقل بين المصرية والإنجليزية حسب ما يتحدث به الزائر.", "It naturally switches between Egyptian Arabic and English."],
-    truth: ["التأكيد يعني تأكيدًا فعليًا", "Confirmed means confirmed"],
-    truthText: ["الحجز يُسمى مؤكدًا فقط بعد تحقيقه من النظام.", "A booking is called confirmed only after the system verifies it."],
-    handoff: ["يعرف متى يحوّل للبشر", "Knows when to hand off"],
-    handoffText: ["إذا تعذر التحقق، يقول ذلك ولا يختلق إجابة.", "When verification fails, it says so instead of inventing an answer."]
+  const LANG_KEY = "mizan-workspace-lang";
+  const THEME_KEY = "mizan-workspace-theme";
+  const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+  let lang = "ar";
+  let theme = "light";
+  try {
+    lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ar";
+    theme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch { /* storage unavailable */ }
+
+  const body = document.body;
+  const tenantSlug = body.dataset.tenantSlug || "mizan-hq";
+  const tenantName = body.dataset.tenantName || "Mizan";
+  const origin = location.origin;
+  let state = {
+    slug: tenantSlug,
+    tenantName,
+    callUrl: `${origin}/c/${encodeURIComponent(tenantSlug)}`,
+    source: "tenant",
+    social: null,
   };
-  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-  const ar = () => lang === "ar";
-  const toast = message => {
-    const node = document.getElementById("toast");
-    node.textContent = message;
-    node.hidden = false;
-    clearTimeout(node._timer);
-    node._timer = setTimeout(() => { node.hidden = true; }, 2400);
-  };
-  const setMessage = (kind, message) => {
-    const node = document.getElementById("setup-message");
-    node.className = "setup-message show " + kind;
-    node.textContent = message;
-  };
-  const applyLang = () => {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = ar() ? "rtl" : "ltr";
-    document.querySelectorAll("[data-i18n]").forEach(node => {
-      const pair = DICT[node.dataset.i18n];
-      if (pair) node.textContent = ar() ? pair[0] : pair[1];
-    });
-    document.getElementById("lang-toggle").textContent = ar() ? "EN" : "عربي";
-  };
-  const applyTheme = () => {
-    document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
-  };
-  const normalizeUrl = raw => {
+
+  const $ = (id) => document.getElementById(id);
+  const ts = (ar, en) => (lang === "ar" ? ar : en);
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  function slugFromUrl(raw) {
     try {
-      const value = String(raw || "").trim();
-      if (/^\/c\/[\w-]+\/?$/.test(value)) return new URL(value, location.origin).href;
-      const url = new URL(value);
-      if (!["http:", "https:"].includes(url.protocol)) return null;
-      if (!/^\/c\/[^/]+\/?$/.test(url.pathname)) return null;
-      return url.href;
-    } catch { return null; }
-  };
-  const slugFromUrl = url => {
-    try { return new URL(url).pathname.match(/^\/c\/([^/]+)\/?$/)?.[1] || "mizan-hq"; } catch { return "mizan-hq"; }
-  };
-  const setLink = (url, source) => {
-    callUrl = normalizeUrl(url) || "/c/mizan-hq";
-    tenantSlug = slugFromUrl(callUrl);
-    document.getElementById("start-call").href = callUrl;
-    document.getElementById("call-url").value = callUrl;
-    document.getElementById("tenant-name").textContent = ar() ? "ميزان · منشأة " + tenantSlug : "Mizan · " + tenantSlug;
-    const pill = document.getElementById("source-pill");
-    pill.textContent = source === "live"
-      ? (ar() ? "رابط المنشأة من البوابة" : "Tenant link from Portal")
-      : source === "manual"
-        ? (ar() ? "رابط محفوظ في هذا المتصفح" : "Saved in this browser")
-        : (ar() ? "رابط تجريبي حتى ربط منشأة حقيقية" : "Demo link until a tenant is connected");
-  };
-  const copyText = async text => {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-    const area = document.createElement("textarea");
-    area.value = text;
-    document.body.append(area);
-    area.select();
-    document.execCommand("copy");
-    area.remove();
-  };
-  document.getElementById("lang-toggle").addEventListener("click", () => {
-    lang = ar() ? "en" : "ar";
-    localStorage.setItem(LANG_KEY, lang);
-    applyLang();
-  });
-  document.getElementById("theme-toggle").addEventListener("click", () => {
-    const theme = localStorage.getItem(THEME_KEY) === "dark" ? "light" : "dark";
-    localStorage.setItem(THEME_KEY, theme);
-    applyTheme();
-  });
-  document.getElementById("save-link").addEventListener("click", () => {
-    const raw = document.getElementById("call-url").value.trim();
-    let url = normalizeUrl(raw);
-    if (!url && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(raw)) url = new URL("/c/" + encodeURIComponent(raw), location.origin).href;
-    if (!url) { setMessage("err", ar() ? "استخدم رابطًا على /c/... أو معرّف منشأة صالحًا." : "Use a /c/... URL or valid tenant slug."); return; }
-    setLink(url, "manual");
-    localStorage.setItem(LINK_KEY, JSON.stringify({ callUrl: url, source: "manual" }));
-    setMessage("ok", ar() ? "تم حفظ الرابط في هذا المتصفح." : "The link is saved in this browser.");
-  });
-  document.getElementById("fetch-link").addEventListener("click", async () => {
-    const button = document.getElementById("fetch-link");
-    button.disabled = true;
-    try {
-      const response = await fetch("/api/client/share-links", { credentials: "same-origin", cache: "no-store" });
-      if (response.status === 401 || response.status === 403) {
-        setMessage("warn", ar() ? "تحتاج تسجيل الدخول للبوابة لجلب رابط منشأتك." : "Sign in to the Portal to fetch the tenant link.");
-        return;
-      }
-      if (!response.ok) { setMessage("err", ar() ? "تعذر جلب رابط المنشأة الآن." : "Could not fetch the tenant link."); return; }
-      const data = await response.json();
-      const url = normalizeUrl(data.call_url);
-      if (!url) { setMessage("err", ar() ? "الخادم لم يرجع رابط مكالمة صالحًا." : "The server did not return a valid call URL."); return; }
-      setLink(url, "live");
-      localStorage.setItem(LINK_KEY, JSON.stringify({ callUrl: url, source: "live" }));
-      setMessage("ok", ar() ? "تم جلب رابط المنشأة من البوابة." : "Fetched the tenant link from the Portal.");
+      const url = new URL(raw, origin);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+      const parts = url.pathname.split("/").filter(Boolean);
+      if (parts.length !== 2 || parts[0] !== "c") return "";
+      const slug = parts[1].toLowerCase();
+      return SLUG_RE.test(slug) ? slug : "";
     } catch {
-      setMessage("err", ar() ? "تعذر الاتصال بخادم البوابة." : "Could not reach the Portal.");
-    } finally { button.disabled = false; }
-  });
-  document.getElementById("copy-link").addEventListener("click", async () => {
-    try { await copyText(callUrl); toast(ar() ? "تم نسخ رابط الاتصال" : "Call link copied"); }
-    catch { toast(ar() ? "تعذر النسخ؛ انسخ الرابط يدويًا" : "Could not copy; copy the link manually"); }
-  });
-  document.getElementById("share-link").addEventListener("click", async () => {
-    try {
-      if (navigator.share) await navigator.share({ title: ar() ? "اتصل بميزان" : "Call Mizan", url: callUrl });
-      else await copyText(callUrl);
-      toast(ar() ? "تمت المشاركة أو نسخ الرابط" : "Shared or copied the link");
-    } catch {}
-  });
+      return "";
+    }
+  }
 
-  let stream, context, raf, autoStop;
-  const meter = document.getElementById("mic-meter");
-  for (let i = 0; i < 14; i += 1) meter.append(document.createElement("i"));
-  const stopMic = message => {
-    cancelAnimationFrame(raf);
-    clearTimeout(autoStop);
-    stream?.getTracks().forEach(track => track.stop());
-    stream = null;
-    if (context) context.close().catch(() => {});
-    context = null;
-    meter.querySelectorAll("i").forEach(bar => { bar.style.height = "6px"; });
-    document.getElementById("mic-stop").disabled = true;
-    document.getElementById("mic-start").disabled = false;
-    if (message) document.getElementById("mic-status").textContent = message;
-  };
-  document.getElementById("mic-start").addEventListener("click", async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      document.getElementById("mic-status").textContent = ar() ? "المتصفح يحتاج HTTPS أو localhost لفحص الميكروفون." : "This browser needs HTTPS or localhost to test the microphone.";
+  function normalizeInput(raw) {
+    const value = String(raw || "").trim();
+    if (!value) return "";
+    if (SLUG_RE.test(value.toLowerCase())) return value.toLowerCase();
+    return slugFromUrl(value);
+  }
+
+  function buildCallUrl(slug) {
+    return new URL(`/c/${encodeURIComponent(slug)}`, origin).href;
+  }
+
+  function qrSvg(text, size = 200) {
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(text);
+      qr.make();
+      const n = qr.getModuleCount();
+      const quiet = 3;
+      const total = n + quiet * 2;
+      const cell = size / total;
+      let d = "";
+      for (let r = 0; r < n; r++) {
+        let run = 0;
+        for (let c = 0; c <= n; c++) {
+          if (c < n && qr.isDark(r, c)) run++;
+          else if (run > 0) {
+            const x = ((c - run + quiet) * cell).toFixed(2);
+            const y = ((r + quiet) * cell).toFixed(2);
+            d += `M${x} ${y}h${(run * cell).toFixed(2)}v${cell.toFixed(2)}h-${(run * cell).toFixed(2)}z`;
+            run = 0;
+          }
+        }
+      }
+      return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR code"><rect width="${size}" height="${size}" rx="10" fill="#ffffff"/><path d="${d}" fill="#133f32"/></svg>`;
+    } catch {
+      return `<div class="qr-fallback">QR unavailable</div>`;
+    }
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
       return;
     }
-    document.getElementById("mic-start").disabled = true;
-    document.getElementById("mic-status").textContent = ar() ? "بانتظار إذن الميكروفون…" : "Waiting for microphone permission…";
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+
+  let toastTimer = 0;
+  function toast(message, kind = "ok") {
+    const el = $("toast");
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = false;
+    el.className = `copied-toast show ${kind}`;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { el.hidden = true; el.className = "copied-toast"; }, 2600);
+  }
+
+  function feedback(message, kind = "ok") {
+    const el = $("callFeedback");
+    if (el) {
+      el.textContent = message;
+      el.className = `call-feedback show ${kind}`;
+    }
+    const setup = $("setupMsg");
+    if (setup) {
+      setup.textContent = message;
+      setup.className = `setup-msg show ${kind}`;
+    }
+  }
+
+  const sourceLabels = {
+    tenant: ["صفحة المنشأة", "Business page"],
+    live: ["من حسابك (مباشر)", "Live from your account"],
+    manual: ["رابط محفوظ هنا", "Saved on this device"],
+  };
+
+  function renderLinks() {
+    const callUrl = state.callUrl;
+    const slug = state.slug;
+
+    const bigBtn = $("bigCallBtn");
+    if (bigBtn) bigBtn.href = callUrl;
+    const orbName = $("orbTenantName");
+    if (orbName) orbName.textContent = state.tenantName;
+    const heroTitle = $("callTitle");
+    if (heroTitle) heroTitle.textContent = state.tenantName;
+    const pageTitle = ts(`اتصل بـ ${state.tenantName} — ميزان`, `Call ${state.tenantName} — Mizan`);
+    document.title = pageTitle;
+    const titleEl = $("pageTitle");
+    if (titleEl) titleEl.textContent = pageTitle;
+
+    const activeCode = $("activeUrlCode");
+    if (activeCode) activeCode.textContent = callUrl;
+    const qrBox = $("qrBox");
+    if (qrBox) qrBox.innerHTML = qrSvg(callUrl, 168);
+    const slugEl = $("qrSlugLabel");
+    if (slugEl) slugEl.textContent = `/c/${slug}`;
+
+    const badge = $("lobbySourceBadge");
+    if (badge) {
+      const [arText, enText] = sourceLabels[state.source] || sourceLabels.tenant;
+      badge.textContent = ts(arText, enText);
+      badge.className = `badge ${state.source}`;
+      badge.dataset.source = state.source;
+    }
+
+    const input = $("customSlugInput");
+    if (input && document.activeElement !== input && state.source !== "tenant") {
+      input.value = `/c/${slug}`;
+    }
+
+    const encoded = encodeURIComponent(callUrl);
+    const socialWrap = $("lobbySocial");
+    if (socialWrap) {
+      const links = [
+        { label: ts("واتساب", "WhatsApp"), url: state.social?.whatsapp || `https://wa.me/?text=${encoded}` },
+        { label: ts("تيليجرام", "Telegram"), url: state.social?.telegram || `https://t.me/share/url?url=${encoded}` },
+      ];
+      if (state.social?.facebook) links.push({ label: "Facebook", url: state.social.facebook });
+      socialWrap.innerHTML = links.map((item) =>
+        `<a class="btn btn-sm" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.label)}</a>`
+      ).join("");
+    }
+
+    document.querySelectorAll("a[data-call-url]").forEach((el) => {
+      el.href = callUrl;
+    });
+  }
+
+  function applyLang() {
+    const isAr = lang === "ar";
+    document.documentElement.lang = lang;
+    document.documentElement.dir = isAr ? "rtl" : "ltr";
+    document.querySelectorAll("[data-en]").forEach((node) => {
+      if (!node.dataset.ar) node.dataset.ar = node.textContent || "";
+      node.textContent = isAr ? node.dataset.ar : node.dataset.en;
+    });
+    document.querySelectorAll("[data-en-aria]").forEach((node) => {
+      if (!node.dataset.arAria) node.dataset.arAria = node.getAttribute("aria-label") || "";
+      node.setAttribute("aria-label", isAr ? node.dataset.arAria : node.dataset.enAria);
+    });
+    const langBtn = $("langToggle");
+    if (langBtn) {
+      langBtn.textContent = isAr ? "EN" : "AR";
+      langBtn.setAttribute("aria-label", ts("Switch to English", "التبديل إلى العربية"));
+    }
+    const title = $("pageTitle");
+    if (title) title.textContent = ts(`اتصل بـ ${state.tenantName} — ميزان`, `Call ${state.tenantName} — Mizan`);
+    document.title = ts(`اتصل بـ ${state.tenantName} — ميزان`, `Call ${state.tenantName} — Mizan`);
+    renderLinks();
+    if (!micActive) {
+      const micStatus = $("micStatus");
+      if (micStatus) micStatus.textContent = ts("الميكروفون لم يُختبر بعد.", "Microphone not tested yet.");
+    }
+  }
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = theme;
+    const icon = $("themeIcon");
+    if (icon) icon.dataset.mode = theme;
+    const btn = $("themeToggle");
+    if (btn) btn.setAttribute("aria-label", theme === "dark" ? ts("التبديل إلى الوضع الفاتح", "Switch to light mode") : ts("التبديل إلى الوضع الداكن", "Switch to dark mode"));
+  }
+
+  let micActive = false;
+  let micStream = null;
+  let micContext = null;
+  let micRaf = 0;
+
+  function stopMic() {
+    micActive = false;
+    cancelAnimationFrame(micRaf);
+    if (micStream) micStream.getTracks().forEach((track) => track.stop());
+    micStream = null;
+    if (micContext) micContext.close().catch(() => {});
+    micContext = null;
+    const wrap = $("micBars");
+    if (wrap) {
+      wrap.classList.remove("live");
+      wrap.querySelectorAll("i").forEach((bar) => { bar.style.height = ""; });
+      wrap.dataset.level = "idle";
+    }
+    const status = $("micStatus");
+    if (status) status.textContent = ts("تم إيقاف اختبار الميكروفون.", "Microphone test stopped.");
+    const stopBtn = $("micStopBtn");
+    if (stopBtn) stopBtn.disabled = true;
+    const startBtn = $("micStartBtn");
+    if (startBtn) startBtn.disabled = false;
+  }
+
+  async function startMic() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      feedback(ts("المتصفح لا يتيح اختبار الميكروفون هنا.", "Microphone testing is not available in this browser."), "warn");
+      return;
+    }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      context = new AudioContext();
-      if (context.state === "suspended") await context.resume();
-      const source = context.createMediaStreamSource(stream);
-      const analyser = context.createAnalyser();
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micActive = true;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      micContext = new AudioCtx();
+      const source = micContext.createMediaStreamSource(micStream);
+      const analyser = micContext.createAnalyser();
       analyser.fftSize = 256;
       source.connect(analyser);
-      const buffer = new Uint8Array(analyser.frequencyBinCount);
-      document.getElementById("mic-stop").disabled = false;
-      document.getElementById("mic-status").textContent = ar() ? "الميكروفون جاهز — تحدّث لعرض مستوى الصوت." : "Microphone ready — speak to see input levels.";
-      autoStop = setTimeout(() => stopMic(ar() ? "توقف الفحص تلقائيًا لحماية الخصوصية." : "Test stopped automatically for privacy."), 60000);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      const bars = Array.from(document.querySelectorAll("#micBars i"));
+      const wrap = $("micBars");
+      if (wrap) wrap.classList.add("live");
+      const status = $("micStatus");
+      if (status) status.textContent = ts("الميكروفون متاح — الصوت يظهر على المؤشر.", "Microphone is available — your level appears on the meter.");
+      const startBtn = $("micStartBtn");
+      if (startBtn) startBtn.disabled = true;
+      const stopBtn = $("micStopBtn");
+      if (stopBtn) stopBtn.disabled = false;
+
       const tick = () => {
-        analyser.getByteTimeDomainData(buffer);
-        let peak = 0;
-        for (const value of buffer) peak = Math.max(peak, Math.abs(value - 128) / 128);
-        meter.querySelectorAll("i").forEach((bar, index) => {
-          bar.style.height = Math.max(6, Math.min(36, 6 + peak * 30 * (0.55 + 0.45 * Math.sin(index * 1.7)))) + "px";
+        analyser.getByteFrequencyData(bins);
+        let sum = 0;
+        for (const value of bins) sum += value;
+        const level = Math.min(1, (sum / bins.length) / 120);
+        bars.forEach((bar, index) => {
+          const boost = Math.sin((Date.now() / 240) + index) * 0.1 + 0.35;
+          const height = Math.max(4, Math.round(level * 44 * boost) + 4);
+          bar.style.height = `${height}px`;
         });
-        raf = requestAnimationFrame(tick);
+        if (wrap) wrap.dataset.level = level > 0.08 ? "active" : "quiet";
+        if (micActive) micRaf = requestAnimationFrame(tick);
       };
       tick();
     } catch (error) {
-      stopMic(ar() ? "تعذر الوصول للميكروفون. امنح الإذن في إعدادات المتصفح ثم أعد المحاولة." : "Microphone access failed. Allow it in browser settings and try again.");
+      stopMic();
+      const msg = error?.name === "NotAllowedError"
+        ? ts("تم رفض إذن الميكروفون. اسمح به من إعدادات المتصفح لاختباره.", "Microphone permission was denied. Allow it in browser settings to test.")
+        : ts("تعذّر الوصول إلى الميكروفون على هذا الجهاز أو في هذا السياق.", "Microphone could not be accessed on this device or in this context.");
+      const status = $("micStatus");
+      if (status) status.textContent = msg;
+      feedback(msg, "warn");
+    }
+  }
+
+  function applyCastSlug(raw, source, tenantLabel) {
+    const slug = normalizeInput(raw);
+    if (!slug) return false;
+    state = {
+      ...state,
+      slug,
+      callUrl: buildCallUrl(slug),
+      source,
+      tenantName: tenantLabel || state.tenantName,
+    };
+    renderLinks();
+    return true;
+  }
+
+  async function fetchLive() {
+    const btn = $("fetchLiveBtn");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch("/api/client/share-links", {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (res.status === 401 || res.status === 403) {
+        feedback(ts(`هذه الصفحة تحتاج تسجيل الدخول (HTTP ${res.status}) لجلب رابط حسابك. سجّل الدخول ثم أعد المحاولة، أو الصق رابط منشأتك بالأسفل.`, `This page needs sign-in (HTTP ${res.status}) to fetch your account link. Sign in and retry, or paste your business link below.`), "warn");
+        return;
+      }
+      if (!res.ok) {
+        feedback(ts(`تعذّر الجلب من الخادم (HTTP ${res.status}).`, `Server fetch failed (HTTP ${res.status}).`), "err");
+        return;
+      }
+      let data;
+      try { data = await res.json(); } catch {
+        feedback(ts("استجابة غير صالحة من الخادم.", "Invalid server response."), "err");
+        return;
+      }
+      const slug = slugFromUrl(data?.call_url);
+      if (!slug) {
+        feedback(ts("لم يُرجع الخادم رابط منشأة صالحًا.", "The server did not return a valid business link."), "err");
+        return;
+      }
+      state.social = data.social && typeof data.social === "object" ? data.social : null;
+      const liveName = typeof data.tenant_name === "string" && data.tenant_name.trim() ? data.tenant_name.trim() : state.tenantName;
+      applyCastSlug(slug, "live", liveName);
+      feedback(ts(`تم جلب رابط منشأتك (${data.tenant_name || slug}) وتحديث الصفحة.`, `Fetched your business link${data.tenant_name ? ` (${data.tenant_name})` : ""} and updated the page.`), "ok");
+    } catch {
+      feedback(ts("تعذّر الوصول إلى /api/client/share-links.", "Could not reach /api/client/share-links."), "err");
+    } finally {
+      if (btn) btn.disabled = false;
+      renderLinks();
+    }
+  }
+
+  // Language and theme controls
+  $("langToggle")?.addEventListener("click", () => {
+    lang = lang === "ar" ? "en" : "ar";
+    try { localStorage.setItem(LANG_KEY, lang); } catch { /* ignore */ }
+    applyLang();
+  });
+  $("themeToggle")?.addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* ignore */ }
+    applyTheme();
+  });
+
+  // Call actions
+  $("bigCallBtn")?.addEventListener("click", () => {
+    feedback(ts("جاري فتح غرفة الصوت…", "Opening the voice lobby…"), "ok");
+  });
+
+  $("copyLinkHeroBtn")?.addEventListener("click", async () => {
+    try {
+      await copyText(state.callUrl);
+      toast(ts("تم نسخ الرابط ✓", "Link copied ✓"));
+    } catch {
+      toast(ts("تعذّر النسخ — انسخ الرابط يدويًا.", "Copy failed — copy the link manually."), "warn");
     }
   });
-  document.getElementById("mic-stop").addEventListener("click", () => stopMic(ar() ? "توقف فحص الميكروفون ولم يُحفظ أي صوت." : "Microphone test stopped. Nothing was recorded."));
-  window.addEventListener("pagehide", () => stopMic());
+
+  $("nativeShareBtn")?.addEventListener("click", async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `${state.tenantName} — Mizan`, url: state.callUrl });
+        return;
+      } catch (error) {
+        if (error?.name === "AbortError") return;
+      }
+    }
+    try {
+      await copyText(state.callUrl);
+      toast(ts("المشاركة غير متاحة هنا — نُسخ الرابط بدلًا منها.", "Native share is unavailable — link copied instead."));
+    } catch {
+      toast(ts("انسخ الرابط من البطاقة المجاورة.", "Copy the link from the card."), "warn");
+    }
+  });
+
+  $("copyQrLinkBtn")?.addEventListener("click", async () => {
+    try {
+      await copyText(state.callUrl);
+      toast(ts("تم نسخ الرابط ✓", "Link copied ✓"));
+    } catch {
+      toast(ts("تعذّر النسخ.", "Copy failed."), "warn");
+    }
+  });
+
+  $("micStartBtn")?.addEventListener("click", startMic);
+  $("micStopBtn")?.addEventListener("click", stopMic);
+
+  $("fetchLiveBtn")?.addEventListener("click", fetchLive);
+
+  $("customSlugForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = $("customSlugInput");
+    const raw = input?.value?.trim() || "";
+    if (!applyCastSlug(raw, "manual")) {
+      feedback(ts("أدخل معرّف منشأة (مثل mizan-hq) أو رابطًا ينتهي بـ /c/<slug>.", "Enter a tenant slug (like mizan-hq) or a link ending in /c/<slug>."), "err");
+      return;
+    }
+    feedback(ts("تم تحديث الرابط ورمز QR والزر الرئيسي.", "Updated the link, QR code, and main call button."), "ok");
+    const badge = $("lobbySourceBadge");
+    if (badge) renderLinks();
+  });
+
+  $("customSlugInput")?.addEventListener("input", () => {
+    const badge = $("lobbySourceBadge");
+    if (badge && state.source === "manual") {
+      state.source = "tenant";
+      renderLinks();
+    }
+  });
+
+  if (navigator.share) {
+    const shareBtn = $("nativeShareBtn");
+    if (shareBtn) shareBtn.hidden = false;
+  }
+
+  window.addEventListener("pagehide", () => { if (micActive) stopMic(); });
 
   applyTheme();
   applyLang();
-  const incoming = new URLSearchParams(location.search).get("to");
-  if (incoming) {
-    const url = normalizeUrl(incoming);
-    if (url) {
-      setLink(url, "manual");
-      localStorage.setItem(LINK_KEY, JSON.stringify({ callUrl: url, source: "manual" }));
-    }
-  } else {
-    try {
-    const saved = JSON.parse(localStorage.getItem(LINK_KEY) || "null");
-    if (saved?.callUrl) setLink(saved.callUrl, saved.source);
-    } catch {
-      setLink("/c/mizan-hq", "sample");
-    }
-  }
 })();

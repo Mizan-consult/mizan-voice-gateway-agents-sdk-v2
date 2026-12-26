@@ -86,6 +86,32 @@
     return form;
   }
 
+  const readinessStates = {ready:'جاهز', incomplete:'ناقص خطوات', blocked:'متوقف'};
+  const readinessMarks = {done:'✓', todo:'○', blocked:'!'};
+
+  async function appendWhatsAppReadiness(card) {
+    const box = node('div', undefined, 'channel-readiness');
+    box.append(node('p', 'جاري فحص جاهزية واتساب…', 'sub'));
+    card.append(box);
+    try {
+      const data = await request('/api/client/channels/whatsapp/readiness');
+      const head = node('div', undefined, 'readiness-head');
+      head.append(node('strong', 'جاهزية واتساب'), node('span', readinessStates[data.state] || data.state, 'channel-state'));
+      const list = node('ul', undefined, 'readiness-list');
+      for (const step of data.steps || []) {
+        const item = node('li', undefined, 'readiness-step ' + step.status);
+        item.append(node('span', readinessMarks[step.status] || '·', 'readiness-mark'));
+        const body = node('div');
+        body.append(node('strong', step.label), node('p', step.detail, 'sub'));
+        item.append(body);
+        list.append(item);
+      }
+      box.replaceChildren(head, list, node('p', data.etaNote, 'sub readiness-note'));
+    } catch (error) {
+      box.replaceChildren(node('p', error.message, 'sub'));
+    }
+  }
+
   function channelCard(channel) {
     const key = channel.provider;
     const card = node('section', undefined, 'card channel-card');
@@ -93,6 +119,7 @@
       ? channelStates[channel.state] : 'في انتظار تهيئة القناة على المنصة', 'channel-state'));
     if (channel.label) card.append(node('p', channel.label, 'channel-name'));
     if (!channel.enabled) return card;
+    if (key === 'whatsapp') appendWhatsAppReadiness(card);
 
     if (channel.state === 'connected') {
       card.append(node('p', channel.tested ? 'اتأكد الرد على رسالة من القناة.' : 'ابعت رسالة من حساب عميل عشان تتأكد من الرد.', 'sub'));

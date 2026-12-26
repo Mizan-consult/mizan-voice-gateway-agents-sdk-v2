@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ميزان — مساحة عمليات تعرف الحقيقة وتثبتها بالإيصال</title>
+  <meta name="description" content="مساحة عمليات ميزان للمؤسسات: محادثات حيّة مع ميزان، سجل تنفيذ موحّد عبر خمسة مصادر، وإيصالات موثّقة توضح ما ثُبت وما لم يُثبت.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>/* Mizan Landing — mobile-first, Arabic RTL default, logical properties only */
+:root {
+  --bg: #f3f5f1;
+  --surface: #ffffff;
+  --surface-soft: #f8faf7;
+  --surface-warm: #fbfaf6;
+  --sidebar: #fbfcf9;
+  --ink: #17241f;
+  --ink-2: #33453e;
+  --muted: #5c6d64;
+  --muted-2: #7d8b84;
+  --border: #e2e8e1;
+  --border-strong: #cfd8cf;
+  --brand: #1f6b57;
+  --brand-dark: #175344;
+  --brand-soft: #e7f3ee;
+  --brand-line: #c5e3d5;
+  --amber: #a85d08;
+  --amber-bg: #fff4df;
+  --amber-border: #f2d49b;
+  --rust: #b54708;
+  --rust-bg: #fff0e8;
+  --rust-border: #f5c7ae;
+  --red: #b42318;
+  --red-bg: #fdecea;
+  --red-border: #f5c2be;
+  --blue: #2563a8;
+  --blue-bg: #ebf3fc;
+  --blue-border: #c7dcf5;
+  --violet: #6750a4;
+  --violet-bg: #f1eefb;
+  --plum: #9a2c5b;
+  --plum-bg: #fceef4;
+  --green: #1e754d;
+  --green-bg: #e8f6ee;
+  --green-border: #bce3cb;
+  --gold: #8b6b1f;
+  --gold-bg: #fbf5e6;
+  --shadow-sm: 0 1px 2px rgba(20, 40, 30, 0.04), 0 2px 8px rgba(20, 40, 30, 0.03);
+  --shadow-md: 0 8px 28px rgba(20, 40, 30, 0.07), 0 2px 6px rgba(20, 40, 30, 0.04);
+  --shadow-lg: 0 24px 64px rgba(18, 36, 28, 0.14), 0 4px 16px rgba(18, 36, 28, 0.07);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-lg: 24px;
+  --font: "IBM Plex Sans Arabic", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #0e1512;
+  --surface: #15201a;
+  --surface-soft: #19261f;
+  --surface-warm: #1d2620;
+  --sidebar: #121b16;
+  --ink: #e9f1ec;
+  --ink-2: #c7d5cd;
+  --muted: #9aaba2;
+  --muted-2: #7c8d84;
+  --border: #26352c;
+  --border-strong: #364a3e;
+  --brand: #3da585;
+  --brand-dark: #6ec6a8;
+  --brand-soft: #17352b;
+  --brand-line: #285744;
+  --amber: #f0ad4e;
+  --amber-bg: #352712;
+  --amber-border: #5a431d;
+  --rust: #f28c52;
+  --rust-bg: #3a2218;
+  --rust-border: #5f3b28;
+  --red: #f37c72;
+  --red-bg: #3b1c19;
+  --red-border: #5c2d29;
+  --blue: #6fb0f0;
+  --blue-bg: #172a3d;
+  --blue-border: #2a4564;
+  --violet: #b3a3ec;
+  --violet-bg: #27213d;
+  --plum: #ee7ea9;
+  --plum-bg: #361c28;
+  --green: #62c68f;
+  --green-bg: #163324;
+  --green-border: #28573b;
+  --gold: #d8b665;
+  --gold-bg: #2e2717;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md: 0 10px 30px rgba(0,0,0,0.35);
+  --shadow-lg: 0 28px 72px rgba(0,0,0,0.5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--brand); text-decoration: none; }
+img, svg { max-width: 100%; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.ltr { direction: ltr; unicode-bidi: isolate; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid rgba(31, 107, 87, 0.32); outline-offset: 3px; border-radius: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.skip-link { position: fixed; inset-block-start: -80px; inset-inline-start: 16px; z-index: 999; background: var(--brand); color: #fff; padding: 10px 16px; border-radius: 10px; font-weight: 700; transition: inset-block-start .2s; }
+.skip-link:focus { inset-block-start: 12px; color: #fff; }
+
+/* Header */
+.site-header {
+  position: sticky; inset-block-start: 0; z-index: 50;
+  background: color-mix(in srgb, var(--sidebar) 90%, transparent);
+  backdrop-filter: blur(14px);
+  border-block-end: 1px solid var(--border);
+}
+.header-inner {
+  max-width: 1200px; margin-inline: auto; padding: 10px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.brand-link { display: flex; align-items: center; gap: 10px; color: var(--ink); flex-shrink: 0; }
+.brand-mark {
+  width: 38px; height: 38px; border-radius: 11px; background: #1f6b57; color: #fff;
+  display: grid; place-items: center; box-shadow: 0 4px 12px rgba(31, 107, 87, 0.24); flex-shrink: 0;
+}
+.brand-name { font-weight: 700; font-size: 18px; line-height: 1.2; letter-spacing: -0.01em; }
+.brand-sub { font-size: 11.5px; color: var(--muted); line-height: 1.2; margin-block-start: 2px; }
+.main-nav { display: none; align-items: center; gap: 4px; }
+.main-nav a { color: var(--ink-2); font-size: 13.5px; font-weight: 500; padding: 8px 11px; border-radius: 8px; white-space: nowrap; }
+.main-nav a:hover { background: var(--surface-soft); color: var(--brand-dark); }
+.header-actions { display: flex; align-items: center; gap: 6px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; padding: 8px 14px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink-2);
+  font-weight: 600; font-size: 13.5px; line-height: 1.2; text-decoration: none;
+  transition: background .16s var(--ease), border-color .16s var(--ease), transform .12s var(--ease), box-shadow .16s;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--surface-soft); border-color: var(--muted-2); color: var(--ink); }
+.btn:active { transform: translateY(1px); }
+.btn-primary { background: #1f6b57; border-color: #1f6b57; color: #fff; box-shadow: 0 4px 14px rgba(31,107,87,0.2); }
+.btn-primary:hover { background: #175344; border-color: #175344; color: #fff; }
+[data-theme="dark"] .btn-primary { background: #2b8a6f; border-color: #2b8a6f; color: #fff; }
+[data-theme="dark"] .btn-primary:hover { background: #23715a; border-color: #23715a; }
+.btn-ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+.btn-ghost:hover { background: var(--surface-soft); border-color: var(--border); }
+.btn-lg { min-height: 48px; padding: 12px 22px; font-size: 15px; border-radius: 12px; }
+.btn-sm { min-height: 34px; padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+.icon-btn {
+  width: 38px; height: 38px; padding: 0; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--ink-2); display: inline-grid; place-items: center; flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--surface-soft); border-color: var(--border-strong); }
+
+/* Hero */
+.hero-wrap { position: relative; overflow: hidden; }
+.hero-wrap::before {
+  content: ""; position: absolute; inset-block-start: -140px; inset-inline-start: -10%;
+  width: 560px; height: 560px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(31,107,87,0.09), transparent 68%);
+}
+.hero-wrap::after {
+  content: ""; position: absolute; inset-block-start: 40px; inset-inline-end: -14%;
+  width: 480px; height: 480px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(168,93,8,0.06), transparent 68%);
+}
+.container { max-width: 1200px; margin-inline: auto; padding-inline: 16px; position: relative; z-index: 1; }
+.hero { padding-block: 34px 44px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; align-items: center; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600;
+  color: var(--brand-dark); background: var(--brand-soft); border: 1px solid var(--brand-line);
+  padding: 5px 11px; border-radius: 999px;
+}
+.eyebrow-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); flex-shrink: 0; }
+.hero h1 {
+  margin: 16px 0 14px; font-size: clamp(30px, 6.5vw, 50px); line-height: 1.22;
+  font-weight: 700; letter-spacing: 0; color: var(--ink);
+}
+.hero h1 .accent { color: var(--brand-dark); position: relative; }
+.hero-sub { font-size: 16px; color: var(--muted); margin: 0 0 24px; max-width: 600px; line-height: 1.8; }
+.hero-ctas { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.hero-notes { display: flex; flex-wrap: wrap; gap: 14px 20px; margin-block-start: 22px; font-size: 12.5px; color: var(--muted); }
+.hero-notes span { display: inline-flex; align-items: center; gap: 6px; }
+.hero-notes svg { color: var(--brand); flex-shrink: 0; }
+
+/* Hero interactive receipt card */
+.truth-card-shell { position: relative; min-width: 0; }
+.truth-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+  box-shadow: var(--shadow-lg); overflow: hidden;
+}
+.truth-head {
+  padding: 14px 16px; border-block-end: 1px solid var(--border); background: var(--surface-soft);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.truth-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.truth-tabs { display: flex; gap: 6px; padding: 12px 14px 0; flex-wrap: wrap; }
+.truth-tab {
+  flex: 1 1 auto; min-width: 0; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--surface-soft); font-size: 12px; font-weight: 600; color: var(--muted); text-align: center;
+  transition: all .16s;
+}
+.truth-tab[aria-selected="true"] { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand-dark); }
+.truth-body { padding: 16px; }
+.exec-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.kind-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--border); color: var(--ink-2); }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+.status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.st-succeeded { background: var(--green-bg); color: var(--green); }
+.st-uncertain { background: var(--rust-bg); color: var(--rust); }
+.st-awaiting_approval { background: var(--amber-bg); color: var(--amber); }
+.st-awaiting_delivery { background: var(--amber-bg); color: var(--amber); }
+.st-running { background: var(--blue-bg); color: var(--blue); }
+.st-queued, .st-closed, .st-cancelled { background: var(--surface-soft); color: var(--ink-2); border: 1px solid var(--border); }
+.st-failed, .st-blocked { background: var(--red-bg); color: var(--red); }
+.native-line { margin-block-start: 10px; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.native-chip { font-family: var(--mono); font-size: 11.5px; direction: ltr; unicode-bidi: isolate; background: var(--surface-soft); border: 1px solid var(--border); padding: 1px 7px; border-radius: 6px; color: var(--ink-2); }
+.semantics-box { margin-block-start: 12px; padding: 11px 12px; background: var(--surface-soft); border-radius: 10px; font-size: 13px; color: var(--ink-2); line-height: 1.65; }
+.receipt-box { margin-block-start: 12px; border-radius: 12px; padding: 12px; border: 1px solid var(--green-border); background: var(--green-bg); }
+.receipt-box.none { border-style: dashed; border-color: var(--rust-border); background: var(--rust-bg); }
+.receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-weight: 700; font-size: 13px; color: var(--ink); }
+.verified-tag { font-size: 11px; font-family: var(--mono); direction: ltr; background: var(--surface); color: var(--green); border: 1px solid var(--green-border); padding: 2px 7px; border-radius: 99px; font-weight: 600; }
+.receipt-meaning { font-size: 12.5px; margin-block-start: 6px; color: var(--ink-2); }
+.proves-grid { margin-block-start: 10px; display: grid; grid-template-columns: 1fr; gap: 8px; }
+.proves-item { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; font-size: 12px; line-height: 1.55; }
+.proves-item strong { display: flex; align-items: center; gap: 5px; font-size: 12px; margin-block-end: 3px; }
+.proves-item.yes strong { color: var(--green); }
+.proves-item.no strong { color: var(--rust); }
+.next-line { margin-block-start: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.ids-toggle { margin-block-start: 12px; border-block-start: 1px solid var(--border); padding-block-start: 10px; }
+.ids-toggle summary { cursor: pointer; font-size: 12px; color: var(--muted); font-weight: 600; list-style-position: inside; }
+.ids-toggle summary:hover { color: var(--brand); }
+.kv-mini { margin-block-start: 8px; background: var(--surface-soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; display: grid; gap: 4px; }
+.kv-mini div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.kv-mini dt { color: var(--muted); }
+.kv-mini dd { margin: 0; font-family: var(--mono); direction: ltr; unicode-bidi: isolate; color: var(--ink-2); word-break: break-all; font-size: 11px; }
+
+/* Trust strip */
+.source-strip { border-block: 1px solid var(--border); background: var(--surface-soft); }
+.strip-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-block: 16px; }
+.strip-label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.strip-sources { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.strip-src { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+.strip-src i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* Sections */
+.section { padding-block: 52px; }
+.section-alt { background: var(--surface-soft); border-block: 1px solid var(--border); }
+.sec-head { max-width: 680px; margin-block-end: 28px; }
+.sec-kicker { font-size: 12.5px; font-weight: 700; color: var(--brand); margin-block-end: 8px; display: block; }
+.sec-head h2 { margin: 0 0 10px; font-size: clamp(23px, 4.5vw, 34px); line-height: 1.3; font-weight: 700; }
+.sec-head p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.8; }
+
+.grid-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow-sm); min-width: 0; }
+.card h3 { margin: 0 0 8px; font-size: 17px; font-weight: 700; line-height: 1.4; }
+.card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
+.card-icon { width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; margin-block-end: 14px; }
+.clean-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 9px; }
+.clean-list li { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; color: var(--ink-2); line-height: 1.6; }
+.clean-list svg { color: var(--brand); flex-shrink: 0; margin-block-start: 4px; }
+.src-table-tag { font-size: 11px; color: var(--muted); background: var(--surface-soft); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; }
+
+.persona-card { position: relative; border-block-start: 4px solid var(--brand); }
+.persona-role { font-family: var(--mono); font-size: 11px; direction: ltr; unicode-bidi: isolate; display: inline-block; margin-block-start: 10px; padding: 3px 8px; background: var(--surface-soft); border-radius: 6px; color: var(--muted); border: 1px solid var(--border); }
+
+/* Invariants */
+.invariant-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 18px; }
+.inv-btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); border-radius: 999px;
+  padding: 8px 13px; font-size: 12.5px; font-weight: 600; transition: all .15s;
+}
+.inv-btn:hover { border-color: var(--brand); }
+.inv-btn[aria-selected="true"] { background: #1f6b57; border-color: #1f6b57; color: #fff; }
+.inv-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.inv-copy { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
+.inv-num { font-family: var(--mono); font-size: 12px; color: var(--brand); font-weight: 600; direction: ltr; display: inline-block; }
+.inv-copy h3 { margin: 6px 0 10px; font-size: 21px; }
+.inv-rule { font-family: var(--mono); font-size: 12px; direction: ltr; text-align: left; unicode-bidi: isolate; display: block; background: var(--surface-soft); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-block: 12px; color: var(--brand-dark); overflow-x: auto; }
+.inv-points { margin: 12px 0 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 14px; display: grid; gap: 8px; }
+.inv-demo { background: var(--surface-warm); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+.inv-demo-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-block-end: 10px; display: block; }
+.compare-box { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; margin-block-end: 10px; font-size: 13px; }
+.compare-box:last-child { margin-block-end: 0; }
+.compare-box .cb-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-block-end: 5px; font-weight: 700; }
+.compare-box p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+
+/* Status reference */
+.status-filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block-end: 16px; }
+.search-input { height: 40px; border: 1px solid var(--border-strong); background: var(--surface); border-radius: 10px; padding-inline: 12px; font-size: 13.5px; min-width: 0; flex: 1 1 200px; max-width: 340px; }
+.chip-filter { border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; }
+.chip-filter[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand-dark); }
+.status-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.status-item { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+.status-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.status-item code { font-size: 11.5px; color: var(--muted); }
+.status-item p { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+
+/* Limits */
+.limit-card { border-inline-start: 4px solid var(--amber); }
+.limit-card h3 { font-size: 15.5px; display: flex; align-items: center; gap: 8px; }
+
+/* CTA */
+.cta-band {
+  background: #152e26; color: #f2f8f4; border-radius: var(--radius-lg); padding: 32px 22px;
+  position: relative; overflow: hidden; box-shadow: var(--shadow-lg);
+}
+.cta-band::after { content: ""; position: absolute; inset-block-start: -120px; inset-inline-end: -80px; width: 360px; height: 360px; border-radius: 50%; background: radial-gradient(circle, rgba(62, 190, 148, 0.22), transparent 70%); pointer-events: none; }
+.cta-inner { position: relative; z-index: 1; display: grid; gap: 20px; align-items: center; }
+.cta-band h2 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 34px); color: #fff; }
+.cta-band p { margin: 0; color: #c3d9cf; font-size: 15px; max-width: 580px; }
+.cta-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.cta-band .btn-light { background: #fff; color: #145040; border-color: #fff; }
+.cta-band .btn-light:hover { background: #eaf5ef; border-color: #eaf5ef; }
+.cta-band .btn-outline-light { background: transparent; color: #e6f4ed; border-color: rgba(255,255,255,0.35); }
+.cta-band .btn-outline-light:hover { background: rgba(255,255,255,0.08); }
+
+.footer { border-block-start: 1px solid var(--border); background: var(--surface-soft); padding-block: 28px; margin-block-start: 56px; }
+.footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
+
+/* Dialog */
+dialog.mizan-dialog {
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+  border-radius: 18px; padding: 0; width: min(680px, calc(100vw - 28px)); max-height: calc(100dvh - 40px);
+  box-shadow: var(--shadow-lg);
+}
+dialog.mizan-dialog::backdrop { background: rgba(12, 24, 18, 0.52); backdrop-filter: blur(3px); }
+.dlg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; border-block-end: 1px solid var(--border); }
+.dlg-head h2 { margin: 0; font-size: 19px; }
+.dlg-body { padding: 16px 20px 20px; overflow-y: auto; max-height: calc(100dvh - 150px); }
+.dlg-body p { margin: 0 0 10px; color: var(--ink-2); font-size: 14px; }
+.receipt-ref-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 0; border-block-end: 1px solid var(--border); font-size: 13px; }
+
+@media (max-width: 479px) {
+  .header-inner { padding-inline: 10px; gap: 6px; }
+  .brand-sub { display: none; }
+  .brand-name { font-size: 16px; }
+  .brand-mark { width: 32px; height: 32px; border-radius: 9px; }
+  .brand-link { gap: 7px; }
+  .header-actions { gap: 4px; }
+  .header-inner .btn-primary { padding: 6px 9px; font-size: 12px; gap: 4px; }
+  .header-inner .btn-primary svg { display: none; }
+  .hero h1 { font-size: 29px; }
+}
+@media (min-width: 640px) {
+  .proves-grid { grid-template-columns: 1fr 1fr; }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero { padding-block: 44px 56px; }
+  .section { padding-block: 64px; }
+  .cta-band { padding: 40px 36px; }
+}
+@media (min-width: 960px) {
+  .main-nav { display: flex; }
+  .header-inner { padding: 10px 24px; }
+  .container { padding-inline: 28px; }
+  .hero { grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 44px; padding-block: 64px 72px; }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .inv-panel { grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); }
+  .status-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cta-inner { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (pointer: coarse) {
+  .btn, .icon-btn, .inv-btn, .chip-filter, .truth-tab { min-height: 44px; }
+  .icon-btn { min-width: 44px; }
+  .main-nav a { padding-block: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+html[dir='rtl'] .dir-arrow { transform: scaleX(-1); }
+</style>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-en="Skip to main content">تخطَّ إلى المحتوى الرئيسي</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="#top" aria-label="Mizan">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 21h14M4 7h16"/><path d="M6 7l-3 6a3.5 3.5 0 0 0 6 0L6 7zM18 7l-3 6a3.5 3.5 0 0 0 6 0l-3-6z"/></svg>
+        </span>
+        <span>
+          <span class="brand-name">ميزان</span>
+          <span class="brand-sub" data-en="Mizan Operations Workspace">مساحة العمليات</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="التنقل الرئيسي" data-en-aria="Main navigation">
+        <a href="#what" data-en="What Mizan does">ما يفعله ميزان</a>
+        <a href="#who" data-en="Who it is for">لمن صُمّم</a>
+        <a href="#trust" data-en="Truth & receipts">الثقة والإيصالات</a>
+        <a href="#statuses" data-en="Statuses">الحالات العشر</a>
+        <a href="#limits" data-en="Honest limits">حدود صريحة</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="btn btn-sm btn-ghost" id="langToggle" type="button" aria-label="Switch language">EN</button>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="تبديل المظهر" data-en-aria="Toggle theme">
+          <svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
+        </button>
+        <a class="btn btn-primary btn-sm" data-cross="conversation" href="./mizan-conversation.html">
+          <span data-en="Open workspace">افتح مساحة العمل</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="dir-arrow"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="hero-wrap" id="top">
+      <div class="container hero">
+        <div>
+          <span class="eyebrow"><span class="eyebrow-dot"></span><span data-en="Unified operations workspace · Arabic-first">مساحة عمليات موحّدة · عربية أولًا وبالـ RTL</span></span>
+          <h1>
+            <span data-en="Know what actually happened.">اعرف ما حدث فعلًا.</span><br>
+            <span class="accent" data-en="And know your next move.">واعرف خطوتك القادمة.</span>
+          </h1>
+          <p class="hero-sub" data-en="Mizan brings customer messages, delegated tasks, service requests, bookings and owner-approved business writes into one calm workspace — where nothing is called «succeeded» without a verified receipt, and uncertain outcomes are reconciled rather than blindly retried.">ميزان يجمع رسائل العملاء والمهام المفوّضة وطلبات الخدمة والحجوزات وكتابات المالك المعتمدة في مساحة عمل هادئة واحدة — لا تُسمّي أي نتيجة «ناجحة» دون إيصال موثّق، ولا تعيد المحاولة عميانًا عندما تكون النتيجة غير مؤكدة.</p>
+          <div class="hero-ctas">
+            <a class="btn btn-primary btn-lg" data-cross="conversation" href="./mizan-conversation.html">
+              <span data-en="Enter daily operator workspace">ادخل مساحة العمل اليومية</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="dir-arrow"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </a>
+            <a class="btn btn-lg" href="#trust">
+              <span data-en="See how receipts prove truth">شاهد كيف نثبت الحقيقة</span>
+            </a>
+          </div>
+          <div class="hero-notes">
+            <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="tenant_scope from signed session only">نطاق المنشأة من الجلسة الموقّعة فقط</span></span>
+            <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="No message bodies or contact PII in ledger">لا نصوص رسائل ولا بيانات تواصل في السجل</span></span>
+            <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="External writes need explicit approval">أي كتابة خارجية تحتاج موافقة صريحة</span></span>
+          </div>
+        </div>
+
+        <div class="truth-card-shell">
+          <div class="truth-card" aria-label="مثال تفاعلي على إسقاط الحالة والإيصال">
+            <div class="truth-head">
+              <div class="truth-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                <span data-en="Interactive · same native state, different truth">تجربة حيّة · نفس الحالة الأصلية، معنى مختلف</span>
+              </div>
+              <span class="native-chip">mizan.workspace.v1</span>
+            </div>
+            <div class="truth-tabs" role="tablist" aria-label="Sample executions" id="truthTabs"></div>
+            <div class="truth-body" id="truthBody" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="source-strip">
+      <div class="container strip-inner">
+        <span class="strip-label" data-en="Five authoritative D1 sources — no duplicate storage:">خمسة مصادر حقيقة في قاعدة البيانات — بلا تخزين مكرر:</span>
+        <div class="strip-sources">
+          <span class="strip-src"><i style="background:#2563a8"></i><code>customer_messages</code><span data-en="Messages">الرسائل</span></span>
+          <span class="strip-src"><i style="background:#6750a4"></i><code>company_tasks</code><span data-en="Tasks">المهام</span></span>
+          <span class="strip-src"><i style="background:#0f766e"></i><code>client_queries</code><span data-en="Requests">الطلبات</span></span>
+          <span class="strip-src"><i style="background:#b96a0b"></i><code>booking_operations</code><span data-en="Bookings">الحجوزات</span></span>
+          <span class="strip-src"><i style="background:#b42318"></i><code>owner_business_actions</code><span data-en="Owner actions">إجراءات المالك</span></span>
+        </div>
+      </div>
+    </div>
+
+    <section class="section" id="what">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-en="WHAT MIZAN DOES">ما الذي يفعله ميزان؟</span>
+          <h2 data-en="One Mizan identity. Real execution. Evidence you can inspect.">هوية ميزان واحدة. تنفيذ حقيقي. ودليل يمكنك فحصه بنفسك.</h2>
+          <p data-en="Mizan is not a second bot runtime and does not invent progress. It works on your existing authorized tools, conversations and D1 tables — and projects what happened with exact semantics.">ميزان ليس محرك وكلاء ثانيًا ولا يختلق خطوات تقدّم. يعمل بنفس الأدوات والصلاحيات والجداول المعتمدة لديك، ويعرض ما حدث بدلالات دقيقة لا تقبل اللبس.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon" style="background:var(--brand-soft);color:var(--brand)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 13h5"/></svg>
+            </div>
+            <h3 data-en="Private conversation with Mizan">محادثة خاصة مع ميزان</h3>
+            <p data-en="Persistent owner-private conversations in Egyptian Arabic by default with full English. Live updates tail stored run events over SSE — reconnect resumes from Last-Event-ID without re-executing a single step.">محادثات خاصة بصاحبها داخل المنشأة، بالعربية المصرية افتراضيًا وبدعم كامل للإنجليزية. التحديث الحيّ يقرأ من الأحداث المحفوظة عبر SSE، وإعادة الاتصال تستأنف من آخر تسلسل دون إعادة تنفيذ أي خطوة.</p>
+            <ul class="clean-list">
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Idempotent send via client_message_id — retry never duplicates a message">إرسال غير مكرر عبر معرّف العميل — إعادة المحاولة لا تكرر الرسالة</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Cooperative cancel keeps partial text with an explicit cancelled state">إيقاف تعاوني يحتفظ بالنص الجزئي مع حالة «ملغى» واضحة</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Task proposals confirmed by event sequence; other proposals honestly routed to Portal">تأكيد المهام المقترحة برقم الحدث المحفوظ؛ والاقتراحات الأخرى تُحال بوضوح إلى البوابة</span></li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" style="background:var(--violet-bg);color:var(--violet)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="3"/></svg>
+            </div>
+            <h3 data-en="Unified execution ledger">سجل التنفيذ الموحّد</h3>
+            <p data-en="One stable identity (<kind>:<source id>) across five D1 sources, ten documented statuses, and keyset pagination that never drifts when rows change.">هوية ثابتة واحدة بصيغة <code>&lt;kind&gt;:&lt;source id&gt;</code> عبر خمسة مصادر وعشر حالات موثقة، مع ترقيم صفحات بمؤشر ثابت لا ينحرف عند تغيّر السجلات.</p>
+            <ul class="clean-list">
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="native_status untouched beside documented status">الحالة الأصلية كما هي في المصدر بجوار الحالة المُسقطة</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Always-visible «needs you / stuck / uncertain» queues">طوابير دائمة الظهور: «يحتاجك / متوقف / غير مؤكد»</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Keyset cursor (updated_at, id) with page limits 25–50">ترقيم مفتاحي بالحدود المسموحة ١٠–٥٠ عنصرًا في الصفحة</span></li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" style="background:var(--blue-bg);color:var(--blue)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4M12 15v3"/></svg>
+            </div>
+            <h3 data-en="Glass Box evidence & artifacts">أدلة الصندوق الزجاجي والمخرجات</h3>
+            <p data-en="Tool, task, queue and subagent events join your execution by execution.id. Sanitized envelopes show recovery semantics — never private reasoning, prompts, arguments or contact PII.">أحداث الأدوات والمهام والطوابير والوكلاء الفرعيين ترتبط بالتنفيذ عبر المعرّف نفسه. مغلّفات مُنقّحة تعرض معنى الاسترداد — دون كشف استنتاجات النموذج أو التعليمات أو الوسائط أو بيانات العملاء.</p>
+            <ul class="clean-list">
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="manual_review stops blind retries after external side effects">مراجعة يدوية تمنع إعادة المحاولة عند احتمال حدوث أثر خارجي</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Artifact cards and previews render only inside empty-sandbox iframes">بطاقات ومعاينات المخرجات داخل إطارات معزولة بلا صلاحيات نهائيًا</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Scoped memory with owner/tenant/customer/task boundaries">ذاكرة بنطاقات واضحة وحدود خصوصية لا تتجاوز المالك أو المنشأة</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="who">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-en="WHO IT IS FOR">لمن صُمّمت مساحة العمل؟</span>
+          <h2 data-en="Built for the people accountable for the outcome.">صُمّمت للأشخاص المسؤولين عن النتيجة — لا لمجرد مشاهدة الرسوم.</h2>
+          <p data-en="Roles, membership and tenant status are re-checked in D1 on every request. Missing permission is displayed as a clear gate, never as a fake button.">الأدوار والعضوية وحالة المنشأة تُعاد مراجعتها في قاعدة البيانات مع كل طلب. وغياب الصلاحية يظهر كحدّ واضح مكتوب — لا كزرّ صامت لا يعمل.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card persona-card">
+            <h3 data-en="Tenant administrators & operations leads">مسؤولو المنشأة وقادة التشغيل</h3>
+            <p data-en="Start your day from what actually needs a human: drafts awaiting review, blocked tasks, and external attempts with unknown outcomes.">ابدأ يومك مما يحتاج قرارًا بشريًا فعلًا: مسودات بانتظار المراجعة، مهام متوقفة بسبب عائق، ومحاولات خارجية نتيجتها غير معروفة.</p>
+            <ul class="clean-list">
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Full mizan.workspace.v1 and Glass Box read access">وصول كامل لعقد التنفيذ وقراءة أدلة الصندوق الزجاجي</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Review task approvals in Team Operations">مراجعة اعتمادات المهام من صفحة تشغيل الفريق</span></li>
+            </ul>
+            <span class="persona-role">clinic_admin · super_admin</span>
+          </article>
+
+          <article class="card persona-card" style="border-block-start-color: var(--blue)">
+            <h3 data-en="Owners & platform owners">الملّاك والمالك العام للمنصة</h3>
+            <p data-en="Explicit approval before any external business write to CRM or Desk. Provider receipts prove the provider record — never customer response.">الموافقة الصريحة شرط أساسي قبل أي كتابة خارجية في نظام إدارة العملاء أو الدعم. إيصال المزوّد يثبت سجل المزوّد — وليس استجابة العميل.</p>
+            <ul class="clean-list">
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Approval expiry is explicit; expired approvals never execute">انتهاء صلاحية الموافقة واضح؛ والموافقة المنتهية لا تُنفَّذ</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Private owner memory never leaks into tenant prompts">ذاكرة المالك الخاصة لا تدخل في سياق المستأجر أبدًا</span></li>
+            </ul>
+            <span class="persona-role">owner_business_actions · owner memory</span>
+          </article>
+
+          <article class="card persona-card" style="border-block-start-color: var(--violet)">
+            <h3 data-en="Reception & tenant team members">فريق الاستقبال وأعضاء المنشأة</h3>
+            <p data-en="Each member's workspace conversations are private to them. Teams follow up local requests with truthful states and know when an answer is local-only.">محادثات كل عضو في مساحة العمل خاصة به وحده. يتابع الفريق طلبات العملاء المحلية بحالات صادقة، ويعرف متى تكون الإجابة مسجلة محليًا دون دليل تسليم خارجي.</p>
+            <ul class="clean-list">
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Conversation and run APIs strictly scoped to conversation owner">واجهات المحادثات والتشغيل مقصورة تمامًا على صاحبها</span></li>
+              <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><span data-en="Employee role limits (e.g., knowledge write 403) shown honestly">قيود دور الموظف تظهر بوضوح عند عدم تفعيل الصلاحية</span></li>
+            </ul>
+            <span class="persona-role">private conversations · scoped memory</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="trust">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-en="TRUST BY DESIGN">الثقة بالتصميم · سبعة مبادئ لا تتغير</span>
+          <h2 data-en="Receipts prove exactly what they say — and nothing more.">الإيصالات تثبت ما تقوله حرفيًا — ولا تثبت ما لا تقوله.</h2>
+          <p data-en="These seven invariants come straight from the mizan.workspace.v1 contract descriptor and the Workspace UI system. Select any principle to see a real example.">هذه المبادئ السبعة مأخوذة مباشرة من واصف عقد البيانات ونظام الواجهة في ميزان. اختر أي مبدأ لترى مثالًا عمليًا من بيانات المصدر.</p>
+        </div>
+
+        <div class="invariant-tabs" role="tablist" aria-label="Contract invariants" id="invTabs"></div>
+        <div class="inv-panel" id="invPanel"></div>
+
+        <div style="margin-block-start:22px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+          <span style="font-size:13px;color:var(--muted)" data-en="Five verified receipt kinds: provider_receipt · delivery_receipt · calendar_confirmation · crm_export · desk_export">خمسة أنواع إيصالات موثّقة فقط — لا نخترع غيرها ولا نستنتجها من الموافقة.</span>
+          <button class="btn" id="receiptGuideBtn" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span data-en="Receipt kinds & what they prove">دليل أنواع الإيصالات ومعانيها</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="statuses">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-en="10 DOCUMENTED PROJECTION STATUSES">الحالات العشر للإسقاط</span>
+          <h2 data-en="status is a documented projection. native_status never changes.">الحالة المعروضة إسقاط موثّق، والحالة الأصلية لا تُمسّ.</h2>
+          <p data-en="Every status in mizan.workspace.v1 has one fixed meaning across all five sources. «closed» is a local closure — not external delivery. «uncertain» means reconcile, not retry.">لكل حالة معنى ثابت واحد عبر المصادر الخمسة. «مغلق» يعني إغلاقًا محليًا وليس تسليمًا خارجيًا. و«غير مؤكد» يعني طابِق أولًا — لا تعِد الإرسال.</p>
+        </div>
+
+        <div class="status-filter-row">
+          <input class="search-input" id="statusSearch" type="search" placeholder="ابحث في الحالات (succeeded, review, حجز…)" aria-label="بحث في الحالات" dir="auto">
+          <button class="chip-filter" type="button" data-sgroup="all" aria-pressed="true" data-en="All">الكل</button>
+          <button class="chip-filter" type="button" data-sgroup="attention" aria-pressed="false" data-en="Needs attention">تحتاج انتباهك</button>
+          <button class="chip-filter" type="button" data-sgroup="active" aria-pressed="false" data-en="In motion">قيد الحركة</button>
+          <button class="chip-filter" type="button" data-sgroup="terminal" aria-pressed="false" data-en="Terminal / local">نهائي أو محلي</button>
+        </div>
+        <div class="status-grid" id="statusGrid"></div>
+      </div>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-en="EXPLICIT LIMITATIONS">حدود معلنة من اليوم الأول</span>
+          <h2 data-en="What Workspace does not do — stated plainly, not hidden.">ما لا تفعله مساحة العمل اليوم — نقوله صراحةً بدل إخفائه.</h2>
+          <p data-en="A capability that is not supported is rendered as an honest limitation or an explicit link to the Portal — never as a dead button or simulated success.">القدرة غير المدعومة تُعرض كقيد صريح أو رابط واضح إلى البوابة — وليس كزرّ معطّل بلا سبب أو نجاح مُختلق.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card limit-card">
+            <h3><code>search</code> <span data-en="Text search only">بحث نصي فقط</span></h3>
+            <p data-en="Workspace search is text-mode (2–120 characters) with debounce and stale-response protection. Semantic search is never claimed, and call details remain in the Portal call log.">بحث مساحة العمل نصي (٢–١٢٠ حرفًا) مع مهلة قصيرة وحماية من النتائج المتأخرة. لا ندّعي بحثًا دلاليًا، وتفاصيل المكالمات الكاملة تبقى في سجل المكالمات بالبوابة.</p>
+          </article>
+          <article class="card limit-card">
+            <h3><code>agents</code> <span data-en="Shared runtime identity">تشغيل مشترك للوكلاء</span></h3>
+            <p data-en="Catalog agent profiles run on the same Mizan runtime and identity. Profile selection is stored conversation metadata; unavailable profiles are disabled with their real discovery reason.">ملفات الوكلاء في الفهرس تعمل على نفس محرك وهوية ميزان. اختيار الملف بيانات وصفية محفوظة للمحادثة، والملفات غير المتاحة تظهر معطّلة مع سببها الفعلي.</p>
+          </article>
+          <article class="card limit-card">
+            <h3><code>approvals</code> <span data-en="Where confirmation happens">أماكن الاعتماد الصحيحة</span></h3>
+            <p data-en="Only task.proposed with start or retry can be confirmed from Workspace (via stored event_seq and required permissions). Outbound, Messenger and general approval proposals, and ledger rows, are confirmed from the Portal or Team Operations.">تأكيد المهام المقترحة من مساحة العمل يقتصر على البدء أو إعادة المحاولة عبر رقم الحدث المحفوظ وبالصلاحيات المطلوبة. اقتراحات الإرسال الخارجي وMessenger وطلبات الموافقة العامة وسجلات الحجوزات تُراجع من البوابة أو صفحة تشغيل الفريق.</p>
+          </article>
+          <article class="card limit-card">
+            <h3><code>email delivery</code> <span data-en="Provider acceptance ≠ recipient delivery">قبول البريد ≠ وصوله</span></h3>
+            <p data-en="Email delivery is offered only when an artifact reference declares support. Results report mail-transport acceptance; delivery_confirmed stays false unless the transport proves otherwise.">إرسال المخرجات بالبريد يظهر فقط عندما يعلن مرجع الملف دعمه. النتيجة تعبّر عن قبول خادم البريد، وتظل حالة التسليم للمستلم غير مؤكدة ما لم يثبت الناقل ذلك.</p>
+          </article>
+          <article class="card limit-card">
+            <h3><code>knowledge & files</code> <span data-en="No delete or upload in UI">لا حذف أو رفع من الواجهة</span></h3>
+            <p data-en="Knowledge entries can be listed, added and edited — deletion and document upload are not supported in the Workspace UI. Artifact files originate from executed tasks and messages, not manual upload.">بنود المعرفة تُعرض وتُضاف وتُعدّل فقط؛ الحذف ورفع المستندات غير مدعومين في هذه الواجهة. وملفات المخرجات تأتي من المهام والرسائل المنفّذة لا من رفع يدوي.</p>
+          </article>
+          <article class="card limit-card">
+            <h3><code>memory</code> <span data-en="Scope discipline">انضباط نطاقات الذاكرة</span></h3>
+            <p data-en="Customer-scope memory exists in storage but is not auto-injected into conversations because conversations have no customer subject link yet. Global sharing is an owner-only action storing new sanitized text.">ذاكرة نطاق العميل موجودة في التخزين لكنها لا تُحقن تلقائيًا في المحادثات لعدم ربط المحادثة بموضوع عميل محدد بعد. والمشاركة للنطاق العام إجراء خاص بالمالك بنص جديد منقّح فقط.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="padding-block-start:12px">
+      <div class="container">
+        <div class="cta-band">
+          <div class="cta-inner">
+            <div>
+              <h2 data-en="Start your day where the truth is recorded.">ابدأ يومك من المكان الذي تُسجَّل فيه الحقيقة.</h2>
+              <p data-en="Open the interactive operator workspace: conversations with Mizan, the five-source execution ledger, receipts, Glass Box evidence and approval boundaries — in Arabic RTL and English LTR.">افتح نموذج مساحة العمل التفاعلي: المحادثة مع ميزان، سجل التنفيذ عبر خمسة مصادر، الإيصالات، أدلة الصندوق الزجاجي وحدود الموافقات — بالعربية من اليمين لليسار والإنجليزية من اليسار لليمين.</p>
+            </div>
+            <div class="cta-actions">
+              <a class="btn btn-light btn-lg" data-cross="conversation" href="./mizan-conversation.html">
+                <span data-en="Open operator workspace">افتح مساحة العمل</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="dir-arrow"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:var(--ink)">Mizan · ميزان</strong> —
+        <span data-en="Interactive design prototype over synthetic sample D1 rows. Projections use faithful mizan.workspace.v1 mappers; buttons never call production APIs.">نموذج تصميم تفاعلي فوق صفوف بيانات تجريبية. الإسقاطات تستخدم نفس دوال ربط العقد الفعلية؛ والأزرار لا تستدعي خوادم الإنتاج.</span>
+      </div>
+      <div class="footer-links">
+        <a href="#trust" data-en="7 invariants">المبادئ السبعة</a>
+        <a href="#limits" data-en="Limits">الحدود</a>
+        <a data-cross="conversation" href="./mizan-conversation.html" data-en="Conversation & ledger">صفحة المحادثة والسجل</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="mizan-dialog" id="guideDialog" aria-labelledby="guideDialogTitle">
+    <div class="dlg-head">
+      <h2 id="guideDialogTitle">دليل أنواع الإيصالات</h2>
+      <button class="icon-btn" id="guideCloseBtn" type="button" aria-label="إغلاق">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="dlg-body" id="guideDialogBody"></div>
+  </dialog>
+
+  <script>/* Faithful browser ports of src/lib/workspace-contract.ts (mizan.workspace.v1)
+   + bilingual labels from workspace-executions.js and workspace-app.js. */
+const WORKSPACE_CONTRACT = "mizan.workspace.v1";
+const WORKSPACE_KINDS = ["message", "task", "request", "booking", "owner_action"];
+const WORKSPACE_KIND_SOURCES = {
+  message: "customer_messages",
+  task: "company_tasks",
+  request: "client_queries",
+  booking: "booking_operations",
+  owner_action: "owner_business_actions"
+};
+const WORKSPACE_STATUSES = [
+  "queued", "running", "awaiting_approval", "awaiting_delivery", "succeeded",
+  "failed", "cancelled", "uncertain", "blocked", "closed"
+];
+const WORKSPACE_STATUS_SEMANTICS = {
+  queued: "Recorded and waiting for a worker or the tenant team. Nothing external has run.",
+  running: "A worker holds it and is doing the work now.",
+  awaiting_approval: "A human decision is required before it can continue.",
+  awaiting_delivery: "Prepared or approved locally; external delivery is not recorded as complete.",
+  succeeded: "The source recorded a terminal success and a verified receipt exists. The receipt's kind says exactly what was verified.",
+  failed: "Terminal failure with no verified result.",
+  cancelled: "Withdrawn or rejected; nothing further will run.",
+  uncertain: "An external attempt may have happened, or the recorded state cannot be verified. Do not retry blindly; reconcile first.",
+  blocked: "Cannot proceed until configuration or input is fixed.",
+  closed: "Manually closed without a verified external result."
+};
+const WORKSPACE_RECEIPT_KINDS = ["provider_receipt", "delivery_receipt", "calendar_confirmation", "crm_export", "desk_export"];
+const WORKSPACE_ID_PATTERN = /^[a-z_]{2,20}:[A-Za-z0-9_.:-]{1,160}$/u;
+
+function workspaceId(kind, sourceId) {
+  const id = `${kind}:${sourceId}`;
+  if (!WORKSPACE_ID_PATTERN.test(id)) throw new Error("Workspace id is invalid");
+  return id;
+}
+function parseWorkspaceId(value) {
+  if (typeof value !== "string" || !WORKSPACE_ID_PATTERN.test(value)) return null;
+  const i = value.indexOf(":");
+  const kind = value.slice(0, i);
+  if (!WORKSPACE_KINDS.includes(kind)) return null;
+  return { kind, sourceId: value.slice(i + 1) };
+}
+function taskWorkspaceLink(sourceId) {
+  const v = String(sourceId ?? "").trim();
+  return v && WORKSPACE_ID_PATTERN.test(`task:${v}`) ? `task:${v}` : null;
+}
+function workspaceReceipt(kind, id, source, meaning) {
+  const value = String(id ?? "").trim();
+  if (!value || value.length > 200) throw new Error("Workspace receipt id is invalid");
+  return { kind, id: value, verified: true, source, meaning };
+}
+function makeExecution(input) {
+  const t = v => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+  return {
+    contract: WORKSPACE_CONTRACT,
+    id: workspaceId(input.kind, input.sourceId),
+    kind: input.kind,
+    tenant_scope: input.tenantScope,
+    status: input.status,
+    native_status: input.nativeStatus,
+    status_source: input.statusSource,
+    status_semantics: input.semantics,
+    receipt: input.receipt ?? null,
+    interaction: input.interaction ?? null,
+    customer_linked: input.customerLinked ?? null,
+    created_at: t(input.createdAt),
+    updated_at: t(input.updatedAt),
+    next_action: input.nextAction ?? "none",
+    links: {
+      parent_execution_id: input.links?.parent_execution_id ?? null,
+      trace_id: input.links?.trace_id ?? null,
+      artifact_ids: input.links?.artifact_ids ?? []
+    },
+    extensions: input.extensions ?? {}
+  };
+}
+function mapMessageExecution(row) {
+  const receipt = row.state === "accepted" && String(row.receipt_id ?? "").trim()
+    ? workspaceReceipt("provider_receipt", String(row.receipt_id), "customer_messages.receipt_id",
+      "The provider accepted the reply. Recipient delivery is not proven by this receipt.") : null;
+  let status, semantics, next;
+  switch (row.state) {
+    case "queued": status = "queued"; semantics = "Waiting for a worker to draft the reply."; next = "none"; break;
+    case "drafting": status = "running"; semantics = "A worker is drafting the reply."; next = "none"; break;
+    case "review": status = "awaiting_approval"; semantics = "Needs a human decision before anything is sent."; next = "review"; break;
+    case "sending": status = "running"; semantics = "The reply is being sent. It must not be sent twice."; next = "none"; break;
+    case "accepted":
+      status = receipt ? "succeeded" : "uncertain";
+      semantics = receipt ? "The provider accepted the reply. Delivery to the recipient is not proven."
+        : "The source marks the reply accepted without a provider receipt; delivery is unproven.";
+      next = receipt ? "none" : "reconcile"; break;
+    case "uncertain": status = "uncertain"; semantics = "A send may have happened. Reconcile with the channel before retrying."; next = "reconcile"; break;
+    case "closed": status = "closed"; semantics = "Followed up locally. No verified delivery is recorded."; next = "none"; break;
+    default: status = "uncertain"; semantics = "Unknown native state; no conclusion is drawn."; next = "reconcile";
+  }
+  return makeExecution({
+    tenantScope: row.tenant_slug, kind: "message", sourceId: row.id, nativeStatus: row.state,
+    statusSource: "customer_messages.state", status, semantics, receipt,
+    interaction: { kind: "message_thread", id: row.thread_id }, customerLinked: true,
+    createdAt: row.received_at, updatedAt: row.updated_at, nextAction: next
+  });
+}
+function mapTaskExecution(row) {
+  const receipt = row.state === "published" && String(row.delivery_id ?? "").trim()
+    ? workspaceReceipt("delivery_receipt", String(row.delivery_id), "company_tasks.delivery_id",
+      "The provider returned this delivery id for the publication.") : null;
+  let status, semantics, next;
+  switch (row.state) {
+    case "queued": status = "queued"; semantics = "Waiting for an executor."; next = "none"; break;
+    case "running": status = "running"; semantics = "An executor is working on it."; next = "none"; break;
+    case "review": status = "awaiting_approval"; semantics = "The draft is ready and needs a human decision."; next = "review"; break;
+    case "approved": status = "awaiting_delivery"; semantics = "Approved locally. Nothing proves external delivery yet."; next = "none"; break;
+    case "publishing": status = "running"; semantics = "Publication is in progress."; next = "none"; break;
+    case "published":
+      status = receipt ? "succeeded" : "uncertain";
+      semantics = receipt ? "Published with a delivery receipt." : "Marked published without a delivery receipt; delivery is unproven.";
+      next = receipt ? "none" : "reconcile"; break;
+    case "check_delivery": status = "uncertain"; semantics = "The delivery outcome is unknown; reconcile with the provider."; next = "reconcile"; break;
+    case "blocked": status = "blocked"; semantics = "Cannot proceed until the executor or input is fixed."; next = "follow_up"; break;
+    case "rejected": status = "cancelled"; semantics = "Rejected by a reviewer; it will not run."; next = "none"; break;
+    case "failed": status = "failed"; semantics = "Execution failed; no verified result is recorded."; next = "none"; break;
+    default: status = "uncertain"; semantics = "Unknown native state; no conclusion is drawn."; next = "reconcile";
+  }
+  return makeExecution({
+    tenantScope: row.tenant_slug, kind: "task", sourceId: row.id, nativeStatus: row.state,
+    statusSource: "company_tasks.state", status, semantics, receipt,
+    createdAt: row.created_at, updatedAt: row.touched, nextAction: next,
+    links: { parent_execution_id: taskWorkspaceLink(row.parent_id) }
+  });
+}
+function mapRequestExecution(row) {
+  let status, semantics, next = "none";
+  switch (row.status) {
+    case "open": status = "queued"; semantics = "Recorded locally and waiting for the tenant team."; break;
+    case "in_progress": status = "running"; semantics = "The tenant team is working on it."; break;
+    case "responded": status = "closed"; semantics = "A local response is recorded. External delivery is not proven."; break;
+    case "closed": status = "closed"; semantics = "Closed locally. External delivery is not proven."; break;
+    case "cancelled": status = "cancelled"; semantics = "Cancelled; nothing further will run."; break;
+    default: status = "uncertain"; semantics = "Unknown native status; no conclusion is drawn."; next = "reconcile";
+  }
+  return makeExecution({
+    tenantScope: row.tenant_id, kind: "request", sourceId: row.id, nativeStatus: row.status,
+    statusSource: "client_queries.status", status, semantics,
+    interaction: row.session_id ? { kind: "call", id: row.session_id } : null,
+    customerLinked: row.phone_key === undefined || row.phone_key === null ? null : true,
+    createdAt: row.created_at, updatedAt: row.updated_at, nextAction: next
+  });
+}
+function mapBookingExecution(row) {
+  const receipt = row.status === "confirmed" && String(row.external_id ?? "").trim()
+    ? workspaceReceipt("calendar_confirmation", String(row.external_id), "booking_operations.external_id",
+      "The calendar provider returned this booking id. It is an external confirmation, not a Mizan promise.") : null;
+  const status = receipt ? "succeeded" : row.status === "cancelled" ? "cancelled" : row.status === "failed" ? "failed" : "uncertain";
+  const semantics = receipt ? "The calendar provider confirmed the booking."
+    : row.status === "confirmed" ? "Marked confirmed without a provider booking id; confirmation is unproven."
+    : row.status === "cancelled" ? "A verified resolution says this booking was withdrawn; no external booking is asserted."
+    : row.status === "failed" ? "A verified resolution says this booking failed; no external booking is asserted."
+    : "A booking attempt has no provider confirmation recorded. It may be in flight or ambiguous; reconcile before retrying.";
+  return makeExecution({
+    tenantScope: row.tenant_slug, kind: "booking", sourceId: row.idempotency_key,
+    nativeStatus: row.status, statusSource: "booking_operations.status", status, semantics, receipt,
+    interaction: { kind: "call", id: row.session_id }, createdAt: row.created_at, updatedAt: row.created_at,
+    nextAction: receipt ? "none" : "reconcile"
+  });
+}
+function mapOwnerActionExecution(row, now = Math.floor(Date.now() / 1000)) {
+  const receipt = row.state === "confirmed" && String(row.verified_receipt ?? "").trim()
+    ? workspaceReceipt(row.service === "desk" ? "desk_export" : "crm_export", String(row.verified_receipt), "zoho_exports.external_id",
+      "A confirmed provider export matches this action. It proves the provider record, not the customer's response.") : null;
+  let status, semantics, next;
+  switch (row.state) {
+    case "awaiting_confirmation":
+      if (row.expires_at > now) { status = "awaiting_approval"; semantics = "Waiting for the owner's explicit approval."; next = "review"; }
+      else { status = "failed"; semantics = "Approval expired before execution; this action did not write externally."; next = "follow_up"; }
+      break;
+    case "cancelled": status = "cancelled"; semantics = "Cancelled; no external write was attempted."; next = "none"; break;
+    case "executing": status = "running"; semantics = "The approved external write is in progress."; next = "none"; break;
+    case "confirmed":
+      status = receipt ? "succeeded" : "uncertain";
+      semantics = receipt ? "The provider receipt is confirmed." : "Marked confirmed without a matching provider receipt; verify before trusting it.";
+      next = receipt ? "none" : "reconcile"; break;
+    case "unconfirmed": status = "uncertain"; semantics = "The external write may have happened. Reconcile the provider receipt before retrying."; next = "reconcile"; break;
+    case "failed": status = "failed"; semantics = "The action failed; no verified result is recorded."; next = "none"; break;
+    default: status = "uncertain"; semantics = "Unknown native state; no conclusion is drawn."; next = "reconcile";
+  }
+  return makeExecution({
+    tenantScope: row.tenant_slug, kind: "owner_action", sourceId: row.id, nativeStatus: row.state,
+    statusSource: "owner_business_actions.state", status, semantics, receipt,
+    interaction: { kind: "call", id: row.session_id }, createdAt: row.created_at, updatedAt: row.updated_at, nextAction: next
+  });
+}
+function auditEventType(nativeState) {
+  switch (nativeState) {
+    case "queued": return "execution.queued";
+    case "running": case "publishing": return "execution.running";
+    case "review": return "execution.awaiting_approval";
+    case "approved": return "execution.awaiting_delivery";
+    case "check_delivery": return "execution.uncertain";
+    case "blocked": return "execution.blocked";
+    case "rejected": return "execution.cancelled";
+    case "failed": return "execution.failed";
+    default: return "execution.state_changed";
+  }
+}
+function mapTaskAuditEvent(taskId, row) {
+  return {
+    contract: WORKSPACE_CONTRACT,
+    execution_id: workspaceId("task", taskId),
+    event_id: `audit:${row.seq}`,
+    type: auditEventType(row.state),
+    native_state: row.state,
+    occurred_at: row.at,
+    actor_scope: row.actor ? "member" : "system",
+    extensions: { source: "company_audit" }
+  };
+}
+
+const L = {
+  kind: {
+    message: { ar: "رسالة", en: "Message", pluralAr: "الرسائل", pluralEn: "Messages", color: "#2563a8", bg: "#ebf3fc" },
+    task: { ar: "مهمة", en: "Task", pluralAr: "المهام", pluralEn: "Tasks", color: "#6750a4", bg: "#f1eefb" },
+    request: { ar: "طلب", en: "Request", pluralAr: "الطلبات", pluralEn: "Requests", color: "#0f766e", bg: "#e7f6f3" },
+    booking: { ar: "حجز", en: "Booking", pluralAr: "الحجوزات", pluralEn: "Bookings", color: "#b96a0b", bg: "#fff4df" },
+    owner_action: { ar: "إجراء المالك", en: "Owner action", pluralAr: "إجراءات المالك", pluralEn: "Owner actions", color: "#b42318", bg: "#fdecea" }
+  },
+  status: {
+    queued: { ar: "قيد الانتظار", en: "Queued", tone: "queued" },
+    running: { ar: "جارٍ التنفيذ", en: "Running", tone: "running" },
+    awaiting_approval: { ar: "بانتظار الموافقة", en: "Awaiting approval", tone: "awaiting_approval" },
+    awaiting_delivery: { ar: "بانتظار التسليم", en: "Awaiting delivery", tone: "awaiting_delivery" },
+    succeeded: { ar: "ناجح", en: "Succeeded", tone: "succeeded" },
+    failed: { ar: "فشل", en: "Failed", tone: "failed" },
+    cancelled: { ar: "ملغي", en: "Cancelled", tone: "cancelled" },
+    uncertain: { ar: "غير مؤكد", en: "Uncertain", tone: "uncertain" },
+    blocked: { ar: "متوقف", en: "Blocked", tone: "blocked" },
+    closed: { ar: "مغلق", en: "Closed", tone: "closed" }
+  },
+  semanticsAr: {
+    queued: "مسجّل وينتظر منفّذًا أو فريق المنشأة. لم يُنفَّذ شيء خارجي بعد.",
+    running: "يمسك به منفّذ ويعمل عليه الآن؛ لا نتيجة نهائية مؤكدة بعد.",
+    awaiting_approval: "مطلوب قرار بشري قبل أن يتكمل التنفيذ. لا يُسلَّم شيء قبل هذا القرار.",
+    awaiting_delivery: "مُعدّ أو معتمد محليًا؛ التسليم الخارجي غير مسجّل كمكتمل.",
+    succeeded: "سجّل المصدر نجاحًا نهائيًا ويوجد إيصال موثّق. نوع الإيصال يحدد بالضبط ما تم التحقق منه.",
+    failed: "فشل نهائي بدون نتيجة موثّقة.",
+    cancelled: "سُحب أو رُفض؛ لن يعمل أي شيء بعد الآن.",
+    uncertain: "ربما حدثت محاولة خارجية، أو الحالة المسجّلة غير قابلة للتحقق. لا تعِد عميانًا؛ طابِق أولًا.",
+    blocked: "لا يمكن المتابعة حتى يُصلَح إعداد أو إدخال ناقص.",
+    closed: "أُغلق يدويًا بدون نتيجة خارجية موثّقة."
+  },
+  next: {
+    none: { ar: "لا إجراء مطلوب", en: "No action required" },
+    review: { ar: "مراجعة واعتماد أو رفض", en: "Review and approve or reject" },
+    reconcile: { ar: "تحقق من النتيجة لدى المزوّد قبل الإعادة", en: "Reconcile with the provider before retrying" },
+    follow_up: { ar: "متابعة العائق أو السبب", en: "Follow up on the blocker" }
+  },
+  receipt: {
+    provider_receipt: { ar: "إيصال مزوّد", en: "Provider receipt",
+      provesAr: "أن مزوّد المراسلة قبل الرسالة وسجّل معرّف الإيصال (customer_messages.receipt_id).",
+      notAr: "لا يثبت وصول الرسالة إلى جهاز المستلم أو قراءتها.",
+      provesEn: "The messaging provider accepted the reply (customer_messages.receipt_id).",
+      notEn: "It does NOT prove delivery to the recipient's device or that it was read." },
+    delivery_receipt: { ar: "إيصال تسليم", en: "Delivery receipt",
+      provesAr: "أن مزوّد النشر أعاد معرّف هذا التسليم للمهمة.",
+      notAr: "لا يثبت تفاعل الجمهور أو ظهور النشر النهائي خارج نطاق ما سجّله المزوّد.",
+      provesEn: "The publication provider returned this delivery id for the task.",
+      notEn: "It does not prove audience engagement or downstream platform rendering beyond the recorded delivery." },
+    calendar_confirmation: { ar: "تأكيد تقويم", en: "Calendar confirmation",
+      provesAr: "أن مزوّد التقويم أعاد معرّف حجز يؤكد وجود الموعد لديه.",
+      notAr: "هو تأكيد من المزوّد الخارجي وليس وعدًا من ميزان ولا دليل حضور العميل.",
+      provesEn: "The external calendar provider returned a booking id confirming the booking.",
+      notEn: "It is a provider confirmation, not a Mizan promise or proof the attendee attended." },
+    crm_export: { ar: "تصدير CRM", en: "CRM export receipt",
+      provesAr: "وجود سجل تصدير مؤكد في zoho_exports مطابق لهذا الإجراء يثبت سجل المزوّد.",
+      notAr: "لا يثبت استجابة العميل أو إتمامه الخطوة التالية.",
+      provesEn: "A confirmed zoho_exports record matches this action (verified_receipt), proving the provider record.",
+      notEn: "It proves the provider record, not the customer's response or follow-through." },
+    desk_export: { ar: "تصدير Desk", en: "Desk export receipt",
+      provesAr: "وجود سجل Zoho Desk مؤكد مطابق للمرجع verified_receipt الخاص بهذا الإجراء.",
+      notAr: "لا يثبت حلّ التذكرة أو استلام العميل لإشعار نهائي.",
+      provesEn: "A confirmed Zoho Desk export record matches this action's verified_receipt.",
+      notEn: "It proves the desk record exists at the provider, not resolution or customer acknowledgement." }
+  },
+  operatorRule: {
+    queued: { ar: "آمن للانتظار: لم يُنفَّذ شيء خارجي. لا تدخل بشري مطلوب إلا إذا توقفت الطابور.", en: "Safe to wait. Nothing external has run. No human action unless the queue is stalled." },
+    running: { ar: "لا تُنشئ نسخة مكررة: منفّذ يعمل الآن. راقب التتبّع ولا تبدأ تشغيلًا ثانيًا.", en: "Do not duplicate. A worker is active. Watch its trace instead of starting a second run." },
+    awaiting_approval: { ar: "قرار بشري مطلوب: راجع المسودة أو الإجراء المقترح. لإجراءات المالك افحص وقت انتهاء الموافقة.", en: "Human decision needed. Review the draft or proposed write; for owner actions check expiry." },
+    awaiting_delivery: { ar: "اعتماد محلي فقط: لا تعتبره تسليمًا خارجيًا؛ الدليل الخارجي غير مسجّل بعد.", en: "Approved locally only. Delivery is not recorded as complete; do not treat approval as proof." },
+    succeeded: { ar: "اقرأ نوع الإيصال: نجاح موثّق بإيصال، لكن الإيصال يثبت فقط معناه المحدد.", en: "Check receipt kind. Verified receipt exists, but it proves only its stated meaning." },
+    failed: { ar: "فشل نهائي بلا نتيجة موثّقة: راجع السبب (مثل انتهاء المهلة أو خطأ الكتابة) قبل عمل جديد.", en: "Terminal, unverified. Review the reason before starting fresh work." },
+    cancelled: { ar: "توقف نهائي: سُحب أو رُفض ولن يكمل. لا شيء يحتاج إعادة إرسال.", en: "Stopped. Withdrawn or rejected; nothing further will run." },
+    uncertain: { ar: "طابِق أولًا — لا إعادة عمياء: قد يكون الأثر الخارجي حدث بالفعل. تحقق من المزوّد قبل أي محاولة جديدة.", en: "Reconcile first — never blind-retry. An external side effect may already exist." },
+    blocked: { ar: "أصلح العائق: لا يتقدّم العمل حتى تُستكمل الإعدادات أو المدخلات الناقصة ثم تتم المتابعة.", en: "Fix input or configuration. Work cannot proceed until the blocker is resolved." },
+    closed: { ar: "إغلاق محلي: أُغلق أو رُدّ عليه محليًا بلا إثبات تسليم خارجي.", en: "Closed locally. No verified external delivery is asserted." }
+  }
+};
+
+(() => {
+  "use strict";
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const LANG_KEY = "mizan-workspace-lang";
+  const THEME_KEY = "mizan-workspace-theme";
+  let lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ar";
+  let theme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+
+  // Cross-page links: inside Library/workbuddy host, use injected Library URL after upload
+  const CONV_LIBRARY_URL = "https://www.workbuddy.ai/space/d/IRhuZliriwUtaNG50RbNWS";
+  function applyCrossLinks() {
+    if (CONV_LIBRARY_URL && location.protocol !== "file:" && !location.hostname.includes("localhost") && location.hostname !== "127.0.0.1") {
+      document.querySelectorAll('a[data-cross="conversation"]').forEach(a => {
+        a.href = CONV_LIBRARY_URL;
+        a.target = "_top";
+      });
+    }
+  }
+
+  const NOW = Math.floor(Date.now() / 1000);
+  const ago = m => NOW - m * 60;
+  const TENANT = "al-noor-clinic";
+  const heroRows = [
+    { labelAr: "مقبولة + إيصال موثّق", labelEn: "Accepted + receipt", exec: mapMessageExecution({ tenant_slug: TENANT, id: "msg_3098", state: "accepted", receipt_id: "wamid.HBgMOTcxNTU1MDEyMzQ", received_at: ago(300), updated_at: ago(22), thread_id: "thr_8810" }), summaryAr: "تأكيد موعد الفحص أُرسل عبر واتساب وقبله المزوّد.", summaryEn: "Appointment reminder confirmation accepted by the messaging provider." },
+    { labelAr: "نفس الحالة بلا إيصال", labelEn: "Same native, no receipt", exec: mapMessageExecution({ tenant_slug: TENANT, id: "msg_3088", state: "accepted", receipt_id: null, received_at: ago(420), updated_at: ago(54), thread_id: "thr_8782" }), summaryAr: "رد الاستقبال مُعلَّم «مقبول» في النظام المحلي لكن receipt_id غائب.", summaryEn: "Reception reply marked accepted in the source without a receipt_id." },
+    { labelAr: "حجز بتأكيد تقويم", labelEn: "Calendar booking", exec: mapBookingExecution({ tenant_slug: TENANT, idempotency_key: "bk_ses_7881_initial_consult", session_id: "sess_7881", status: "confirmed", external_id: "gcal_evt_99a72f18", created_at: ago(19) }), summaryAr: "حجز استشارة أسنان في التقويم الخارجي برقم تأكيد من مزوّد التقويم.", summaryEn: "Dental consultation booking confirmed with an external calendar event id." }
+  ];
+  let heroIdx = 0;
+  function statusPill(status) {
+    const s = L.status[status] || L.status.unknown || { ar: status, en: status, tone: "queued" };
+    return `<span class="status-pill st-${esc(s.tone)}"><span class="dot"></span><span>${esc(lang === "ar" ? s.ar : s.en)}</span><code style="font-size:10.5px;opacity:.85">${esc(status)}</code></span>`;
+  }
+  function renderHero() {
+    const tabs = document.getElementById("truthTabs");
+    tabs.innerHTML = heroRows.map((h, i) => `<button class="truth-tab" type="button" role="tab" aria-selected="${i === heroIdx}" data-hidx="${i}">${esc(lang === "ar" ? h.labelAr : h.labelEn)}</button>`).join("");
+    const item = heroRows[heroIdx];
+    const e = item.exec;
+    const r = e.receipt;
+    const rc = r ? L.receipt[r.kind] : null;
+    document.getElementById("truthBody").innerHTML = `
+      <div class="exec-top">
+        <span class="kind-pill"><span style="width:7px;height:7px;border-radius:50%;background:${L.kind[e.kind].color};display:inline-block"></span>${esc(lang === "ar" ? L.kind[e.kind].ar : L.kind[e.kind].en)}</span>
+        ${statusPill(e.status)}
+      </div>
+      <div style="font-weight:600;font-size:14px;margin-block-start:10px;line-height:1.55">${esc(lang === "ar" ? item.summaryAr : item.summaryEn)}</div>
+      <div class="native-line">
+        <span>${lang === "ar" ? "الحالة الأصلية في المصدر:" : "Untouched native_status:"}</span>
+        <span class="native-chip">${esc(e.native_status)}</span>
+        <span>·</span>
+        <code>${esc(e.status_source)}</code>
+      </div>
+      <div class="semantics-box">${esc(lang === "ar" ? L.semanticsAr[e.status] : e.status_semantics)}</div>
+      ${r ? `
+      <div class="receipt-box">
+        <div class="receipt-head">
+          <span>${esc(lang === "ar" ? rc.ar : rc.en)}</span>
+          <span class="verified-tag">verified: true</span>
+        </div>
+        <div class="proves-grid">
+          <div class="proves-item yes">
+            <strong><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>${lang === "ar" ? "يثبت" : "What it proves"}</strong>
+            ${esc(lang === "ar" ? rc.provesAr : rc.provesEn)}
+          </div>
+          <div class="proves-item no">
+            <strong><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>${lang === "ar" ? "لا يثبت" : "What it does NOT prove"}</strong>
+            ${esc(lang === "ar" ? rc.notAr : rc.notEn)}
+          </div>
+        </div>
+      </div>` : `
+      <div class="receipt-box none">
+        <div class="receipt-head"><span>${lang === "ar" ? "لا يوجد إيصال موثّق" : "No verified receipt"}</span><span class="native-chip">receipt: null</span></div>
+        <div class="receipt-meaning">${lang === "ar" ? "رغم أن native_status = accepted، غياب الإيصال يمنع «succeeded» ويحوّل الإسقاط إلى غير مؤكد." : "Even though native_status is accepted, missing receipt_id blocks succeeded and projects uncertain."}</div>
+      </div>`}
+      <div class="next-line">
+        <span>${lang === "ar" ? "الخطوة التالية:" : "Next action:"} <strong style="color:${e.next_action === "reconcile" ? "var(--rust)" : "var(--ink)"}">${esc(L.next[e.next_action][lang === "ar" ? "ar" : "en"])}</strong></span>
+        <span>${e.customer_linked === true ? (lang === "ar" ? "مرتبط بعميل" : "Customer linked") : (lang === "ar" ? "الربط بالعميل غير معروف" : "Customer link unknown")}</span>
+      </div>
+      <details class="ids-toggle">
+        <summary>${lang === "ar" ? "المعرّفات التقنية (مخفية افتراضيًا حفاظًا على وضوح القراءة)" : "Technical IDs (kept behind a details toggle)"}</summary>
+        <dl class="kv-mini">
+          <div><dt>execution.id</dt><dd>${esc(e.id)}</dd></div>
+          <div><dt>tenant_scope</dt><dd>${esc(e.tenant_scope)}</dd></div>
+          ${r ? `<div><dt>receipt.id</dt><dd>${esc(r.id)}</dd></div>` : ""}
+          <div><dt>interaction</dt><dd>${esc(e.interaction ? `${e.interaction.kind}:${e.interaction.id}` : "null")}</dd></div>
+        </dl>
+      </details>`;
+  }
+  document.getElementById("truthTabs").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-hidx]");
+    if (!b) return;
+    heroIdx = Number(b.dataset.hidx);
+    renderHero();
+  });
+
+  // 7 invariants explorer
+  const INVARIANTS = [
+    {
+      tabAr: "١. نجاح = إيصال موثّق", tabEn: "1. Verified success", num: "01",
+      titleAr: "succeeded لا تظهر إلا مع إيصال موثّق (verified: true)",
+      titleEn: "succeeded appears only with a verified receipt",
+      rule: "status === 'succeeded'  ⇒  receipt?.verified === true",
+      bodyAr: "الحالة النهائية «ناجح» لا تُبنى من كلمة محلية في قاعدة البيانات، بل من سجل المصدر مع مرجع نتيجة أعاد المزوّد تأكيده فعلًا. أي نجاح محلي غير مثبت يتحوّل إلى «غير مؤكد».",
+      bodyEn: "Terminal success is never projected from a local flag alone. The source row must prove a result reference. Unproven success states become uncertain instead.",
+      ptsAr: ["الكائن receipt لا يُنشأ إلا بعد تحقق الصف الأصلي من المرجع.", "قيمة verified حرفية هي true — لا يمكن أن تكون false أو غير معروفة."],
+      ptsEn: ["WorkspaceReceipt is constructed only after an authoritative row proves the reference.", "verified is a literal true — never inferred from a UI click."],
+      demoAr: [{ t: "تذكرة تمت الموافقة عليها محليًا", p: "task · native_status: approved", b: "awaiting_delivery", c: "var(--amber-bg);color:var(--amber)" }, { t: "نُشرت + delivery_id موجود", p: "task · native_status: published + delivery_id", b: "succeeded", c: "var(--green-bg);color:var(--green)" }],
+      demoEn: [{ t: "Approved locally", p: "task · native_status: approved", b: "awaiting_delivery", c: "var(--amber-bg);color:var(--amber)" }, { t: "Published with delivery_id", p: "task · native_status: published + delivery_id", b: "succeeded", c: "var(--green-bg);color:var(--green)" }]
+    },
+    {
+      tabAr: "٢. قبول المزوّد ≠ التسليم", tabEn: "2. Acceptance ≠ delivery", num: "02",
+      titleAr: "إيصال المزوّد يثبت قبول المزوّد، لا وصول الرسالة للمستلم",
+      titleEn: "A provider receipt proves provider acceptance, not delivery",
+      rule: "receipt.kind === 'provider_receipt'  ≠  recipient_delivered",
+      bodyAr: "هذا الفرق محفور في نص الإيصال نفسه (receipt.meaning) وفي واجهة المستخدم، حتى لا يظن صاحب المنشأة أن رسالة وصلت أو عُرفت استجابتها لمجرد أن خادم المراسلة قبلها.",
+      bodyEn: "This distinction is embedded in receipt.meaning and in every card, so no operator mistakes a queue/transport acknowledgement for a delivered message.",
+      ptsAr: ["ينطبق أيضًا على إرسال البريد الإلكتروني للمخرجات: delivery_confirmed يظل false ما لم يثبت الناقل.", "لا توجد خانة «تم التسليم» مستنتجة من الموافقة المحلية."],
+      ptsEn: ["Email delivery to artifacts follows the same rule: delivery_confirmed stays false unless proven.", "Local approval never produces a delivery receipt."],
+      demoAr: [{ t: "المزوّد قبل الرسالة", p: "wamid.HBgMOTcx… · verified: true", b: "يثبت قبول المزوّد ✓", c: "var(--green-bg);color:var(--green)" }, { t: "وصول الرسالة لجهاز العميل", p: "No delivery proof in this receipt", b: "غير مثبت ✕", c: "var(--rust-bg);color:var(--rust)" }],
+      demoEn: [{ t: "Provider accepted reply", p: "wamid.HBgMOTcx… · verified: true", b: "Proven ✓", c: "var(--green-bg);color:var(--green)" }, { t: "Arrived on recipient's phone", p: "Not proven by provider_receipt", b: "Unproven ✕", c: "var(--rust-bg);color:var(--rust)" }]
+    },
+    {
+      tabAr: "٣. الحالة الأصلية لا تُمس", tabEn: "3. native_status untouched", num: "03",
+      titleAr: "native_status كما ورد من المصدر، وstatus إسقاط موثّق",
+      titleEn: "native_status is untouched; status is a documented projection",
+      rule: "native_status: 'review'  →  status: 'awaiting_approval'",
+      bodyAr: "تعرض الواجهة الحالتين جنبًا إلى جنب مع اسم العمود الأصلي (status_source) ليعرف المشغّل بالضبط من أين جاء كل قرار.",
+      bodyEn: "Both values appear side by side with status_source (the authoritative column), so operators know exactly where a projection came from.",
+      ptsAr: ["مثال: published بدون delivery_id → uncertain.", "مثال: awaiting_confirmation بعد انتهاء expires_at → failed."],
+      ptsEn: ["Example: published without delivery_id maps to uncertain.", "Example: awaiting_confirmation past expires_at maps to failed."],
+      demoAr: [{ t: "company_tasks.state", p: "native_status = review", b: "الأصل: review", c: "var(--violet-bg);color:var(--violet)" }, { t: "الإسقاط الموثّق", p: "status_source = company_tasks.state", b: "awaiting_approval", c: "var(--amber-bg);color:var(--amber)" }],
+      demoEn: [{ t: "company_tasks.state", p: "native_status = review", b: "review", c: "var(--violet-bg);color:var(--violet)" }, { t: "Documented projection", p: "status_source = company_tasks.state", b: "awaiting_approval", c: "var(--amber-bg);color:var(--amber)" }]
+    },
+    {
+      tabAr: "٤. نطاق المنشأة من الجلسة", tabEn: "4. Tenant from session", num: "04",
+      titleAr: "tenant_scope يأتي دائمًا من الجلسة الموقّعة",
+      titleEn: "tenant_scope always comes from the signed session",
+      rule: "tenant = session.tenantSlug  (no query / body override)",
+      bodyAr: "الواجهة لا ترسل معامل tenant لتغيير المنشأة، والخادم يعيد فحص العضوية والدور وحالة المنشأة في قاعدة البيانات مع كل طلب. محاولة تمرير منشأة أخرى مرفوضة وليست مُبعدة بصمت.",
+      bodyEn: "The UI never passes a tenant override. The server re-reads membership, role and tenant status from D1 on every request. Cross-tenant parameter overrides are rejected.",
+      ptsAr: ["حساب معلّق أو دور غير مصرح يتلقى 403 مع رسالة عربية واضحة.", "محادثات مساحة العمل خاصة بصاحبها حتى داخل نفس المنشأة."],
+      ptsEn: ["Suspended tenants and forbidden roles receive 403 with an explicit reason.", "Workspace conversations stay private even to colleagues in the same tenant."],
+      demoAr: [{ t: "كوكي الجلسة الموقّع (__Host-)", p: "SessionUser.tenantSlug = 'al-noor-clinic'", b: "المصدر الوحيد للنطاق", c: "var(--green-bg);color:var(--green)" }, { t: "?tenant=other-tenant في الرابط", p: "Rejected: tenant override is not accepted", b: "مرفوض 400 / 403", c: "var(--red-bg);color:var(--red)" }],
+      demoEn: [{ t: "Signed __Host- session cookie", p: "SessionUser.tenantSlug = 'al-noor-clinic'", b: "Authoritative scope", c: "var(--green-bg);color:var(--green)" }, { t: "?tenant=other-tenant in URL", p: "Rejected: tenant override is not accepted", b: "Denied 400 / 403", c: "var(--red-bg);color:var(--red)" }]
+    },
+    {
+      tabAr: "٥. الجزئي ليس غيابًا", tabEn: "5. Partial ≠ absence", num: "05",
+      titleAr: "الغياب من صفحة جزئية ليس دليلًا على عدم الوجود",
+      titleEn: "Absence from a partial page is not proof of absence",
+      rule: "source_status: 'available' | 'partial' | 'unavailable'",
+      bodyAr: "إذا تعذّر قراءة جدول واحد مثل booking_operations يعيد الخادم source_status: partial وتُعلّم الحجوزات unavailable — وتبقى بقية المصادر ظاهرة مع تحذير صريح، لا صفرًا صامتًا.",
+      bodyEn: "If one source like booking_operations fails, the API returns source_status: partial and marks bookings unavailable while other sources still return — never a silent zero.",
+      ptsAr: ["سجل الأحداث غير المحفوظ (not_retained) يعني عدم وجود سجل تاريخ، لا عدم حدوث شيء.", "حقل links الفارغ أو null يعني «غير مرتبط» وليس «لا يوجد ارتباط»."],
+      ptsEn: ["events_status: not_retained means no history was stored, not that nothing happened.", "A null/empty links field means 'not linked', never 'does not exist'."],
+      demoAr: [{ t: "مصدر الحجوزات غير متاح", p: "sources.booking = 'unavailable'", b: "غير متاح — لا نعرض ٠", c: "var(--red-bg);color:var(--red)" }, { t: "باقي المصادر الأربعة", p: "source_status = 'partial'", b: "متاحة مع تنبيه نقص البيانات", c: "var(--amber-bg);color:var(--amber)" }],
+      demoEn: [{ t: "Bookings source read failed", p: "sources.booking = 'unavailable'", b: "Unavailable — not 0", c: "var(--red-bg);color:var(--red)" }, { t: "Other four sources", p: "source_status = 'partial'", b: "Available with banner", c: "var(--amber-bg);color:var(--amber)" }]
+    },
+    {
+      tabAr: "٦. هوية ثابتة للربط", tabEn: "6. Stable join identity", num: "06",
+      titleAr: "execution.id بصيغة <kind>:<source id> ثابت ويربط كل العقود",
+      titleEn: "execution.id is '<kind>:<source id>' and joins all three contracts",
+      rule: "workspace.execution.id == glassbox.execution_id == artifact.links.execution_id",
+      bodyAr: "نفس المعرّف يُستخدم في سجل مساحة العمل وأحداث الصندوق الزجاجي ومراجع المخرجات. والتقسيم يتم عند أول نقطتين رأسيتين لأن معرّف المصدر قد يحتوي عليهما.",
+      bodyEn: "The same identifier links workspace executions, Glass Box events (execution_id) and artifact references (links.execution_id). Parsing splits on the FIRST colon.",
+      ptsAr: ["trace_id و parent_execution_id لتجميع الأعمال المرتبطة عندما تُسجّل فعلًا.", "لا نُنشئ معرّفات ربط من التخمين."],
+      ptsEn: ["trace_id and parent_execution_id group related work only when recorded.", "Links are never guessed."],
+      demoAr: [{ t: "سجل التنفيذ", p: "owner_action:oba_901", b: "mizan.workspace.v1", c: "var(--brand-soft);color:var(--brand-dark)" }, { t: "حدث الصندوق الزجاجي ومرجع المخرجات", p: "execution_id = owner_action:oba_901", b: "glassbox.execution.v1", c: "var(--blue-bg);color:var(--blue)" }],
+      demoEn: [{ t: "Workspace execution", p: "owner_action:oba_901", b: "mizan.workspace.v1", c: "var(--brand-soft);color:var(--brand-dark)" }, { t: "Glass Box & artifact refs", p: "execution_id = owner_action:oba_901", b: "glassbox.execution.v1", c: "var(--blue-bg);color:var(--blue)" }]
+    },
+    {
+      tabAr: "٧. خصوصية وبلا عمى", tabEn: "7. Privacy & no blind retries", num: "07",
+      titleAr: "لا نصوص رسائل أو بيانات تواصل في السجل، ولا كتابة بلا موافقة",
+      titleEn: "No message bodies or PII in the ledger; no unapproved writes",
+      rule: "content API → sanitized envelope only · external write → explicit owner approval",
+      bodyAr: "واجهة سجل التنفيذ لا تفكّ تشفير رسائل ولا تعيد أرقام هواتف أو أسماء عملاء أو أسرار ربط. وأي كتابة خارجية تحتاج موافقة صريحة، والنتيجة غير المؤكدة تُطابَق مع المزوّد قبل أي إعادة.",
+      bodyEn: "The ledger API never decrypts message text or returns phone numbers, names or credentials. External writes require explicit owner approval, and uncertain outcomes are reconciled before any retry.",
+      ptsAr: ["معرّفات المعرض تُطوى خلف زر «التفاصيل التقنية» لتقليل الضوضاء.", "الأدوار محدودة بـ super_admin و clinic_admin لواجهة عقد التنفيذ."],
+      ptsEn: ["Technical IDs stay tucked behind a details toggle to keep the UI calm.", "Execution ledger API is gated to super_admin and clinic_admin roles."],
+      demoAr: [{ t: "uncertain أو unconfirmed", p: "next_action = reconcile · recovery = manual_review", b: "مطابقة فقط — لا زر إعادة", c: "var(--rust-bg);color:var(--rust)" }, { t: "كتابة CRM / Desk خارجية", p: "owner_business_actions.state = awaiting_confirmation", b: "بانتظار موافقة المالك", c: "var(--amber-bg);color:var(--amber)" }],
+      demoEn: [{ t: "uncertain or unconfirmed", p: "next_action = reconcile · recovery = manual_review", b: "Reconcile — no retry", c: "var(--rust-bg);color:var(--rust)" }, { t: "External CRM / Desk write", p: "owner_business_actions.state = awaiting_confirmation", b: "Owner approval required", c: "var(--amber-bg);color:var(--amber)" }]
+    }
+  ];
+  let invIdx = 0;
+  function renderInv() {
+    document.getElementById("invTabs").innerHTML = INVARIANTS.map((it, i) =>
+      `<button class="inv-btn" type="button" role="tab" aria-selected="${i === invIdx}" data-inv="${i}">${esc(lang === "ar" ? it.tabAr : it.tabEn)}</button>`).join("");
+    const it = INVARIANTS[invIdx];
+    const ar = lang === "ar";
+    const demos = ar ? it.demoAr : it.demoEn;
+    document.getElementById("invPanel").innerHTML = `
+      <div class="inv-copy">
+        <span class="inv-num">INVARIANT ${it.num} / 07</span>
+        <h3>${esc(ar ? it.titleAr : it.titleEn)}</h3>
+        <p style="color:var(--muted);margin:0;font-size:14.5px;line-height:1.8">${esc(ar ? it.bodyAr : it.bodyEn)}</p>
+        <code class="inv-rule">${esc(it.rule)}</code>
+        <ul class="inv-points">${(ar ? it.ptsAr : it.ptsEn).map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+      </div>
+      <div class="inv-demo">
+        <span class="inv-demo-label">${ar ? "مثال مباشر من بيانات المصدر" : "Concrete source-row example"}</span>
+        ${demos.map(d => `<div class="compare-box">
+          <div class="cb-top"><span>${esc(d.t)}</span><span class="status-pill" style="background:${d.c}">${esc(d.b)}</span></div>
+          <p><code>${esc(d.p)}</code></p>
+        </div>`).join("")}
+      </div>`;
+  }
+  document.getElementById("invTabs").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-inv]");
+    if (!b) return;
+    invIdx = Number(b.dataset.inv);
+    renderInv();
+  });
+
+  // Status reference grid (all 10 statuses)
+  const STATUS_GROUPS = {
+    queued: "active", running: "active", awaiting_delivery: "active",
+    awaiting_approval: "attention", uncertain: "attention", blocked: "attention", failed: "attention",
+    succeeded: "terminal", cancelled: "terminal", closed: "terminal"
+  };
+  let statusGroup = "all", statusQ = "";
+  function renderStatuses() {
+    const q = statusQ.trim().toLowerCase();
+    const grid = document.getElementById("statusGrid");
+    const items = WORKSPACE_STATUSES.filter(st => {
+      if (statusGroup !== "all" && STATUS_GROUPS[st] !== statusGroup) return false;
+      if (q && !(`${st} ${L.status[st].ar} ${L.status[st].en} ${L.semanticsAr[st]}`).toLowerCase().includes(q)) return false;
+      return true;
+    });
+    grid.innerHTML = items.length ? items.map(st => {
+      const m = L.status[st];
+      return `<article class="status-item">
+        <div class="status-item-top">${statusPill(st)}<code>${esc(st)}</code></div>
+        <p>${esc(lang === "ar" ? L.semanticsAr[st] : WORKSPACE_STATUS_SEMANTICS[st])}</p>
+      </article>`;
+    }).join("") : `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${lang === "ar" ? "لا توجد حالة تطابق بحثك — تذكّر أن الحالات ثابتة وعشر فقط." : "No status matches your search — the contract has ten fixed statuses."}</div>`;
+  }
+  document.getElementById("statusSearch").addEventListener("input", e => { statusQ = e.target.value; renderStatuses(); });
+  document.querySelectorAll("[data-sgroup]").forEach(btn => btn.addEventListener("click", () => {
+    statusGroup = btn.dataset.sgroup;
+    document.querySelectorAll("[data-sgroup]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+    renderStatuses();
+  }));
+
+  // Receipt guide dialog
+  const guideDialog = document.getElementById("guideDialog");
+  document.getElementById("receiptGuideBtn").addEventListener("click", () => {
+    document.getElementById("guideDialogTitle").textContent = lang === "ar" ? "أنواع الإيصالات الخمسة: ماذا تثبت وماذا لا تثبت" : "The five receipt kinds: what they prove and what they don't";
+    document.getElementById("guideDialogBody").innerHTML = WORKSPACE_RECEIPT_KINDS.map(k => {
+      const r = L.receipt[k];
+      const ar = lang === "ar";
+      return `<div style="margin-block-end:16px">
+        <div style="font-weight:700;font-size:14.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span>${esc(ar ? r.ar : r.en)}</span><code style="font-size:12px;color:var(--muted)">${esc(k)}</code>
+        </div>
+        <div class="proves-grid" style="margin-block-start:8px">
+          <div class="proves-item yes"><strong>${ar ? "يثبت" : "Proves"}</strong>${esc(ar ? r.provesAr : r.provesEn)}</div>
+          <div class="proves-item no"><strong>${ar ? "لا يثبت" : "Does not prove"}</strong>${esc(ar ? r.notAr : r.notEn)}</div>
+        </div>
+      </div>`;
+    }).join("");
+    if (typeof guideDialog.showModal === "function") guideDialog.showModal();
+    else guideDialog.setAttribute("open", "");
+  });
+  document.getElementById("guideCloseBtn").addEventListener("click", () => guideDialog.close());
+  guideDialog.addEventListener("click", e => { if (e.target === guideDialog) guideDialog.close(); });
+
+  // Language & theme
+  const i18nNodes = Array.from(document.querySelectorAll("[data-en]")).map(el => ({ el, ar: el.innerHTML, en: el.dataset.en }));
+  const ariaNodes = Array.from(document.querySelectorAll("[data-en-aria]")).map(el => ({ el, ar: el.getAttribute("aria-label") || "", en: el.dataset.enAria }));
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    i18nNodes.forEach(n => { n.el.innerHTML = lang === "ar" ? n.ar : n.en; });
+    ariaNodes.forEach(n => n.el.setAttribute("aria-label", lang === "ar" ? n.ar : n.en));
+    document.getElementById("langToggle").textContent = lang === "ar" ? "EN" : "عربي";
+    document.getElementById("statusSearch").placeholder = lang === "ar" ? "ابحث في الحالات (succeeded, review, حجز…)" : "Search statuses (succeeded, review, booking…)";
+    document.title = lang === "ar" ? "ميزان — مساحة عمليات تعرف الحقيقة وتثبتها بالإيصال" : "Mizan — Operations Workspace built on verified truth";
+    renderHero(); renderInv(); renderStatuses(); applyCrossLinks();
+  }
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(THEME_KEY, theme);
+  }
+  document.getElementById("langToggle").addEventListener("click", () => {
+    lang = lang === "ar" ? "en" : "ar";
+    localStorage.setItem(LANG_KEY, lang);
+    applyLang();
+  });
+  document.getElementById("themeToggle").addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    applyTheme();
+  });
+  applyTheme();
+  applyLang();
+})();
+</script>
+</body>
+</html>

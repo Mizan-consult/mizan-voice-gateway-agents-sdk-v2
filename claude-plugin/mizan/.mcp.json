@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "mizan": {
+      "type": "http",
+      "url": "https://mizanconsult.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MIZAN_MCP_TOKEN}"
+      }
+    },
+    "mizan-public": {
+      "type": "http",
+      "url": "https://mizanconsult.com/mcp/public"
+    }
+  }
+}

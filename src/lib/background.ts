@@ -7,12 +7,14 @@ import {settleCallContact} from "./private-contact";
 import {syncSessionContact} from './zoho/api';
 import {releaseVoiceCall} from './voice-access';
 import {processLearningObservation} from './learning-observation';
+import { Observability } from './observability';
 
 export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {type: 'customer_message' | 'company_task'}>, env: {DB:D1Database; CONTACT_ENC_KEY?:string; LEARNING_OBSERVATION_TENANT?:string}): Promise<void> {
   if (msg.type === 'observe_learning') return processLearningObservation(env,msg);
   const eventId = callEventId(msg);
   const now = Math.floor(Date.now()/1000);
   const occurredAt = Number.isSafeInteger(msg.occurredAt) && msg.occurredAt! > 0 ? Math.min(now,msg.occurredAt!) : now;
+  const obs = new Observability({ DB: env.DB });
   let ensureSession: D1PreparedStatement | null = null;
   let mutation: D1PreparedStatement;
   switch (msg.type) {
@@ -45,9 +47,12 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
           ...(indexGuard ? [msg.tenantSlug,msg.sessionId,turnIndex] : []));
       break;
     case 'record_usage':
+      // The tenant is never taken from the message alone: usage is billed to
+      // the tenant that owns the admitted call session.
       mutation = env.DB.prepare(`INSERT INTO tenant_usage (tenant_slug,metric,value,recorded_at)
-        SELECT ?, 'call_count', 1, ? WHERE NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)`)
-        .bind(msg.tenantSlug,occurredAt,eventId);
+        SELECT s.tenant_slug, 'call_count', 1, ? FROM call_sessions s
+        WHERE s.id = ? AND s.tenant_slug = ? AND NOT EXISTS (SELECT 1 FROM background_events WHERE event_id = ?)`)
+        .bind(occurredAt,msg.sessionId,msg.tenantSlug,eventId);
       break;
     case 'end_session':
       // A zero-turn call whose connect-time insert failed still gets its one
@@ -85,6 +90,20 @@ export async function processBackgroundMessage(msg: Exclude<BackgroundMessage, {
   if (msg.type === 'end_session') {
     await releaseVoiceCall(env.DB, msg.tenantSlug, msg.sessionId, occurredAt);
     if (msg.outcome) await updateCallSessionOutcome(env.DB, msg.sessionId, msg.tenantSlug, msg.outcome, true);
+    // Emit concurrency sample after call ends (decrement observed concurrency).
+    try {
+      const row = await env.DB.prepare(
+        `SELECT COUNT(*) AS active FROM voice_admissions
+         WHERE tenant_slug = ? AND expires_at > ? AND state IN ('reserved','connected')`
+      ).bind(msg.tenantSlug, now).first<{active:number}>();
+      const concurrent = Number(row?.active ?? 0);
+      await obs.concurrency({
+        tenantSlug: msg.tenantSlug,
+        concurrentCalls: concurrent,
+        limitCalls: 1,
+        saturated: false,
+      });
+    } catch { /* observability is best-effort */ }
     const contactKey=env.CONTACT_ENC_KEY;
     // Capacity is already released. Run evidence and contact/provider settlement
     // independently: a provider preflight outage must not suppress local evidence.

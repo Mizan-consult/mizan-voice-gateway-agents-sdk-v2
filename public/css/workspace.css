@@ -1401,8 +1401,8 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .workspace-tab
   border-inline-start: 3px solid var(--ws-ok);
 }
 
-.ws-op > summary,
-.ws-op-head {
+.ws-op-head,
+.ws-op > summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -1413,10 +1413,17 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .workspace-tab
   min-height: 56px;
 }
 
-.ws-op > summary::-webkit-details-marker { display: none; }
-
-.ws-op > summary:hover {
+.ws-op-head:hover {
   background: var(--ws-panel-2);
+}
+
+.ws-op-actions {
+  display: flex;
+  gap: var(--ws-2);
+  padding: var(--ws-2) var(--ws-4);
+  border-block-start: 1px solid var(--ws-line);
+  background: var(--ws-panel-2);
+  justify-content: flex-end;
 }
 
 .ws-op-cat {
@@ -1484,8 +1491,19 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .workspace-tab
   font-size: var(--ws-text-sm);
   color: var(--ws-ink);
   display: flex;
-  align-items: center;
-  gap: var(--ws-2);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.ws-op-section p {
+  max-inline-size: 75ch;
+}
+
+.ws-kv-grid dd,
+.ws-op-title small,
+.ws-meta {
+  font-variant-numeric: tabular-nums;
 }
 
 .ws-op-section > h4 small {
@@ -1885,12 +1903,14 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) dialog::backdr
 
 .ws-toast-region {
   position: fixed;
-  inset-block-end: max(16px, env(safe-area-inset-bottom));
-  inset-inline-start: 16px;
+  inset-block-start: max(74px, calc(env(safe-area-inset-top) + 16px));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
   z-index: var(--ws-z-toast);
   display: grid;
   gap: var(--ws-2);
-  max-width: min(380px, calc(100vw - 32px));
+  width: min(420px, calc(100vw - 32px));
+  max-width: min(420px, calc(100vw - 32px));
   pointer-events: none;
 }
 
@@ -2236,6 +2256,65 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .channel-state
   color: var(--ws-accent-soft-ink);
 }
 
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .channel-readiness {
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-panel-3);
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-panel);
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-step p {
+  margin: 2px 0 0;
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-mark {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-step.done .readiness-mark {
+  color: var(--ws-ok);
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-step.todo .readiness-mark {
+  color: var(--ws-warn);
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-step.blocked .readiness-mark {
+  color: var(--ws-danger);
+}
+
+body:is([data-tour-context="client"],[data-tour-context="admin"]) .readiness-note {
+  margin-block: 8px 0;
+}
+
 body:is([data-tour-context="client"],[data-tour-context="admin"]) .bub {
   background: var(--ws-panel-3);
   border-color: var(--ws-line);
@@ -2333,8 +2412,13 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .toast-banner 
   body:is([data-tour-context="admin"]) .tb .cta { font-size: var(--ws-text-xs); padding: 8px 10px; }
   body:is([data-tour-context="admin"]) .tb .us > div:not(.av) { display: none; }
   body:is([data-tour-context="admin"]) .tb .sr { min-width: 100px; }
-  .ws-op > summary { grid-template-columns: auto minmax(0, 1fr); }
+  .ws-op-head { grid-template-columns: auto minmax(0, 1fr); }
   .ws-op-side { grid-column: 1 / -1; justify-content: flex-start; }
+  .ws-op-actions { padding-inline: var(--ws-3); }
+  .ws-op-actions .ws-btn { inline-size: 100%; min-height: 44px; }
+  .ws-op-title small { max-inline-size: 100%; }
+  .ws-kv-grid dt,
+  .ws-kv-grid dd { overflow-wrap: anywhere; }
   .ws-toolbar[data-sticky="true"] { position: static; }
 }
 
@@ -2360,7 +2444,7 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .toast-banner 
   .workspace-analytics-grid { grid-template-columns: minmax(0, 1fr); }
   body:is([data-tour-context="client"],[data-tour-context="admin"]) .tb .us { padding: 3px; }
   body:is([data-tour-context="client"],[data-tour-context="admin"]) .tb .us > span:not(.av) { display: none; }
-  .ws-op > summary { padding: var(--ws-2) var(--ws-3); }
+  .ws-op-head { padding: var(--ws-2) var(--ws-3); }
   .ws-op-body { padding: var(--ws-3); }
   .ws-turn { max-width: 94%; }
 }
@@ -2369,6 +2453,13 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .toast-banner 
   .workspace-metric { padding: 10px; }
   .workspace-metric strong { font-size: 20px; }
   body:is([data-tour-context="client"],[data-tour-context="admin"]) .tb .us > span:not(.av) { display: none; }
+  .ws-op-head { grid-template-columns: auto minmax(0, 1fr); }
+  .ws-op-side { grid-column: 1 / -1; justify-content: flex-start; }
+  .ws-op-actions { padding-inline: var(--ws-3); }
+  .ws-op-actions .ws-btn { inline-size: 100%; min-height: 44px; }
+  .ws-op-title small { max-inline-size: 100%; }
+  .ws-kv-grid dt,
+  .ws-kv-grid dd { overflow-wrap: anywhere; }
 }
 
 /* Touch targets: keep the 44px minimum where a finger is the pointer. */
@@ -2381,7 +2472,7 @@ body:is([data-tour-context="client"],[data-tour-context="admin"]) .toast-banner 
   .ws-segmented > button {
     min-height: 44px;
   }
-  .ws-op > summary { min-height: 60px; }
+  .ws-op-head { min-height: 60px; }
 }
 
 /* Motion preferences */
