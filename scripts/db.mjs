@@ -18,6 +18,7 @@
 import {spawnSync} from 'node:child_process';
 import {readFileSync, readdirSync, existsSync} from 'node:fs';
 import {resolve, basename} from 'node:path';
+import {createHash} from 'node:crypto';
 
 const root = resolve(import.meta.dirname, '..');
 const WRANGLER = resolve(root, 'node_modules/wrangler/bin/wrangler.js');
@@ -39,6 +40,8 @@ const migrations = () => [
       return n(a) - n(b) || a.localeCompare(b);
     }),
 ];
+
+const migrationSha256 = file => createHash('sha256').update(readFileSync(resolve(root, file))).digest('hex');
 
 function die(message) { console.error(`BLOCKED: ${message}`); process.exit(2); }
 
@@ -103,6 +106,8 @@ if (command === 'status') {
   const rows = query('SELECT version, applied_at FROM schema_migrations ORDER BY version');
   console.log(rows.length ? rows.map(r => `${r.version}  ${r.applied_at}`).join('\n') : '(no migrations recorded)');
   console.log('\nRepository migration files:\n' + migrations().join('\n'));
+  console.log('\nRepository migration checksums:\n' +
+    migrations().map(file => `${migrationSha256(file)}  ${file}`).join('\n'));
   process.exit(0);
 }
 

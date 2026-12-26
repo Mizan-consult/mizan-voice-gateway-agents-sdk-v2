@@ -13,6 +13,7 @@
     "types": "wrangler types",
     "assets:sync": "node scripts/sync-public-pages.mjs && node scripts/sync-ui-assets.mjs",
     "assets:check": "node scripts/sync-public-pages.mjs --check && node scripts/sync-ui-assets.mjs --check",
+    "assets:budget": "node scripts/check-asset-budget.mjs",
     "openrouter:smoke": "node --env-file-if-exists=.dev.vars scripts/openrouter-smoke.mjs",
     "integrations:smoke": "node --env-file-if-exists=.dev.vars scripts/integrations-smoke.mjs",
     "staging:check": "node scripts/check-staging-config.mjs",
@@ -22,6 +23,7 @@
     "preview:company": "node scripts/company-preview.mjs",
     "db:status": "node scripts/db.mjs status --local",
     "db:inspect": "node scripts/db.mjs inspect --local",
+    "db:production-readiness": "node scripts/check-production-schema.mjs",
     "config:check": "node scripts/check-runtime-config.mjs",
     "test:gradium": "node --import ./tests/ts-register.mjs --test tests/gradium-provider.test.mjs",
     "eval:gradium:ar": "node --import ./tests/ts-register.mjs scripts/eval-gradium-arabic.mjs",
@@ -50,6 +52,6 @@
     "@cloudflare/workers-types": "5.20261110.1",
     "@playwright/test": "1.65.0",
     "typescript": "5.9.3",
-    "wrangler": "4.160.0"
+    "wrangler": "^4.177.0"
   }
 }

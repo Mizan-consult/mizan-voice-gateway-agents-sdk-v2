@@ -3140,6 +3140,14 @@
     $("#lang-toggle").addEventListener("click", () => { setLang(state.lang === "ar" ? "en" : "ar"); route(); });
     $("#theme-toggle").addEventListener("click", () => setTheme(state.theme === "light" ? "dark" : "light"));
     $("#logout").addEventListener("click", logout);
+    $("#contract-chip")?.addEventListener("click", async () => {
+      try {
+        const descriptor = await api("/api/client/workspace/contract");
+        toast(`${descriptor.contract || "mizan.workspace.v1"} · v${descriptor.version ?? 1}`, "ok");
+      } catch (error) {
+        toast(error.status === 403 ? "Contract access requires a workspace role" : "Contract unavailable", "danger");
+      }
+    });
     $("#menu-toggle").addEventListener("click", () => {
       const sidebar = $("#sidebar");
       if (sidebar?.classList.contains("open")) closeSidebar(true);

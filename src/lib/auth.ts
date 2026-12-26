@@ -123,9 +123,13 @@ async function verifyToken(
   const parts = token.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error("Invalid token format");
   const [payloadB64, sigB64] = parts;
+  if (!/^[A-Za-z0-9_-]+$/u.test(payloadB64) || !/^[A-Za-z0-9_-]+$/u.test(sigB64))
+    throw new Error("Invalid token encoding");
 
   // Decode only after checking token shape. Claims are trusted only after verifying the HMAC.
   const payloadBytes = Uint8Array.from(atob(payloadB64.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const canonicalPayload = btoa(String.fromCharCode(...payloadBytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  if (canonicalPayload !== payloadB64) throw new Error("Invalid token encoding");
   const payloadJson = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(payloadBytes);
 
   // Verify signature
@@ -142,6 +146,8 @@ async function verifyToken(
     atob(sigB64.replace(/-/g, "+").replace(/_/g, "/")),
     (c) => c.charCodeAt(0)
   );
+  const canonicalSignature = btoa(String.fromCharCode(...sigBytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  if (canonicalSignature !== sigB64) throw new Error("Invalid token encoding");
 
   const data = enc.encode(payloadJson);
   const valid = await crypto.subtle.verify("HMAC", key, sigBytes, data);

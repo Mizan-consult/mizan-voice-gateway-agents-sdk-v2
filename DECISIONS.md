@@ -1,3 +1,10 @@
+> [!WARNING]
+> **ARCHIVED HISTORICAL DECISION LOG**
+>
+> Many entries predate the current production checkout. Use `README.md`, `AGENTS.md`, and
+> current release configuration for active implementation guidance. Do not treat older
+> NO-GO, deployment, or architecture statements as current authorization.
+
 # Mizan — Architecture and Product Decision Log
 
 Decisions apply to the isolated development copy; they do not authorize production deployment.
