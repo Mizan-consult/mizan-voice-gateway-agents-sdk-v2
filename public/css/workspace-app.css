@@ -255,36 +255,6 @@
 .composer .composer-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .composer .composer-actions .muted { font-size: var(--ws-text-2xs); margin-inline-end: auto; }
 
-.chat-start { display: grid; gap: 10px; max-width: 620px; margin: 18px auto; }
-.chat-start > p { margin: 0; color: var(--ws-muted); font-size: var(--ws-text-sm); text-align: center; }
-.chat-start-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.chat-start-prompt {
-  min-height: 68px;
-  padding: 10px 12px;
-  border: 1px solid var(--ws-line);
-  border-radius: var(--ws-radius-md);
-  background: var(--ws-panel);
-  color: var(--ws-text);
-  font: inherit;
-  font-size: var(--ws-text-sm);
-  text-align: start;
-  cursor: pointer;
-}
-.chat-start-prompt:hover { border-color: var(--ws-line-strong); background: var(--ws-panel-2); }
-.chat-start-prompt:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
-.msg-copy { margin-block-start: 8px; }
-
-.delivery-confirm {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  border-inline-start: 3px solid var(--ws-warn);
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-warn-soft);
-  font-size: var(--ws-text-xs);
-}
-.delivery-confirm p { margin: 0; }
-
 .older-row { display: flex; justify-content: center; }
 
 /* Lists */
@@ -481,7 +451,6 @@
   .kv dt { margin-block-start: 8px; font-size: var(--ws-text-2xs); }
   .chat-agent-bar { align-items: stretch; }
   .chat-agent-field { display: grid; }
-  .chat-start-grid { grid-template-columns: 1fr; }
   .artifact-frame { block-size: 300px; }
   .page-head h1 { font-size: var(--ws-text-xl); }
   .composer .composer-actions .muted { flex-basis: 100%; order: 3; }

@@ -75,15 +75,6 @@
     sendHint: ["Ctrl+Enter للإرسال", "Ctrl+Enter to send"],
     cancelRun: ["إيقاف التنفيذ", "Stop run"],
     cancelRequested: ["طُلب الإيقاف", "Stop requested"],
-    "chat.startTitle": ["جرّب تبدأ بطلب واضح", "Try starting with a clear request"],
-    "chat.template.followUp": ["راجِع متابعة عميل", "Review a customer follow-up"],
-    "chat.template.report": ["جهّز تقريرًا مختصرًا", "Prepare a quick report"],
-    "chat.template.pending": ["اعرض ما يحتاج قرارًا", "Show what needs a decision"],
-    "chat.template.followUpPrompt": ["راجع آخر المتابعة مع العملاء واقترح الخطوة التالية.", "Review recent customer follow-ups and suggest the next step."],
-    "chat.template.reportPrompt": ["جهز تقريرًا مختصرًا عن آخر المهام والنتائج الحالية.", "Prepare a concise report of recent tasks and current outcomes."],
-    "chat.template.pendingPrompt": ["اعرض المهام أو الطلبات التي تنتظر موافقة أو قرارًا مني.", "Show tasks or requests that need my approval or decision."],
-    copy: ["نسخ", "Copy"],
-    copied: ["تم النسخ", "Copied"],
     runAgain: ["متابعة الحالة", "Check status"],
     reconnect: ["إعادة الاتصال", "Reconnect"],
     "status.streaming": ["ميزان ينفّذ…", "Mizan is working…"],
@@ -205,10 +196,6 @@
     "files.emailTo": ["بريد المستلم", "Recipient email"],
     "files.emailSubject": ["الموضوع (اختياري)", "Subject (optional)"],
     "files.emailSend": ["إرسال الملف بالبريد", "Send file by email"],
-    "files.emailConfirmTitle": ["تأكيد إرسال البريد", "Confirm email delivery"],
-    "files.emailConfirmBody": ["سيتم إرسال هذا الملف إلى المستلم التالي:", "This file will be sent to:"],
-    "files.emailConfirm": ["أرسل الآن", "Send now"],
-    "files.emailCancel": ["رجوع", "Go back"],
     "files.emailUnavailable": ["تسليم البريد غير مهيأ لهذا الحساب؛ التنزيل متاح فقط.", "Email delivery is not configured for this account; download only."],
     "files.emailSending": ["جارٍ إرسال طلب التسليم…", "Sending delivery request…"],
     "files.emailResult": ["نتيجة التسليم", "Delivery result"],
@@ -929,41 +916,16 @@
 
   function messageBubble(message) {
     const meta = `<div class="msg-meta"><span>${esc(message.role === "user" ? (state.user?.email || "") : "Mizan")}</span><span>${esc(fmtTime(message.created_at))}${message.state && message.state !== "complete" ? " · " + esc(statusLabel(message.state)) : ""}</span></div>`;
-    const copy = message.role !== "user" ? `<button class="ws-btn msg-copy" data-size="sm" data-variant="ghost" type="button" data-copy-message="${esc(message.id)}">${esc(t("copy"))}</button>` : "";
-    return `<div class="msg" data-role="${esc(message.role)}" data-mid="${esc(message.id)}" data-state="${esc(message.state || "complete")}"><div class="msg-body">${esc(message.body)}</div>${copy}${meta}</div>`;
+    return `<div class="msg" data-role="${esc(message.role)}" data-mid="${esc(message.id)}" data-state="${esc(message.state || "complete")}"><div class="msg-body">${esc(message.body)}</div>${meta}</div>`;
   }
 
   function renderChatMessages() {
     const list = $("#messages");
     if (!list) return;
     const messages = sortedMessages();
-    const start = messages.length ? "" : `<div class="chat-start"><p>${esc(t("chat.startTitle"))}</p><div class="chat-start-grid">
-      <button class="chat-start-prompt" type="button" data-chat-template="followUp">${esc(t("chat.template.followUp"))}</button>
-      <button class="chat-start-prompt" type="button" data-chat-template="report">${esc(t("chat.template.report"))}</button>
-      <button class="chat-start-prompt" type="button" data-chat-template="pending">${esc(t("chat.template.pending"))}</button>
-    </div></div>`;
     list.innerHTML = (state.messagesBefore ? `<div class="older-row"><button class="ws-btn" data-size="sm" data-variant="ghost" id="older-messages" type="button">${esc(t("older"))}</button></div>` : "") +
-      (messages.length ? messages.map(messageBubble).join("") : start);
+      (messages.length ? messages.map(messageBubble).join("") : emptyState(t("noMessages")));
     $("#older-messages")?.addEventListener("click", loadOlderMessages);
-    list.querySelectorAll("[data-chat-template]").forEach(button => button.addEventListener("click", () => {
-      const prompt = button.dataset.chatTemplate === "report" ? t("chat.template.reportPrompt")
-        : button.dataset.chatTemplate === "pending" ? t("chat.template.pendingPrompt")
-        : t("chat.template.followUpPrompt");
-      state.chatDraft = prompt;
-      const input = $("#composer-input");
-      if (input) { input.value = prompt; input.focus(); input.setSelectionRange(prompt.length, prompt.length); }
-    }));
-    list.querySelectorAll("[data-copy-message]").forEach(button => button.addEventListener("click", async () => {
-      const bubble = button.closest(".msg");
-      const body = bubble?.querySelector(".msg-body")?.textContent || "";
-      try {
-        await navigator.clipboard.writeText(body);
-        button.textContent = t("copied");
-        toast(t("copied"), "ok");
-      } catch {
-        toast(t("error"), "danger");
-      }
-    }));
     scrollToBottom();
   }
 
@@ -1077,11 +1039,17 @@
   function agentBarHtml() {
     if (state.active) {
       return `<div class="chat-agent-bar">
-        <span class="ws-chip">${esc(agentLabel(state.active.agent))}</span>
+        <span class="ws-chip">${esc(t("agent.current"))}: ${esc(agentLabel(state.active.agent))}</span>
+        <span class="muted small">${esc(t("agent.runtimeNote"))}</span>
       </div>`;
     }
+    const selected = selectedAgentSafe();
     return `<div class="chat-agent-bar">
-      <span class="ws-chip">${esc(selectedAgentSafe().id === "mizan" ? "Mizan" : agentLabel(selectedAgentSafe().id))}</span>
+      <label class="field chat-agent-field">${esc(t("agent.select"))}
+        <select id="agent-select" name="agent" aria-describedby="agent-purpose">${agentOptionsHtml(selected.id)}</select>
+      </label>
+      <p class="muted small" id="agent-purpose">${esc(agentPurpose(selected))}</p>
+      <p class="muted small" id="agent-runtime-note">${esc(t(state.catalogUnavailable ? "agent.unavailableInCatalog" : "agent.runtimeNote"))}</p>
     </div>`;
   }
 
@@ -1105,7 +1073,7 @@
     if (!node) return;
     if (!run) { node.innerHTML = ""; return; }
     if (["queued", "running"].includes(run.state)) {
-      node.innerHTML = `<div class="run-notice" data-tone="info" role="status"><span>${esc(t(run.state === "queued" ? "status.queued" : "status.running"))}</span></div>`;
+      node.innerHTML = `<div class="run-notice" data-tone="info" role="status"><span>${esc(t(run.state === "queued" ? "status.queued" : "status.running"))}</span><span class="mono ltr">${esc(run.id || "")}</span></div>`;
       return;
     }
     if (run.state === "failed") {
@@ -1119,10 +1087,6 @@
     }
     if (run.state === "interrupted") {
       node.innerHTML = `<div class="run-notice" data-tone="warn" role="status">${esc(runErrorLabel("interrupted"))} <span class="mono ltr">${esc(run.id || "")}</span></div>`;
-      return;
-    }
-    if (run.state === "succeeded") {
-      node.innerHTML = `<div class="run-notice" data-tone="ok" role="status">${esc(t("status.done"))}</div>`;
       return;
     }
     node.innerHTML = "";
@@ -1740,24 +1704,14 @@
         <div class="stat"><div class="stat-value">${num(home.conversations?.total)}</div><div class="stat-label">${esc(t("home.conversations"))}</div></div>
         <div class="stat"><div class="stat-value">${num(home.conversations?.active)}</div><div class="stat-label">${esc(t("home.activeConversations"))}</div></div>
         <div class="stat"><div class="stat-value">${num(home.runs?.active)}</div><div class="stat-label">${esc(t("home.activeRuns"))}</div></div>
-        <div class="stat"><div class="stat-value">${esc(t("agent.mizan"))}</div><div class="stat-label">${esc(t("home.identity"))}</div></div>
+        <div class="stat"><div class="stat-value mono ltr">${esc(home.tenant_scope || "")}</div><div class="stat-label">${esc(t("home.tenant"))}</div></div>
       </div>
       <div class="card-grid" style="margin-block-start:16px">
-        <article class="ws-card"><h3>${esc(t("home.identity"))}</h3><p>${esc(t("home.identityBody"))}</p></article>
-        <article class="ws-card"><h3>${esc(t("home.quick"))}</h3><p>${esc(t("chat.startTitle"))}</p><div class="chat-start-grid" style="margin-block-start:10px">
-          <button class="chat-start-prompt" type="button" data-home-template="followUp">${esc(t("chat.template.followUp"))}</button>
-          <button class="chat-start-prompt" type="button" data-home-template="report">${esc(t("chat.template.report"))}</button>
-          <button class="chat-start-prompt" type="button" data-home-template="pending">${esc(t("chat.template.pending"))}</button>
-        </div></article>
+        <article class="ws-card"><h3>${esc(t("home.identity"))}</h3><p>${esc(t("home.identityBody"))}</p><div class="chips" style="margin-block-start:10px">${badge("available", "ar-EG")}${badge("available", "English")}</div></article>
+        <article class="ws-card"><h3>${esc(t("home.quick"))}</h3><p>${esc(t("home.subtitle"))}</p><div class="row" style="margin-block-start:10px"><button class="ws-btn" data-size="sm" data-nav-inline="tasks">${esc(t("home.quickTasks"))}</button><button class="ws-btn" data-size="sm" data-variant="secondary" data-nav-inline="tools">${esc(t("home.quickTools"))}</button></div></article>
         <article class="ws-card"><h3>${esc(t("privateBadge"))}</h3><p>${esc(t("memory.privateNote"))}</p><a class="ws-btn" data-size="sm" data-variant="ghost" href="#memory">${esc(t("nav.memory"))}</a></article>
       </div>`);
     main().querySelectorAll("[data-nav-inline]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.navInline)));
-    main().querySelectorAll("[data-home-template]").forEach(button => button.addEventListener("click", () => {
-      const prompt = button.dataset.homeTemplate === "report" ? t("chat.template.reportPrompt")
-        : button.dataset.homeTemplate === "pending" ? t("chat.template.pendingPrompt")
-        : t("chat.template.followUpPrompt");
-      startPrefilledChat(prompt);
-    }));
   }
 
   // --- Knowledge ----------------------------------------------------------
@@ -2729,22 +2683,6 @@
       detailNode?.addEventListener("click", event => {
         const previewButton = event.target.closest("[data-artifact-detail-preview]");
         if (previewButton) loadPreview(previewButton.dataset.artifactDetailPreview);
-        const confirmButton = event.target.closest("[data-delivery-confirm]");
-        if (confirmButton) {
-          const form = $("#artifact-delivery-form");
-          if (form) {
-            form.dataset.confirmed = "1";
-            submitDelivery(form, selectedId);
-          }
-          return;
-        }
-        const cancelButton = event.target.closest("[data-delivery-cancel]");
-        if (cancelButton) {
-          const form = $("#artifact-delivery-form");
-          if (form) delete form.dataset.confirmed;
-          const result = $("#delivery-result");
-          if (result) result.innerHTML = "";
-        }
       });
       detailNode?.addEventListener("submit", event => {
         const form = event.target.closest("#artifact-delivery-form");
@@ -2886,17 +2824,6 @@
       if (!to) { form.querySelector('input[name="to"]')?.focus(); return; }
       const button = form.querySelector('button[type="submit"]');
       const result = $("#delivery-result");
-      if (form.dataset.confirmed !== "1") {
-        if (result) result.innerHTML = `<div class="delivery-confirm" role="group" aria-label="${esc(t("files.emailConfirmTitle"))}">
-          <strong>${esc(t("files.emailConfirmTitle"))}</strong>
-          <p>${esc(t("files.emailConfirmBody"))} <span class="mono ltr">${esc(to)}</span>${subject ? `<br><span class="muted">${esc(t("files.emailSubject"))}: ${esc(subject)}</span>` : ""}</p>
-          <div class="row">
-            <button class="ws-btn" data-size="sm" data-variant="primary" type="button" data-delivery-confirm>${esc(t("files.emailConfirm"))}</button>
-            <button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-delivery-cancel>${esc(t("files.emailCancel"))}</button>
-          </div>
-        </div>`;
-        return;
-      }
       deliveryOutcome = null;
       deliveryError = "";
       if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
@@ -2922,7 +2849,6 @@
         deliveryError = t("files.emailNetwork");
         if (result) result.innerHTML = deliveryOutcomeHtml();
       } finally {
-        delete form.dataset.confirmed;
         if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
       }
     }
