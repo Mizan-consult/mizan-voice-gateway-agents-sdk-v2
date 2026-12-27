@@ -441,6 +441,12 @@
 }
 
 @media (max-width: 640px) {
+  .app-topbar { gap: 4px; padding-inline: 8px; }
+  .app-brand { gap: 6px; font-size: var(--ws-text-md); }
+  .app-brand-name span { display: none; }
+  .app-top-actions { gap: 2px; flex-wrap: nowrap; }
+  #tenant-badge,
+  #contract-chip { display: none; }
   .app-topbar { gap: 6px; padding-inline: 10px; }
   .app-brand-name span { display: none; }
   .app-top-actions { gap: 2px; }
@@ -457,6 +463,8 @@
 }
 
 @media (hover: none) and (pointer: coarse) {
+  .app-topbar .ws-btn,
+  .app-brand { min-height: 44px; }
   .app-nav button,
   .conversation-list button,
   .execution-item,
