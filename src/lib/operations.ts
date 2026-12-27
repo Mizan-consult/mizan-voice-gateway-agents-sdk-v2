@@ -5,6 +5,7 @@ import { encryptPII, decryptPII, redactPII } from './crypto';
 import { newSession, ingestCallerUtterance, snapshotSession, DEFAULT_INTENTS } from './conversation-manager/manager';
 import { buildClock } from './conversation-manager/prompt';
 import {accessToken,zohoRequest,type Access} from './zoho/connection';
+import {recordExternalAttempt} from './integrations/attempts';
 
 export interface OperationsEnv {
  DB: D1Database; CONTACT_ENC_KEY: string;
@@ -129,18 +130,31 @@ export async function operationsApi(request: Request, env: OperationsEnv, slug: 
  return json({error:'Method not allowed'},405);
  } catch { return json({error:'Operation failed; validate input and server configuration'},400); }
 }
-// Durable idempotency: ambiguous provider errors stay pending for manual reconciliation.
-// A calendar adapter MUST implement Idempotency-Key and return a stable booking_id.
+// Durable idempotency: an ambiguous provider outcome becomes 'uncertain' and is
+// never replayed automatically. A calendar adapter MUST implement
+// Idempotency-Key and return a stable booking_id.
 export async function calendarBooking(env: OperationsEnv, slug: string, session: string, key: string, slots: Record<string,string>): Promise<{ok:boolean;detail:string;externalId?:string}|null> {
  const cfg=await env.DB.prepare('SELECT * FROM calendar_integrations WHERE tenant_slug=? AND enabled=1').bind(slug).first<any>();
  if(!cfg)return null;
  if(!await env.DB.prepare("SELECT 1 FROM call_sessions WHERE id=? AND tenant_slug=? AND call_status='active' AND ended_at IS NULL").bind(session,slug).first())return {ok:false,detail:'Session is inactive or belongs to another tenant'};
  if(!/^01[0125]\d{8}$/.test(slots.phone||'') || (slots.name||'').trim().length<2 || !slots.date || !slots.time)return {ok:false,detail:'Missing or invalid booking details'};
- const previous=await env.DB.prepare('SELECT status,external_id,session_id FROM booking_operations WHERE tenant_slug=? AND idempotency_key=?').bind(slug,key).first<any>();
+ const previous=await env.DB.prepare('SELECT status,external_id,session_id FROM booking_operations WHERE tenant_slug=? AND idempotency_key=?').bind(slug,key).first<{status:string;external_id:string|null;session_id:string}>();
  if(previous && previous.session_id!==session)return {ok:false,detail:'Booking key belongs to another session'};
- if(previous?.status==='confirmed')return {ok:true,detail:'Calendar booking confirmed',externalId:previous.external_id};
- if(previous)return {ok:false,detail:'Booking pending reconciliation; do not create another booking'};
- const pending=await env.DB.prepare("SELECT 1 FROM booking_operations WHERE tenant_slug=? AND session_id=? AND status='pending'").bind(slug,session).first();
+ if(previous?.status==='confirmed')return {ok:true,detail:'Calendar booking confirmed',externalId:previous.external_id ?? undefined};
+ if(previous && ['pending','uncertain'].includes(previous.status))return {ok:false,detail:'Booking pending reconciliation; do not create another booking'};
+ let reopened=false;
+ if(previous) {
+  // failed/cancelled only exists after a verified resolution saying no external
+  // booking was created; one new attempt is allowed on the same key.
+  const retry=await env.DB.prepare(`UPDATE booking_operations
+    SET status='pending',external_id=NULL,updated_at=unixepoch(),last_attempt_at=unixepoch(),
+        attempt_count=attempt_count+1,resolved_by=NULL,resolution_evidence=NULL
+    WHERE tenant_slug=? AND idempotency_key=? AND status=?`)
+   .bind(slug,key,previous.status).run();
+  reopened=retry.meta.changes===1;
+  if(!reopened)return {ok:false,detail:'Booking pending reconciliation; do not create another booking'};
+ }
+ const pending=await env.DB.prepare("SELECT 1 FROM booking_operations WHERE tenant_slug=? AND session_id=? AND status IN ('pending','uncertain') AND idempotency_key<>?").bind(slug,session,key).first();
  if(pending)return {ok:false,detail:'An earlier booking is unresolved; request human reconciliation'};
  const config=JSON.parse(cfg.config_json);
  if(cfg.provider==='webhook')validateWebhook(config.url,env.INTEGRATION_ALLOWED_HOSTS||'');
@@ -160,21 +174,38 @@ export async function calendarBooking(env: OperationsEnv, slug: string, session:
  }
  let providerRequest;
  try { providerRequest=calendarRequest(cfg.provider,config,token,slots,key,slug,session); } catch {return {ok:false,detail:'Calendar requires a valid date/time and attendee email where applicable'};}
- const claim=await env.DB.prepare(`INSERT OR IGNORE INTO booking_operations(tenant_slug,idempotency_key,session_id,status) VALUES(?,?,?,'pending')`).bind(slug,key,session).run();
- if(!claim.meta.changes)return {ok:false,detail:'Booking already in progress or pending reconciliation'};
+ const claim=await env.DB.prepare(`INSERT OR IGNORE INTO booking_operations(
+   tenant_slug,idempotency_key,session_id,status,attempt_count,last_attempt_at,updated_at)
+   VALUES(?,?,?,'pending',1,unixepoch(),unixepoch())`).bind(slug,key,session).run();
+ if(!claim.meta.changes && !reopened)return {ok:false,detail:'Booking already in progress or pending reconciliation'};
+ await recordExternalAttempt(env,{tenantSlug:slug,source:'booking',provider:'calendar',key,state:'requested'});
+ // No provider confirmation means no replay: the row is settled as uncertain.
+ const settleUncertain=async(errorCode:string)=>{
+  const changed=await env.DB.prepare(`UPDATE booking_operations SET status='uncertain',updated_at=unixepoch()
+    WHERE tenant_slug=? AND idempotency_key=? AND status='pending'`).bind(slug,key).run();
+  if(changed.meta.changes)await recordExternalAttempt(env,{tenantSlug:slug,source:'booking',provider:'calendar',key,state:'uncertain',errorCode,evidence:'provider outcome was not a confirmed booking; no automatic replay'});
+ };
  try {
   let result:any;
   if(zohoAccess) {
    const u=new URL(providerRequest.url);
    result=await zohoRequest(env,zohoAccess,u.pathname+u.search,providerRequest.init);
   }else {
-   const r=await fetch(providerRequest.url,providerRequest.init);
-   if(!r.ok)return {ok:false,detail:'Calendar did not confirm; manual reconciliation required'};
+   // A calendar provider that never answers must not leave the caller in
+   // silence: the timeout rejects into the catch below, which settles the
+   // booking as uncertain instead of replaying it.
+   const r=await fetch(providerRequest.url,{...providerRequest.init,signal:AbortSignal.timeout(8_000)});
+   if(!r.ok){await settleUncertain('provider_rejected');return {ok:false,detail:'Calendar did not confirm; manual reconciliation required'};}
    result=await r.json<any>();
   }
   const bookingId=confirmedBookingId(cfg.provider,result);
-  if(!bookingId)return {ok:false,detail:'Calendar confirmation missing; manual reconciliation required'};
-  await env.DB.prepare(`UPDATE booking_operations SET status='confirmed',external_id=? WHERE tenant_slug=? AND idempotency_key=?`).bind(bookingId,slug,key).run();
+  if(!bookingId){await settleUncertain('provider_confirmation_missing');return {ok:false,detail:'Calendar confirmation missing; manual reconciliation required'};}
+  const saved=await env.DB.prepare(`UPDATE booking_operations SET status='confirmed',external_id=?,updated_at=unixepoch() WHERE tenant_slug=? AND idempotency_key=? AND status='pending'`).bind(bookingId,slug,key).run();
+  if(!saved.meta.changes){
+   await recordExternalAttempt(env,{tenantSlug:slug,source:'booking',provider:'calendar',key,state:'uncertain',errorCode:'booking_state_conflict',providerRef:bookingId,evidence:'provider returned a booking id but the local claim was no longer pending'});
+   return {ok:false,detail:'Calendar confirmed but local state changed; manual reconciliation required'};
+  }
+  await recordExternalAttempt(env,{tenantSlug:slug,source:'booking',provider:'calendar',key,state:'confirmed',providerRef:bookingId});
   return {ok:true,detail:'Calendar booking confirmed',externalId:bookingId};
- }catch{return {ok:false,detail:'Calendar timeout/error; manual reconciliation required'};}
+ }catch{await settleUncertain('provider_timeout');return {ok:false,detail:'Calendar timeout/error; manual reconciliation required'};}
 }

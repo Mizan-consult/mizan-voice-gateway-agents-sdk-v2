@@ -13,7 +13,6 @@ import {calendarBooking,captureKnowledgeGap} from "./lib/operations";
 import { VoiceTrace, generationUsage, type TracingEnv } from "./lib/tracing";
 import { DEFAULT_GOOGLE_TTS_MODEL, FALLBACK_GOOGLE_TTS_MODEL, GOOGLE_CHIRP_TTS_MODEL, GRADIUM_DEFAULT_MODEL, elevenLabsTtsKey, gradiumVoiceId, isLibraryOnly, resolveProviderOrder, streamElevenLabsSpeech, streamGradiumSpeech, streamGoogleSpeech, synthesizeSpeech, type TtsProviderId } from "./lib/tts/index";
 import { libraryClipForSpeech } from "./lib/clips/index";
-import { KEMETONE_MODEL, kemetoneCanSpeak, streamKemetoneSpeech, warmKemetone } from "./lib/tts/kemetone";
 import { createLlmModel, resolveLlmProvider } from "./lib/llm-model";
 import {
   resolveTenant,
@@ -53,7 +52,8 @@ import {
   buildCoreVoicePrompt
 } from "./lib/conversation-manager/prompt";
 import { evaluateCall, type ConversationEvaluation } from "./lib/conversation-manager/evaluator";
-import { observesTenant, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { readReviewedGuidance, stageLearningObservation, type LearningObservationMessage } from "./lib/learning-observation";
+import { resolveLearningPolicy } from "./lib/learning-policy";
 import { SMART_TURN_MODEL, SmartTurnDetector, smartTurnMode } from "./lib/smart-turn";
 import {
   executeTenantBusinessAction,
@@ -63,10 +63,12 @@ import {
   type CallOutcome
 } from "./lib/conversation-manager/db";
 import { MAX_CALL_SECONDS, releaseVoiceCall } from "./lib/voice-access";
+import { recordHandoffEvent, type HandoffStage } from "./lib/telephony/handoff";
 import { enqueueCallJob } from "./lib/background-outbox";
 import {MIZAN_PROFILE,MIZAN_HQ_FACTS} from "./lib/mizan-profile";
 import {validatePrivateContact,saveCallContact,maskContactText,type PrivateContact} from "./lib/private-contact";
 import { redactPII } from "./lib/crypto";
+import { Observability, countPiiRedactions, type PiiRedactionInput } from "./lib/observability";
 import {
   DeepgramStreamingSession,
   computePcm16Rms,
@@ -99,12 +101,12 @@ export interface Env extends TracingEnv {
   ELEVENLABS_TTS_ENABLED?: string;
   ELEVENLABS_TTS_KEY?: string;
   ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_MODEL?: string;
   GOOGLE_TTS_API_KEY?: string;
   GRADIUM_API_KEY?: string;
   GRADIUM_VOICE_ID?: string;
   GRADIUM_MODEL?: string;
   GRADIUM_OUTPUT_FORMAT?: string;
-  KEMETONE_API_KEY?: string;
   GOOGLE_TTS_VOICE?: string;
   GOOGLE_TTS_STREAM_MODEL?: string;
   GOOGLE_CHIRP_URL?: string;
@@ -162,9 +164,6 @@ const FALLBACK_LLM_TIMEOUT_MS = 4_000;
 const TURN_GENERATION_BUDGET_MS = 11_000;
 const DEEPSEEK_VOICE_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 const GOOGLE_FIRST_AUDIO_TIMEOUT_MS = 4_000;
-const KEMETONE_FIRST_AUDIO_TIMEOUT_MS = 8_000;
-const KEMETONE_COMPLETION_TIMEOUT_MS = 45_000;
-const KEMETONE_IDLE_TIMEOUT_MS = 15_000;
 const PRIMARY_STREAM_TIMEOUT_MS = 2_000;
 const GOOGLE_RATE_LIMIT_COOLDOWN_MS = 30_000;
 const ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS = 4_000;
@@ -172,6 +171,7 @@ const GRADIUM_FIRST_AUDIO_TIMEOUT_MS = 4_000;
 const GRADIUM_COMPLETION_TIMEOUT_MS = 30_000;
 const GRADIUM_IDLE_TIMEOUT_MS = 10_000;
 const STREAM_RECOVERY_BUDGET_MS = 12_000;
+const TOOL_EXECUTION_TIMEOUT_MS = 10_000;
 const BUFFERED_TTS_TIMEOUT_MS = 5_500;
 const ENGLISH_NAME_WORD = "(?!(?:and|from|but|can|could|please|what|how|may|i|we)\\b)[\\p{Script=Latin}][\\p{Script=Latin}'’-]*";
 const ENGLISH_SELF_INTRODUCTION = new RegExp(`\\bmy name(?: is|['’]s) (${ENGLISH_NAME_WORD}(?: +${ENGLISH_NAME_WORD}){0,2})`, "iu");
@@ -199,6 +199,21 @@ async function generateBeforeDeadline<T>(
     });
     // Some inference transports only notice cancellation after their response arrives.
     return await Promise.race([generate(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A tool that never returns must not leave the caller in silence: the turn
+// still gets an outcome, and the model can apologise or retry. Any side effect
+// the tool already committed stays guarded by its idempotency keys.
+async function executeToolWithinDeadline<T>(work: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>(resolve => { timer = setTimeout(() => resolve(fallback), TOOL_EXECUTION_TIMEOUT_MS); }),
+    ]);
   } finally {
     clearTimeout(timer);
   }
@@ -253,6 +268,7 @@ export class MizanVoiceAgent extends Agent<Env> {
   private handoffHoldRevision:number|null=null;
   private operationsTimer:ReturnType<typeof setInterval>|null=null;
   private sessionClosed = false;
+  private metricsObs: Observability | undefined = undefined;
   private activeConnection: Connection | null = null;
   private deepgramSession: DeepgramStreamingSession | null = null;
   private smartTurn: SmartTurnDetector | null = null;
@@ -313,6 +329,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.tenantIndustry = this.tenantSlug === "mizan-hq" ? "general" : (tenant.industry || "general");
     this.intents=structuredClone(DEFAULT_INTENTS).map(intent => ({...intent,slots:intent.slots.filter(slot => slot.name !== 'doctor')}));
     this.voiceEnvironment = await loadVoiceEnvironment(this.env.DB,this.tenantSlug);
+    this.reviewedGuidance = await readReviewedGuidance(this.env, this.tenantSlug, await resolveLearningPolicy(this.env, this.tenantSlug));
     if(this.voiceEnvironment.calendar==='calcom')for(const intent of this.intents)if(intent.action==='book_appointment'){
       const email=intent.slots.find(slot=>slot.name==='email');if(email){email.required=true;email.label='attendee email (private form)';}
     }
@@ -377,6 +394,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     ).bind(this.sessionId, this.tenantSlug).run();
 
     this.initialized = true;
+    this.metricsObs = new Observability({ DB: this.env.DB });
     console.log("Voice session initialized", {
       tenantSlug: this.tenantSlug,
       sessionId: this.sessionId,
@@ -430,12 +448,33 @@ export class MizanVoiceAgent extends Agent<Env> {
     this.releaseCallKeepAlive?.();
     this.releaseCallKeepAlive = await this.keepAlive();
 
+    // Emit concurrency sample for observability.
+    if (this.metricsObs && this.tenantSlug) {
+      this.ctx.waitUntil((async () => {
+        try {
+          const row = await this.env.DB.prepare(
+            `SELECT COUNT(*) AS active FROM voice_admissions
+             WHERE tenant_slug = ? AND expires_at > ? AND state IN ('reserved','connected')`
+          ).bind(this.tenantSlug, Math.floor(Date.now()/1000)).first<{active:number}>();
+          const limit = Number((await this.env.DB.prepare(
+            `SELECT json_extract(limits_json,'$.concurrent_calls') AS cc FROM tenant_entitlements
+             WHERE tenant_slug = ? AND product = 'voice' ORDER BY revision DESC LIMIT 1`
+          ).bind(this.tenantSlug).first<{cc:number|null}>())?.cc) ?? 1;
+          const concurrent = Number(row?.active ?? 0);
+          const limitCalls = limit > 0 ? limit : 1;
+          await this.metricsObs!.concurrency({
+            tenantSlug: this.tenantSlug!,
+            concurrentCalls: concurrent,
+            limitCalls,
+            saturated: concurrent >= limitCalls,
+          });
+        } catch { /* observability is best-effort */ }
+      })());
+    }
+
     await this.syncOperations(connection);
     if(this.sessionClosed)return;
     if(!this.aiPaused)this.startStt(connection);
-    if (!this.aiPaused && !this.cellularGateway && this.env.KEMETONE_API_KEY?.trim()) {
-      this.ctx.waitUntil(warmKemetone());
-    }
     this.operationsTimer=setInterval(()=>{void this.syncOperations(connection).catch(()=>{
       this.aiPaused=true;this.stopStt();
       connection.send(JSON.stringify({type:'handoff',status:'human_required',auto_dial:false}));
@@ -539,6 +578,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           // recognizer is dead: restart the whole STT session once or twice,
           // then end the call explicitly instead of leaving it silent.
           if (status === "unavailable" && !this.cellularGateway && !this.aiPaused && !this.contactPaused) {
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: 'deepgram', operation: 'stt',
+              success: false, latencyMs: null, errorCode: 'stt_unavailable' }));
             if (this.sttRestarts < 2) {
               this.sttRestarts++;
               console.warn("stt_unavailable_restarting", {sessionId: this.sessionId, restart: this.sttRestarts});
@@ -564,7 +606,15 @@ export class MizanVoiceAgent extends Agent<Env> {
 
     this.deepgramSession = session;
     this.smartTurn = detector;
-    this.ctx.waitUntil(session.connect());
+    this.ctx.waitUntil(session.connect().then(() => {
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+        tenantSlug: this.tenantSlug!, provider: 'deepgram', operation: 'stt',
+        success: true, latencyMs: null, errorCode: null }));
+    }).catch(() => {
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+        tenantSlug: this.tenantSlug!, provider: 'deepgram', operation: 'stt',
+        success: false, latencyMs: null, errorCode: 'stt_connect_failed' }));
+    }));
   }
 
   private stopStt(): void {
@@ -753,6 +803,21 @@ export class MizanVoiceAgent extends Agent<Env> {
         this.smartTurn?.reset();
         this.deepgramSession?.finalizeUtterance();
       }
+
+      // Text fallback: the caller typed a turn instead of speaking (no
+      // microphone, a denied permission, or a quiet place). It enters the same
+      // pipeline as a final transcript, so storage, retention and the privacy
+      // notice apply exactly as they do to speech. Any speech still playing is
+      // interrupted first; the size is bounded well below the control limit.
+      if (control.type === "text") {
+        const text = typeof control.text === "string" ? control.text.trim().slice(0, 600) : "";
+        if (!text || this.cellularGateway) return;
+        this.speechAbort?.abort();
+        this.lastProcessedAt = 0;
+        // Do not hold the message queue for a whole turn: run it like a final
+        // transcript and keep the socket responsive to later controls.
+        this.ctx.waitUntil(this.handleFinalTranscript(connection, text, "ar").catch(() => {}));
+      }
       return;
     }
 
@@ -776,7 +841,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
 
     if (!this.cellularGateway) this.noteSpokenName(transcript);
-    if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused)return;}
+    if(this.activeConnection){await this.syncOperationsBounded(connection);if(this.aiPaused)return;}
     const cleaned = this.protect(transcript.trim());
     if (!cleaned) return;
 
@@ -802,7 +867,9 @@ export class MizanVoiceAgent extends Agent<Env> {
     const voiceTrace = VoiceTrace.start(this.env, this.sessionId || "unknown", this.tenantSlug || "unknown");
     try {
       connection.send(JSON.stringify({ type: "status", status: "processing" }));
-      if (!this.cellularGateway && this.env.TTS_STREAM_ONLY !== "true") {
+      // The call page shows a live transcript as the text alternative to
+      // speech. `cleaned` is already redacted by protect(), never raw audio.
+      if (!this.cellularGateway) {
         connection.send(JSON.stringify({ type: "transcript", speaker: "caller", text: cleaned }));
       }
       await this.respondToTranscript(connection, cleaned, voiceTrace, turnStart);
@@ -951,20 +1018,35 @@ export class MizanVoiceAgent extends Agent<Env> {
       if (outcome.rejected) {
         this.metrics.slotRejections += outcome.rejected;
       }
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.toolExecution({
+        tenantSlug: this.tenantSlug!, toolName: outcome.isError ? 'tool_error' : 'tool_success',
+        success: !outcome.isError,
+        errorCode: outcome.isError ? 'tool_error' : null,
+      }));
     }
 
     // A supplied phone is not identity verification: never load another caller's history.
     // Turns belong to this one call record; they are never independent inquiries.
     const callerTurnIndex = ++this.turnSequence;
-    if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
-      type: "record_turn",
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId,
-      speaker: "caller",
-      transcript: redactPII(transcript),
-      occurredAt: Math.floor(turnStart / 1000),
-      turnIndex: callerTurnIndex
-    }));
+    if (!this.cellularGateway) {
+      const pii = countPiiRedactions(transcript);
+      if (this.metricsObs && Object.values(pii.counts).some(c => c > 0)) {
+        for (const [category, count] of Object.entries(pii.counts)) {
+          this.ctx.waitUntil(this.metricsObs.piiRedaction({
+            tenantSlug: this.tenantSlug!, category, count, context: 'call_transcript'
+          }));
+        }
+      }
+      this.ctx.waitUntil(enqueueCallJob(this.env,{
+        type: "record_turn",
+        tenantSlug: this.tenantSlug,
+        sessionId: this.sessionId,
+        speaker: "caller",
+        transcript: pii.redacted,
+        occurredAt: Math.floor(turnStart / 1000),
+        turnIndex: callerTurnIndex
+      }));
+    }
 
     const actionSpec=this.intents.find(i=>i.id===this.cmSession.intent);
     const needsContact=Boolean(outcomes.some(outcome => !outcome.isError) && toolDeps.allowedTools?.has("perform_action") && actionSpec?.action && !this.privateContact && !this.contactDeclined && !this.cmSession.emergencyDetected && !this.cmSession.endRequest && !this.cmSession.handoff);
@@ -972,8 +1054,11 @@ export class MizanVoiceAgent extends Agent<Env> {
     let llmMs: number | null = null;
     let formInstructionId: string | undefined;
     const streamOnly = this.env.TTS_STREAM_ONLY === "true";
+    const primaryStreamProvider = resolveProviderOrder(this.env)[0];
     const canStreamReply = streamOnly && this.env.VOICE_STREAM_FIRST_SENTENCE === "true" &&
-      (!!this.env.KEMETONE_API_KEY?.trim() || (!!this.env.GOOGLE_TTS_API_KEY?.trim() && Date.now() >= this.googleRetryAt)) && this.tenantIndustry === "general" &&
+      !isLibraryOnly(this.env) &&
+      !(primaryStreamProvider === "google" && Date.now() < this.googleRetryAt) &&
+      this.tenantIndustry === "general" &&
       (!this.cmSession.intent || this.cmSession.intent === "inquiry") && !actionSpec?.action && !this.contactPending &&
       !this.cmSession.endRequest && !this.cmSession.handoff && !this.cmSession.emergencyDetected;
     const audio: VoicePlayback = { controller: new AbortController(), bytes: 0, chunks: 0 };
@@ -1068,6 +1153,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           console.info("LLM response metadata", { model: this.env.PRIMARY_LLM, finishReason: result.finishReason,
             inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
           this.metrics.llmConsecutive = 0;
+          if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+            tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+            success: true, latencyMs: llmMs ?? null, errorCode: null }));
         } catch (primaryError) {
           if (audio.controller.signal.aborted) {
             await early?.playback;
@@ -1079,11 +1167,18 @@ export class MizanVoiceAgent extends Agent<Env> {
             incompleteGeneration = true;
             this.metrics.llmErrors++;
             this.metrics.llmConsecutive++;
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+              success: false, latencyMs: llmMs ?? null, errorCode: 'partial_generation' }));
             console.warn("Voice generation ended after speech was started");
             break;
           }
           if (this.sessionClosed || this.aiPaused || operationsEpoch !== this.operationsEpoch) return;
           console.error("Primary LLM failed", {timeout: primaryError instanceof DOMException && primaryError.name === "TimeoutError"});
+          if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+            tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+            success: false, latencyMs: llmMs ?? null,
+            errorCode: primaryError instanceof DOMException && primaryError.name === 'TimeoutError' ? 'llm_timeout' : 'llm_error' }));
           try {
             const fallbackPrompt = streaming ? await buildPrompt(false) : primaryPrompt;
             const result = await voiceTrace.step("generate-fallback-response", "generation",
@@ -1093,10 +1188,17 @@ export class MizanVoiceAgent extends Agent<Env> {
             console.info("LLM response metadata", { model: this.env.FALLBACK_LLM, finishReason: result.finishReason,
               inputTokens: result.usage?.inputTokens, outputTokens: result.usage?.outputTokens });
             this.metrics.llmConsecutive = 0;
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+              success: true, latencyMs: llmMs ?? null, errorCode: null }));
           } catch (fallbackError) {
             console.error("Fallback LLM failed", {timeout: fallbackError instanceof DOMException && fallbackError.name === "TimeoutError"});
             this.metrics.llmErrors++;
             this.metrics.llmConsecutive++;
+            if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+              tenantSlug: this.tenantSlug!, provider: resolveLlmProvider(this.env), operation: 'llm',
+              success: false, latencyMs: llmMs ?? null,
+              errorCode: fallbackError instanceof DOMException && fallbackError.name === 'TimeoutError' ? 'llm_timeout' : 'llm_error' }));
             reply =
               this.responseLanguage === "en"
                 ? "Sorry, I'm having a temporary technical issue. Could you please try again?"
@@ -1129,11 +1231,14 @@ export class MizanVoiceAgent extends Agent<Env> {
             input?: Record<string, unknown>;
           };
           if (parsedTool.name) {
-            const outcome = await voiceTrace.step("execute-conversation-tool", "tool", () => executeTool(
-              toolDeps,
-              this.cmSession,
-              parsedTool.name!,
-              coreToolInput(parsedTool.name!, parsedTool.input ?? {}, transcript)
+            const outcome = await voiceTrace.step("execute-conversation-tool", "tool", () => executeToolWithinDeadline(
+              executeTool(
+                toolDeps,
+                this.cmSession,
+                parsedTool.name!,
+                coreToolInput(parsedTool.name!, parsedTool.input ?? {}, transcript)
+              ),
+              { content: JSON.stringify({ ok: false, detail: "The tool took too long. Tell the caller it is still being checked and continue." }), isError: true }
             ));
             if (outcome.rejected) this.metrics.slotRejections += outcome.rejected;
             if (!outcome.isError && parsedTool.name === "update_slots" && toolDeps.allowedTools?.has("perform_action") && !this.privateContact && !this.contactDeclined && this.intents.find(i=>i.id===this.cmSession.intent)?.action) {
@@ -1179,7 +1284,7 @@ export class MizanVoiceAgent extends Agent<Env> {
     if (playedEarly) this.metrics.msaHits += detectNonEgyptian(playedEarly.text).length;
     reply = playedEarly ? [playedEarly.text, remainingSpeech].filter(Boolean).join(" ") : remainingSpeech;
 
-    if(this.activeConnection){await this.syncOperations(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
+    if(this.activeConnection){await this.syncOperationsBounded(connection);if(this.aiPaused || this.sessionClosed || operationsEpoch!==this.operationsEpoch)return;}
     if (formInstructionId && (this.contactPending?.id !== formInstructionId || this.contactPending.phase === "saved" || this.contactPending.phase === "resuming")) return;
     this.ctx.waitUntil(captureKnowledgeGap(this.env, this.tenantSlug, this.sessionId, this.turnCount,
       this.protect(transcript), this.protect(reply)).catch(() => console.error("Could not record knowledge gap")));
@@ -1218,20 +1323,29 @@ export class MizanVoiceAgent extends Agent<Env> {
     const playbackResult = remainingSpeech
       ? await this.playVoicePart(connection, remainingSpeech, voiceTrace, audio, turnStart, llmMs, operationsEpoch, streamOnly)
       : earlyResult;
-    if (!this.cellularGateway) this.ctx.waitUntil(enqueueCallJob(this.env,{
-      type: "record_turn",
-      tenantSlug: this.tenantSlug,
-      sessionId: this.sessionId,
-      speaker: "agent",
-      transcript: redactPII(reply),
-      latencyMs: latency,
-      firstAudioMs: audio.turnToFirstAudioMs,
-      occurredAt: Math.floor(turnStart / 1000),
-      turnIndex: agentTurnIndex
-    }));
+    if (!this.cellularGateway) {
+      const pii = countPiiRedactions(reply);
+      if (this.metricsObs && Object.values(pii.counts).some(c => c > 0)) {
+        for (const [category, count] of Object.entries(pii.counts)) {
+          this.ctx.waitUntil(this.metricsObs.piiRedaction({
+            tenantSlug: this.tenantSlug!, category, count, context: 'agent_reply'
+          }));
+        }
+      }
+      this.ctx.waitUntil(enqueueCallJob(this.env,{
+        type: "record_turn",
+        tenantSlug: this.tenantSlug,
+        sessionId: this.sessionId,
+        speaker: "agent",
+        transcript: pii.redacted,
+        latencyMs: latency,
+        firstAudioMs: audio.turnToFirstAudioMs,
+        occurredAt: Math.floor(turnStart / 1000),
+        turnIndex: agentTurnIndex
+      }));
+    }
 
     if (!this.sessionClosed && !this.aiPaused && operationsEpoch === this.operationsEpoch && !audio.controller.signal.aborted) {
-      if (audio.chunks && (playbackResult !== "complete" || incompleteGeneration)) {
         connection.send(JSON.stringify({type: "status", status: "audio_incomplete"}));
       } else if (audio.chunks) {
         connection.send(JSON.stringify({type: "status", status: "audio_sent",
@@ -1245,18 +1359,19 @@ export class MizanVoiceAgent extends Agent<Env> {
         const localCue = cueText ? { text: cueText, language: this.responseLanguage } : undefined;
         connection.send(JSON.stringify({type: "status", status: "audio_unavailable", localCue}));
       }
-    }
 
     if((this.cmSession.handoff || this.cmSession.emergencyDetected) && !this.sessionClosed){
-      const target=this.cmSession.emergencyDetected?'123':this.escalationPhone;
+      const target=this.cmSession.emergencyDetected?'123':this.escalationPhone ?? '';
+      const reason=this.cmSession.handoff?.reason ?? (this.cmSession.emergencyDetected?'emergency_override':'unspecified');
       this.hadHumanHandoff=true;this.aiPaused=true;this.handoffHoldRevision=this.operationsRevision;this.operationsEpoch++;
       this.stopStt();
-      connection.send(JSON.stringify({type:'handoff',status:'human_required',target,auto_dial:false}));
+      connection.send(JSON.stringify({type:'handoff',status:'human_required',stage:'transfer_initiated',target,reason,auto_dial:false}));
       await this.env.DB.batch([
         this.env.DB.prepare(`INSERT INTO call_operations(session_id,tenant_slug,ai_paused,escalation_target,revision) VALUES(?,?,1,?,1)
           ON CONFLICT(session_id,tenant_slug) DO UPDATE SET ai_paused=1,escalation_target=excluded.escalation_target,revision=call_operations.revision+1`).bind(this.sessionId,this.tenantSlug,target),
         this.env.DB.prepare('UPDATE call_sessions SET handed_off=1 WHERE id=? AND tenant_slug=?').bind(this.sessionId,this.tenantSlug)
       ]);
+      await recordHandoffEvent({db:this.env.DB,tenantSlug:this.tenantSlug,sessionId:this.sessionId,stage:'transfer_initiated' as HandoffStage,reason,target});
       await this.syncOperations(connection);
     } else if (this.cmSession.state === "ENDED" && !this.sessionClosed) {
       try {
@@ -1343,8 +1458,22 @@ export class MizanVoiceAgent extends Agent<Env> {
     const canSendAudio = () => !speechAbort.signal.aborted && !this.sessionClosed && !this.aiPaused &&
       operationsEpoch === this.operationsEpoch;
     if (!canSendAudio()) return "interrupted";
-    const ttsCapture=this.env.AUDIO_BUCKET&&this.tenantSlug&&this.sessionId
-      ? await TtsOutputCapture.start(this.env,this.tenantSlug,this.sessionId).catch(()=>null) : null;
+    // The clip reservation is a D1 insert: run it alongside speech instead of
+    // blocking the first frame on it, and queue frames until it lands. Turns are
+    // serialized, so the reservation order still matches the speech order.
+    let ttsCapture: TtsOutputCapture | null = null;
+    const pendingCaptureFrames: Array<{ frame: ArrayBuffer; provider: TtsProviderId }> = [];
+    const captureReady = this.env.AUDIO_BUCKET && this.tenantSlug && this.sessionId
+      ? TtsOutputCapture.start(this.env, this.tenantSlug, this.sessionId).then(capture => {
+          ttsCapture = capture;
+          if (capture) for (const { frame, provider } of pendingCaptureFrames) capture.add(frame, provider);
+          pendingCaptureFrames.length = 0;
+        }).catch(() => {})
+      : Promise.resolve();
+    const captureFrame = (frame: ArrayBuffer, provider: TtsProviderId) => {
+      if (ttsCapture) ttsCapture.add(frame, provider);
+      else if (pendingCaptureFrames.length < 128) pendingCaptureFrames.push({ frame, provider });
+    };
     const ttsStart = Date.now();
     let googleAttemptMs: number | null = null;
     // Glass Box execution evidence for this turn: which providers were tried,
@@ -1354,11 +1483,14 @@ export class MizanVoiceAgent extends Agent<Env> {
       audioReadyAt: number, googleFirstAudioMs: number | null, model?: string) => {
       if (audio.chunks++) {
         connection.send(frame);
-        try{ttsCapture?.add(frame,provider);}catch{/* capture cannot interrupt voice */}
+        try{captureFrame(frame,provider);}catch{/* capture cannot interrupt voice */}
         return;
       }
       audio.provider = provider;
       attemptLog.push(provider + ":ok");
+      if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+        tenantSlug: this.tenantSlug!, provider, operation: 'tts',
+        success: true, latencyMs: null, errorCode: null }));
       const turnToFirstAudioMs = Date.now() - turnStart;
       audio.turnToFirstAudioMs = turnToFirstAudioMs;
       const ttsToFirstAudioMs = audioReadyAt - ttsStart;
@@ -1384,47 +1516,46 @@ export class MizanVoiceAgent extends Agent<Env> {
       }
       const googleKey = this.env.GOOGLE_TTS_API_KEY?.trim() ?? "";
       const elevenKey = elevenLabsTtsKey(this.env);
+      const providerOrder = resolveProviderOrder(this.env);
       const googleFirst = Boolean(googleKey) &&
-        (streamOnly || (!isLibraryOnly(this.env) && resolveProviderOrder(this.env)[0] === "google"));
+        (streamOnly || (!isLibraryOnly(this.env) && providerOrder[0] === "google"));
       const preferredModel = this.env.GOOGLE_TTS_STREAM_MODEL?.trim() || DEFAULT_GOOGLE_TTS_MODEL;
       const elevenConfig = streamOnly && elevenKey && this.elevenLabsConfig?.voice_id
-        ? { ...this.elevenLabsConfig, model_id: "eleven_v4_turbo" }
+        ? { ...this.elevenLabsConfig, model_id: this.env.ELEVENLABS_MODEL?.trim() || "eleven_v4" }
         : null;
       const chirpUrl = this.env.GOOGLE_CHIRP_URL?.trim();
       const chirpToken = this.env.MIZAN_CHIRP_TOKEN?.trim();
       const chirp = chirpUrl && chirpToken ? { url: chirpUrl, token: chirpToken } : undefined;
-      const kemetoneKey = this.env.KEMETONE_API_KEY?.trim() ?? "";
-      const attempts: Array<{ provider: "google" | "elevenlabs" | "kemetone" | "gradium"; model: string; startupMs: number }> = [];
+      const attempts: Array<{ provider: "google" | "elevenlabs" | "gradium"; model: string; startupMs: number }> = [];
       const gradiumKey = this.env.GRADIUM_API_KEY?.trim() ?? "";
       const gradiumVoice = gradiumVoiceId(this.env);
       const gradiumModel = this.env.GRADIUM_MODEL?.trim() || GRADIUM_DEFAULT_MODEL;
-      const gradiumFirst = Boolean(gradiumKey && gradiumVoice) && resolveProviderOrder(this.env)[0] === "gradium";
-      if (gradiumFirst && streamOnly) {
-        attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      if (streamOnly && kemetoneKey && kemetoneCanSpeak(reply, this.responseLanguage)) {
-        attempts.push({ provider: "kemetone", model: KEMETONE_MODEL, startupMs: KEMETONE_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      if (streamOnly && chirp) {
-        attempts.push({ provider: "google", model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
-      }
-      if (googleFirst && (!elevenConfig || Date.now() >= this.googleRetryAt)) {
-        attempts.push({ provider: "google", model: preferredModel,
-          startupMs: streamOnly ? PRIMARY_STREAM_TIMEOUT_MS : GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      if (elevenConfig) {
-        attempts.push({ provider: "elevenlabs", model: elevenConfig.model_id,
-          startupMs: ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      // Gradium as the configured fallback, before retrying Google's other model.
-      if (!gradiumFirst && streamOnly && gradiumKey && gradiumVoice) {
-        attempts.push({ provider: "gradium", model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
-      }
-      // Try a supported alternate model after the independent provider. Keep a fallback
-      // even if ElevenLabs has no usable credentials or configured voice.
-      if (streamOnly && googleFirst) {
-        const model = preferredModel === FALLBACK_GOOGLE_TTS_MODEL ? DEFAULT_GOOGLE_TTS_MODEL : FALLBACK_GOOGLE_TTS_MODEL;
-        attempts.push({ provider: "google", model, startupMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
+      // Follow the configured provider priority (ElevenLabs, then Google, then
+      // Gradium by default). Keep Google's alternate model adjacent so it is
+      // tried before moving on to the next provider.
+      for (const provider of providerOrder) {
+        if (provider === "elevenlabs") {
+          if (elevenConfig) {
+            attempts.push({ provider, model: elevenConfig.model_id, startupMs: ELEVENLABS_FIRST_AUDIO_TIMEOUT_MS });
+          }
+        } else if (provider === "google") {
+          if (!googleFirst) continue;
+          if (streamOnly && chirp) {
+            attempts.push({ provider, model: GOOGLE_CHIRP_TTS_MODEL, startupMs: PRIMARY_STREAM_TIMEOUT_MS });
+          }
+          if (Date.now() >= this.googleRetryAt) {
+            attempts.push({ provider, model: preferredModel,
+              startupMs: streamOnly ? PRIMARY_STREAM_TIMEOUT_MS : GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
+          }
+          if (streamOnly) {
+            const model = preferredModel === FALLBACK_GOOGLE_TTS_MODEL ? DEFAULT_GOOGLE_TTS_MODEL : FALLBACK_GOOGLE_TTS_MODEL;
+            attempts.push({ provider, model, startupMs: GOOGLE_FIRST_AUDIO_TIMEOUT_MS });
+          }
+        } else if (provider === "gradium") {
+          if (streamOnly && gradiumKey && gradiumVoice) {
+            attempts.push({ provider, model: gradiumModel, startupMs: GRADIUM_FIRST_AUDIO_TIMEOUT_MS });
+          }
+        }
       }
 
       let sentChunks = 0;
@@ -1447,9 +1578,7 @@ export class MizanVoiceAgent extends Agent<Env> {
 
         try {
           const stats = await voiceTrace.step("stream-speech", "span", () =>
-            provider === "kemetone"
-              ? streamKemetoneSpeech(reply, kemetoneKey, {firstAudioTimeoutMs, timeoutMs: KEMETONE_COMPLETION_TIMEOUT_MS, idleTimeoutMs: KEMETONE_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
-              : provider === "gradium"
+            provider === "gradium"
               ? streamGradiumSpeech(reply, gradiumKey, {voiceId: gradiumVoice, model: gradiumModel, outputFormat: this.env.GRADIUM_OUTPUT_FORMAT, firstAudioTimeoutMs, timeoutMs: GRADIUM_COMPLETION_TIMEOUT_MS, idleTimeoutMs: GRADIUM_IDLE_TIMEOUT_MS, signal: speechAbort.signal}, forward)
               : provider === "elevenlabs" && elevenConfig
               ? streamElevenLabsSpeech(reply, elevenKey, elevenConfig, this.responseLanguage, firstAudioTimeoutMs, forward, fetch, speechAbort.signal)
@@ -1470,6 +1599,9 @@ export class MizanVoiceAgent extends Agent<Env> {
           return "complete";
         } catch (error) {
           attemptLog.push(provider + ":failed");
+          if (this.metricsObs !== undefined) this.ctx.waitUntil(this.metricsObs.providerHealth({
+            tenantSlug: this.tenantSlug!, provider, operation: 'tts',
+            success: false, latencyMs: null, errorCode: error instanceof Error ? error.message.slice(0, 120) : 'tts_error' }));
           if (!canSendAudio()) break;
           if (provider === "google") {
             googleAttemptMs = (googleAttemptMs ?? 0) + Date.now() - startedAt;
@@ -1509,7 +1641,8 @@ export class MizanVoiceAgent extends Agent<Env> {
       console.error("Voice TTS failed");
       return !canSendAudio() ? "interrupted" : audio.chunks ? "partial" : "unavailable";
     } finally {
-      if(ttsCapture)this.ctx.waitUntil(ttsCapture.persist().catch(()=>console.warn("TTS output archive unavailable")));
+      this.ctx.waitUntil(captureReady.then(() =>
+        ttsCapture ? ttsCapture.persist().catch(()=>console.warn("TTS output archive unavailable")) : undefined));
     }
   }
 
@@ -1517,7 +1650,6 @@ export class MizanVoiceAgent extends Agent<Env> {
   private ttsVoiceLabel(provider: TtsProviderId): string {
     if (provider === "gradium") return gradiumVoiceId(this.env);
     if (provider === "elevenlabs") return this.elevenLabsConfig?.voice_id ?? "";
-    if (provider === "kemetone") return KEMETONE_MODEL;
     if (provider === "library") return "library";
     return this.env.GOOGLE_TTS_VOICE ?? "";
   }
@@ -1556,16 +1688,25 @@ export class MizanVoiceAgent extends Agent<Env> {
     else {
       this.cmSession.handoff=null;this.cmSession.emergencyDetected=false;this.cmSession.endRequest=null;
       if(this.cmSession.state==='ENDED')this.cmSession.state='DATA_COLLECTION';
+      await recordHandoffEvent({db:this.env.DB,tenantSlug:this.tenantSlug,sessionId:this.sessionId,stage:'returned_to_ai' as HandoffStage});
     }
     connection.send(JSON.stringify({type:'handoff',status:next?'human_required':'ai_resumed',target:next?row.escalation_target:null,auto_dial:false}));
     if(!next && (!this.contactPaused || this.contactPending?.phase==='resuming'))this.startStt(connection);
   }
 
+  // The two-second poller refreshes operations anyway; a turn must not wait on
+  // a slow D1 read for freshness it already has.
+  private async syncOperationsBounded(connection: Connection): Promise<void> {
+    await Promise.race([
+      this.syncOperations(connection),
+      new Promise<void>(resolve => setTimeout(resolve, 250)),
+    ]);
+  }
+
   private async synthesizeAgentSpeech(text: string, afterGoogleStream = false) {
-    const googlePrimary = Boolean(this.env.GOOGLE_TTS_API_KEY) &&
-      resolveProviderOrder(this.env)[0] === "google";
-    // Library clips are not allowed to preempt Google when Google is available.
-    if (!googlePrimary || afterGoogleStream || isLibraryOnly(this.env)) {
+    const cloudPrimary = !isLibraryOnly(this.env);
+    // Library clips are not allowed to preempt the configured cloud provider.
+    if (!cloudPrimary || afterGoogleStream) {
       const libraryClip = await libraryClipForSpeech(this.env, this.tenantSlug ?? "", this.sessionId ?? "", text, this.playedVoiceClips);
       if (libraryClip) {
         console.info("TTS provider result", {
@@ -1579,10 +1720,13 @@ export class MizanVoiceAgent extends Agent<Env> {
     }
     if (isLibraryOnly(this.env)) return null;
     const config = this.elevenLabsConfig;
-    if (!googlePrimary && !config?.voice_id) throw new Error("HQ voice config is unavailable");
+    const elevenLabsReady = Boolean(elevenLabsTtsKey(this.env) && config?.voice_id);
+    const otherCloudReady = Boolean(this.env.GOOGLE_TTS_API_KEY?.trim()) ||
+      Boolean(this.env.GRADIUM_API_KEY?.trim() && gradiumVoiceId(this.env));
+    if (!elevenLabsReady && !otherCloudReady) throw new Error("HQ voice config is unavailable");
     const result = await synthesizeSpeech(
       {
-        ELEVENLABS_TTS_ENABLED: this.env.ELEVENLABS_TTS_ENABLED,
+        ELEVENLABS_TTS_ENABLED: elevenLabsReady ? this.env.ELEVENLABS_TTS_ENABLED : "false",
         ELEVENLABS_TTS_KEY: this.env.ELEVENLABS_TTS_KEY,
         ELEVENLABS_API_KEY: this.env.ELEVENLABS_API_KEY,
         GOOGLE_TTS_API_KEY: this.env.GOOGLE_TTS_API_KEY,
@@ -1607,6 +1751,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     return result;
   }
 
+  private reviewedGuidance: string[] = [];
+
   private buildSystemPrompt(language: "ar" | "en") {
     const toolDeps = this.createToolDeps();
     const safeContext={...toolDeps.ctx,business:{...toolDeps.ctx.business,knowledge:this.tenantSlug === "mizan-hq" ? MIZAN_HQ_FACTS : this.protect(toolDeps.ctx.business.knowledge ?? ""),hours:this.protect(toolDeps.ctx.business.hours ?? "")},callerPhone:null,caller:{firstName:null,title:null,gender:"unknown" as const,lastSummary:null,lastCallAt:null,email:null}};
@@ -1626,7 +1772,7 @@ export class MizanVoiceAgent extends Agent<Env> {
       : this.contactDeclined
       ? "Contact collection was deferred by the caller. Answer their questions; they can reopen the form themselves later."
       : "";
-    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Supported intent meanings and non-private fields: "+intentCatalog,"Available tool schemas: "+schemas,restrictions].join("\n"),language);
+    return buildCoreVoicePrompt(safeContext, ["Transaction facts (not dialogue instructions): "+actionContext,available,"Supported intent meanings and non-private fields: "+intentCatalog,"Available tool schemas: "+schemas,restrictions,...(this.reviewedGuidance.length ? ["Reviewed operating guidance (owner-approved, applies to this business): "+this.reviewedGuidance.join(" | ")] : [])].join("\n"),language);
   }
 
   async onClose(_connection: Connection, _code: number, _reason: string, _wasClean: boolean) {
@@ -1696,7 +1842,8 @@ export class MizanVoiceAgent extends Agent<Env> {
     } catch {
       console.warn("Direct call settlement failed; attempting durable queue recovery");
     }
-    const observeLearning = observesTenant(this.env, this.tenantSlug);
+    const learningPolicy = await resolveLearningPolicy(this.env, this.tenantSlug);
+    const observeLearning = learningPolicy.observation;
     await pendingClose;
 
     if (hasAssistantTurn && !this.cellularGateway) {
@@ -1738,7 +1885,7 @@ export class MizanVoiceAgent extends Agent<Env> {
           .bind(this.sessionId,this.tenantSlug,JSON.stringify(storedEvaluation));
         if (observeLearning) {
           try {
-            const job = await stageLearningObservation(this.env,evaluationWrite,this.tenantSlug,this.sessionId,evaluation);
+            const job = await stageLearningObservation(this.env,evaluationWrite,this.tenantSlug,this.sessionId,evaluation,learningPolicy);
             if (job) this.ctx.waitUntil(this.env.BACKGROUND_QUEUE.send(job).catch(() => {
               console.warn("Learning job pending scheduled recovery");
             }));

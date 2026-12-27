@@ -561,3 +561,36 @@ body[data-tour-context="call"] .call-controls .mute-button,body[data-tour-contex
 @media (max-width: 520px) {
   .vp { padding-block-end: max(20px, env(safe-area-inset-bottom)); }
 }
+
+/* Text alternatives and recovery surfaces on the call page. The call flow is
+   unchanged: these show what the call already knows, in text. */
+.call-transcript {
+  inline-size: 100%; max-inline-size: 620px; margin: 8px auto 12px;
+  text-align: start; padding: 10px 12px; border-radius: 12px;
+  background: rgba(0, 24, 46, .35); border: 1px solid rgba(172, 201, 238, .22);
+}
+.transcript-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.transcript-head h2 { margin: 0; font-size: 14px; color: #d1e4ff; }
+.transcript-log {
+  list-style: none; margin: 8px 0 0; padding: 0; max-block-size: 220px;
+  overflow: auto; display: grid; gap: 6px;
+}
+.transcript-entry { display: grid; gap: 2px; font-size: 13px; line-height: 1.7; color: #e8f1ff; }
+.transcript-who { font-weight: 700; color: #9af0ff; }
+.transcript-entry.caller .transcript-who { color: #ffda98; }
+.transcript-text { overflow-wrap: anywhere; }
+.text-fallback { inline-size: 100%; max-inline-size: 620px; margin: 0 auto 12px; color: #d1e4ff; text-align: start; }
+.text-fallback summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; }
+.text-fallback label { display: block; margin-block: 6px; font-size: 13px; }
+.text-turn-row { display: flex; gap: 8px; }
+.text-turn-row input {
+  flex: 1; min-inline-size: 0; min-block-size: 44px; border-radius: 9px;
+  border: 1px solid rgba(172, 201, 238, .34); background: rgba(0, 24, 46, .53);
+  color: #f7f9ff; padding: 10px; font: inherit;
+}
+.text-turn-row button {
+  min-block-size: 44px; padding: 0 16px; border-radius: 9px;
+  border: 1px solid #7ce8f3; background: #087e8b; color: #fff; font: inherit; cursor: pointer;
+}
+.text-fallback .sub { margin: 6px 0 0; font-size: 12px; color: #acc9ee; }
+#continueTextBtn { min-block-size: 44px; margin-block: 8px; }

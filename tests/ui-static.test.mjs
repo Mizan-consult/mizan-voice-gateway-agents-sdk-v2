@@ -177,3 +177,38 @@ test('new workspace bilingual strings have both Arabic and English entries', () 
     assert.notEqual(values[1], values[2], key + ' should be translated, not duplicated');
   }
 });
+
+// --- Voice call page (generated in src/index.ts, styled by voice.css) ---
+
+test('the voice call page has announced state, a text alternative and recovery controls', () => {
+  const source = readFileSync(root + 'src/index.ts', 'utf8');
+  // State is announced, never conveyed by colour or the waveform alone.
+  assert.match(source, /id="call-phase" aria-live="polite"/u);
+  assert.match(source, /id="call-result" role="status"/u);
+  assert.match(source, /id="status" role="status"/u);
+  assert.match(source, /id="callBtn"[^>]*aria-describedby="status"[^>]*aria-busy/u);
+  // A bounded live transcript and a typed turn are alternatives to speaking.
+  assert.match(source, /id="transcriptLog" role="log" aria-live="polite"/u);
+  assert.match(source, /id="textTurnForm"/u);
+  assert.match(source, /<label for="textTurn">/u);
+  assert.match(readFileSync(root + 'src/agent.ts', 'utf8'), /control\.type === "text"/u, 'the agent accepts typed turns');
+  // Interruption, termination and retry are real, labelled controls.
+  assert.match(source, /id="callControls" role="group" aria-label=/u);
+  assert.match(source, /id="interruptBtn"[^>]*aria-keyshortcuts="Escape"/u);
+  assert.match(source, /id="muteBtn"[^>]*aria-pressed="false"/u);
+  assert.match(source, /id="retryBtn"/u);
+  assert.match(source, /id="continueTextBtn"/u);
+  assert.match(source, /id="timer" role="timer" aria-live="off"/u);
+  // Consent is explicit and recorded before the call is admitted.
+  assert.match(source, /id="voice-privacy-ack"/u);
+  assert.match(source, /privacy_ack:document\.getElementById\('voice-privacy-ack'\)\.checked/u);
+  assert.match(source, /id="private-contact" aria-labelledby="private-contact-title"/u);
+});
+
+test('voice.css keeps visible focus, reduced motion and 44px targets', () => {
+  const css = readFileSync(root + 'public/css/voice.css', 'utf8');
+  assert.match(css, /:focus-visible/u);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:reduce\)/u);
+  assert.match(css, /min-block-size: 44px/u);
+  assert.match(css, /\.transcript-log[\s\S]*?overflow: auto/u);
+});

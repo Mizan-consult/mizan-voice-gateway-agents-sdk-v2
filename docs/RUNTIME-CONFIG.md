@@ -44,7 +44,8 @@ unbound role is blocked instead of silently failing.
 
 The `VOICE_METRICS` Analytics Engine block in `wrangler.toml` stays commented out
 until the account entitlement exists; the application treats it as optional.
-`ELEVENLABS_TTS_ENABLED = "false"` and `SMART_TURN_MODE = "off"` are deliberate.
+`SMART_TURN_MODE = "off"` is deliberate. Production voice priority is
+ElevenLabs, then Google, then Gradium.
 
 ## Complete environment inventory
 
@@ -80,8 +81,8 @@ configuration).
 | `DEEPGRAM_LANGUAGE`, `DEEPGRAM_MODEL` | optional | STT language/model overrides |
 | `GOOGLE_TTS_API_KEY` | Google TTS path | Gemini speech synthesis |
 | `GOOGLE_TTS_VOICE`, `GOOGLE_TTS_STREAM_MODEL` | optional | voice/model overrides |
-| `ELEVENLABS_TTS_KEY` / `ELEVENLABS_API_KEY`, `ELEVENLABS_TTS_ENABLED` | optional | ElevenLabs path (disabled in production) |
-| `TTS_PROVIDER`, `TTS_FALLBACK_PROVIDER`, `TTS_STREAM_ONLY`, `VOICE_STREAM_FIRST_SENTENCE` | optional | TTS selection and streaming behavior |
+| `ELEVENLABS_TTS_KEY` / `ELEVENLABS_API_KEY`, `ELEVENLABS_TTS_ENABLED`, `ELEVENLABS_MODEL` | optional | ElevenLabs path (first in production); `ELEVENLABS_MODEL` picks the streaming model (default `eleven_v4`; `eleven_v4_turbo` uses the dialogue WebSocket) |
+| `TTS_PROVIDER`, `TTS_FALLBACK_PROVIDER`, `TTS_STREAM_ONLY`, `VOICE_STREAM_FIRST_SENTENCE` | optional | TTS selection and streaming behavior (`elevenlabs` then `google` fallback in production, Gradium third) |
 | `GOOGLE_CHIRP_URL`, `MIZAN_CHIRP_TOKEN` | optional | separate Chirp 3 service |
 | `KEMETONE_API_KEY` | optional | Kemetone voice provider |
 

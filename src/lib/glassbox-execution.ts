@@ -494,6 +494,8 @@ function integrationActionState(state: string, externalId: string | null): TaskS
         : { status: 'uncertain', outcome: 'receipt_missing', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
     case 'failed': return { status: 'failed', outcome: 'execution_failed', recovery: 'retryable', evidence: 'complete', receipt: 'none' };
     case 'uncertain': return { status: 'uncertain', outcome: 'reconciliation_required', recovery: 'manual_review', evidence: 'partial', receipt: 'unverified' };
+    case 'cancelled': return { status: 'cancelled', outcome: 'execution_cancelled', recovery: 'terminal', evidence: 'complete', receipt: 'none' };
+    case 'refunded': return { status: 'cancelled', outcome: 'execution_refunded', recovery: 'terminal', evidence: 'complete', receipt: 'unverified' };
     default: return { status: 'unknown', outcome: 'unknown_state', recovery: 'unknown', evidence: 'partial', receipt: 'unavailable' };
   }
 }

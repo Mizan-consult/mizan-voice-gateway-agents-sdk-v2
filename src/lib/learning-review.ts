@@ -1,5 +1,6 @@
 import type { SessionUser } from './auth';
 import { InputError } from './request-validation';
+import { resolveLearningPolicy } from './learning-policy';
 
 export const learningReviewKeyPath = '(?:/([a-z0-9-]{1,48})/([a-f0-9]{64}))?';
 
@@ -46,8 +47,10 @@ export async function learningReviewApi(
 ):Promise<Response> {
   try {
     if(!key && request.method==='GET'){
-      const rows=await db.prepare(candidateSelect + `ORDER BY coalesce(r.state,'pending')='pending' DESC,c.last_seen_at DESC,c.fingerprint LIMIT 50`)
-        .bind(tenant).all<ReviewCandidate>();
+      // A suggestion appears only after enough evidence; the tenant policy owns the bar.
+      const policy=await resolveLearningPolicy({DB:db},tenant);
+      const rows=await db.prepare(candidateSelect + `AND c.evidence_count>=? ORDER BY coalesce(r.state,'pending')='pending' DESC,c.last_seen_at DESC,c.fingerprint LIMIT 50`)
+        .bind(tenant,policy.minEvidence).all<ReviewCandidate>();
       return response({candidates:rows.results});
     }
     if(!key || !['GET','PATCH'].includes(request.method)){

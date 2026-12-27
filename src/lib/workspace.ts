@@ -279,7 +279,13 @@ async function readExecution(db: D1Database, tenant: string, kind: WorkspaceKind
 
 async function workspaceExecution(env: WorkspaceEnv, user: SessionUser, url: URL, id: string) {
   assertParams(url, []);
-  const parsed = parseWorkspaceId(id);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(id);
+  } catch {
+    throw new InputError("Invalid execution id", 400);
+  }
+  const parsed = parseWorkspaceId(decoded);
   if (!parsed) throw new InputError("Invalid execution id", 400);
   const now = Math.floor(Date.now() / 1000);
   let result: DetailResult;
@@ -310,7 +316,11 @@ export async function workspaceApi(request: Request, env: WorkspaceEnv, user: Se
   const path = url.pathname;
   try {
     if (request.method !== "GET") throw new InputError("Method not allowed", 405);
-    if (!await workspaceMember(env.DB, user)) return json({ contract: WORKSPACE_CONTRACT, error: "Forbidden" }, 403);
+    if (!await workspaceMember(env.DB, user)) return json({
+      contract: WORKSPACE_CONTRACT,
+      error: "Forbidden",
+      reason: "الحساب غير مفعّل في هذه المنشأة أو المنشأة غير متاحة الآن. سجّل الدخول بحساب المنشأة أو تواصل مع مسؤولها.",
+    }, 403);
     if (path === "/api/client/workspace") {
       assertParams(url, []);
       return json(await workspaceSummary(env, user));

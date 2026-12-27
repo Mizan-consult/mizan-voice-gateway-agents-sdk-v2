@@ -61,3 +61,18 @@ test('a turn from another tenant cannot attach to this session', async () => {
   const count = db.prepare('SELECT COUNT(*) AS n FROM call_turns').get().n;
   assert.equal(count, 0);
 });
+
+test('usage is billed to the tenant that owns the session, not the message tenant', async () => {
+  const {db, env} = setup();
+  db.exec("INSERT INTO tenants(slug,name,status) VALUES('beta','Beta','active')");
+  await processBackgroundMessage(
+    {type: 'record_usage', tenantSlug: 'beta', sessionId: 'call-1', occurredAt: 1000}, env);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM tenant_usage WHERE tenant_slug='beta'").get().n, 0);
+  await processBackgroundMessage(
+    {type: 'record_usage', tenantSlug: 'alpha', sessionId: 'call-1', occurredAt: 1000}, env);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM tenant_usage WHERE tenant_slug='alpha'").get().n, 1);
+  // An unknown session never creates usage for the named tenant.
+  await processBackgroundMessage(
+    {type: 'record_usage', tenantSlug: 'beta', sessionId: 'ghost', occurredAt: 1000}, env);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM tenant_usage WHERE tenant_slug='beta'").get().n, 0);
+});
