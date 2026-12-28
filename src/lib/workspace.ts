@@ -319,7 +319,7 @@ export async function workspaceApi(request: Request, env: WorkspaceEnv, user: Se
     if (!await workspaceMember(env.DB, user)) return json({
       contract: WORKSPACE_CONTRACT,
       error: "Forbidden",
-      reason: "الحساب غير مفعّل في هذه المنشأة أو المنشأة غير متاحة الآن. سجّل الدخول بحساب المنشأة أو تواصل مع مسؤولها.",
+      reason: "حسابك لا يملك الوصول لمساحة العمل دي؛ سجّل بحساب مخوّل أو تواصل مع مسؤولها.",
     }, 403);
     if (path === "/api/client/workspace") {
       assertParams(url, []);

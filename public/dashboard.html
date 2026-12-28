@@ -26,11 +26,11 @@
       <div class="nv-divider">إدارة العملاء والعمليات</div>
       <a class="nv" data-page="tenants" href="#page-tenants" onclick="showPage('tenants', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4"></path></svg>
-        المنشآت والعملاء
+        مساحات العمل والعملاء
       </a>
       <a class="nv" data-page="new-tenant" href="#page-new-tenant" onclick="showPage('new-tenant', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg>
-        إنشاء مساعد لمنشأة
+        إنشاء مساحة عمل
       </a>
       <a class="nv" data-page="guards" href="#page-guards" onclick="showPage('guards', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
@@ -43,10 +43,10 @@
       <a class="nv" data-page="quotes" href="#page-quotes" onclick="showPage('quotes',this); return false">طلبات عروض الأسعار <span id="quotes-new-count" class="bd wip" hidden></span></a>
       <a class="nv" href="/company.html">تشغيل الفريق وفيسبوك</a>
       <a class="nv" href="/learning?mode=admin">اقتراحات التعلّم</a>
-      <div class="nv-divider">بوابة المنشأة</div>
+      <div class="nv-divider">مساحة العمل</div>
       <a class="nv" href="/client">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>
-        معاينة بوابة العميل
+        معاينة مساحة العمل
       </a>
       <a class="nv" href="/api/admin/glassbox/workspace">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2.5-7 4 14 2.5-7h5"></path></svg>
@@ -55,7 +55,7 @@
     </nav>
     <div class="sbf">
       <b>لوحة المدير العام</b>
-      إدارة المنشآت في كافة القطاعات والأعمال.<br>
+      إدارة مساحات العمل والأنشطة.<br>
       <a href="/login" style="display:inline-block;margin-top:6px">تبديل الحساب ←</a>
     </div>
   </aside>
@@ -67,16 +67,16 @@
       <button type="button" class="ib" id="workspace-theme" aria-label="تبديل المظهر الداكن والفاتح" aria-pressed="false">☾</button>
       <form class="sr" onsubmit="event.preventDefault();showPage('search');document.getElementById('adm-search-q').value=this.querySelector('input').value;runAdminSearch()">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-        <input type="search" aria-label="بحث الإدارة" placeholder="ابحث عن منشأة">
+        <input type="search" aria-label="بحث الإدارة" placeholder="ابحث عن مساحة عمل">
       </form>
       <div class="sp"></div>
       <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('admin')">🎯 جولة تعريفية للمدير</button>
-      <button class="cta" onclick="showPage('new-tenant')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg>إضافة منشأة جديدة</button>
+      <button class="cta" onclick="showPage('new-tenant')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg>إضافة مساحة عمل جديدة</button>
       <div class="us"><div class="av" id="avatar">م</div><div><b>مدير النظام</b><span>Super Admin</span></div></div>
     </header>
 
     <main class="ct" id="main-content" tabindex="-1">
-      <div id="page-quotes" class="page" hidden><div class="hd"><div><h1>طلبات عروض الأسعار المجانية</h1><p>بيانات التواصل متاحة للمدير العام فقط.</p></div><button id="refresh-quotes" class="btn" type="button">تحديث</button></div><label for="quote-status-filter">الحالة</label><select id="quote-status-filter"><option value="">كل الحالات</option><option value="new">جديد</option><option value="contacting">جارٍ التواصل</option><option value="closed">مغلق</option></select><p id="quotes-status" role="status"></p><div style="overflow-x:auto"><table><thead><tr><th>التاريخ</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>المنشأة</th><th>الخدمة</th><th>الطلب</th><th>الحالة</th></tr></thead><tbody id="quote-requests-body"></tbody></table></div></div>
+      <div id="page-quotes" class="page" hidden><div class="hd"><div><h1>طلبات عروض الأسعار المجانية</h1><p>بيانات التواصل متاحة للمدير العام فقط.</p></div><button id="refresh-quotes" class="btn" type="button">تحديث</button></div><label for="quote-status-filter">الحالة</label><select id="quote-status-filter"><option value="">كل الحالات</option><option value="new">جديد</option><option value="contacting">جارٍ التواصل</option><option value="closed">مغلق</option></select><p id="quotes-status" role="status"></p><div style="overflow-x:auto"><table><thead><tr><th>التاريخ</th><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>مساحة العمل / النشاط</th><th>الخدمة</th><th>الطلب</th><th>الحالة</th></tr></thead><tbody id="quote-requests-body"></tbody></table></div></div>
       <section id="page-analytics" class="page" hidden>
         <div class="hd"><div><h1 tabindex="-1">تحليلات ميزان</h1><p>الإيرادات والنمو وتكلفة التشغيل ومصادر البيانات.</p></div><div class="workspace-controls"><div class="workspace-period" role="group" aria-label="فترة التحليلات"><button type="button" data-analytics-period="7d" aria-pressed="true">٧ أيام</button><button type="button" data-analytics-period="30d" aria-pressed="false">٣٠ يومًا</button><button type="button" data-analytics-period="90d" aria-pressed="false">٩٠ يومًا</button></div><button id="workspace-refresh" type="button">تحديث</button></div></div>
         <div id="workspace-analytics" class="workspace-analytics">
@@ -87,19 +87,19 @@
           <div class="workspace-charts equal"><section class="card workspace-chart"><h3>استخدام النماذج (Langfuse)</h3><div id="workspace-models" class="workspace-breakdown"></div></section><section class="card workspace-chart"><h3>حالة قنوات الرسائل</h3><p class="workspace-note">الحالة المحفوظة في ميزان، وليست اختبار اتصال مباشر.</p><div id="workspace-channels" class="workspace-breakdown"></div></section></div>
           <section class="card workspace-chart"><h3>عمليات Zoho المعلقة</h3><div id="workspace-zoho" class="workspace-breakdown"></div></section>
           <section class="card"><h3>حالة مصادر البيانات</h3><p class="workspace-note">المصدر المتاح لا يعني أن كل بياناته مكتملة.</p><div id="workspace-sources" class="workspace-sources-grid"></div></section>
-          <div class="card"><h3>إدارة ومتابعة</h3><div class="workspace-controls"><button type="button" onclick="showPage('tenants')">المنشآت</button><button type="button" onclick="showPage('quotes')">عروض الأسعار</button><button type="button" onclick="showPage('overview')">نظرة تشغيلية</button></div></div>
+          <div class="card"><h3>إدارة ومتابعة</h3><div class="workspace-controls"><button type="button" onclick="showPage('tenants')">مساحات العمل</button><button type="button" onclick="showPage('quotes')">عروض الأسعار</button><button type="button" onclick="showPage('overview')">نظرة تشغيلية</button></div></div>
         </div>
       </section>
       <!-- 1. OVERVIEW -->
       <div id="page-overview" class="page active">
         <div class="hd">
-          <div><h1>لوحة المدير العام</h1><p>إدارة المنشآت والشركات في مختلف المجالات والإحصائيات الشاملة للمنصة</p></div>
+          <div><h1>لوحة المدير العام</h1><p>إدارة مساحات العمل والإحصائيات الشاملة للمنصة</p></div>
           <span class="bd" role="status" id="overview-state">جاري تحميل البيانات…</span>
         </div>
         <div class="workspace-controls" style="margin-bottom:14px"><button type="button" class="btn o" onclick="showPage('analytics')">فتح تحليلات الإيرادات والنمو ←</button></div>
         <div class="g4" id="kpi-grid">
           <div class="card">
-            <div class="kh"><span class="kl">المنشآت النشطة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 21h18M5 21V7l7-4 7 4v14"></path></svg></span></div>
+            <div class="kh"><span class="kl">مساحات العمل النشطة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 21h18M5 21V7l7-4 7 4v14"></path></svg></span></div>
             <div class="kv" id="adm-active">—</div>
           </div>
           <div class="card">
@@ -118,9 +118,9 @@
 
         <div class="g2">
           <div class="card">
-            <div class="ch"><div><h3>أحدث المكالمات عبر جميع المنشآت</h3><p>مراقبة حية للمكالمات في مختلف القطاعات</p></div></div>
+            <div class="ch"><div><h3>أحدث المكالمات عبر جميع مساحات العمل</h3><p>مراقبة حية للمكالمات في مختلف المجالات</p></div></div>
             <table>
-              <thead><tr><th>التاريخ والوقت</th><th>المنشأة</th><th>الموضوع / القسم</th><th>النتيجة</th><th>المدة</th></tr></thead>
+              <thead><tr><th>التاريخ والوقت</th><th>مساحة العمل</th><th>الموضوع / القسم</th><th>النتيجة</th><th>المدة</th></tr></thead>
               <tbody id="calls-table"></tbody>
             </table>
           </div>
@@ -134,16 +134,16 @@
       <!-- 2. TENANTS MANAGEMENT -->
       <div id="page-tenants" class="page" hidden>
         <div class="hd">
-          <div><h1>إدارة المنشآت والعملاء</h1><p>كل منشأة أو شركة لها رابط مكالمة خاص (/c/slug) وإعدادات قطاع مستقلة</p></div>
-          <button class="btn" onclick="showPage('new-tenant')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg> إضافة منشأة</button>
+          <div><h1>إدارة مساحات العمل والعملاء</h1><p>لكل مساحة عمل رابط مكالمة خاص (/c/slug) وإعدادات نشاط مستقلة</p></div>
+          <button class="btn" onclick="showPage('new-tenant')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg> إضافة مساحة عمل</button>
         </div>
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:12px">
-            <div><h3>قائمة المنشآت المشتركة</h3><p class="sub">الشركات والمكاتب والمؤسسات في مختلف القطاعات</p></div>
-            <div style="width:260px"><input id="tenant-query" type="search" aria-label="بحث المنشآت" oninput="renderTenants()" placeholder="ابحث عن منشأة أو قطاع"></div>
+            <div><h3>قائمة مساحات العمل</h3><p class="sub">للأفراد والأنشطة والفرق في مختلف المجالات</p></div>
+            <div style="width:260px"><input id="tenant-query" type="search" aria-label="بحث مساحات العمل" oninput="renderTenants()" placeholder="ابحث عن مساحة عمل أو مجال"></div>
           </div>
           <table>
-            <thead><tr><th>اسم المنشأة</th><th>الرابط المخصص</th><th>المجال / القطاع</th><th>الباقة</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+            <thead><tr><th>اسم مساحة العمل</th><th>الرابط المخصص</th><th>مجال النشاط</th><th>الباقة</th><th>الحالة</th><th>الإجراء</th></tr></thead>
             <tbody id="tenants-table"></tbody>
           </table>
         </div>
@@ -151,12 +151,12 @@
 
       <!-- 3. CREATE NEW TENANT -->
       <div id="page-new-tenant" class="page" hidden>
-        <div class="hd"><div><h1>إنشاء مساعد صوتي لمنشأة جديدة</h1><p>إعداد فوري للمنشأة وتوليد رابط المكالمة المخصص خلال ثوانٍ</p></div></div>
+        <div class="hd"><div><h1>إنشاء مساحة عمل ومساعد صوتي</h1><p>إعداد فوري لمساحة العمل وتوليد رابط المكالمة المخصص خلال ثوانٍ</p></div></div>
         <div class="card" style="max-width:660px">
-          <div class="fld"><label class="l">اسم المنشأة أو الشركة</label><input id="nt-name" type="text" placeholder="مثال: مجموعة النور للأعمال والاستشارات"></div>
+          <div class="fld"><label class="l">اسم مساحة العمل أو النشاط</label><input id="nt-name" type="text" placeholder="مثال: مساحة عمل ميزان"></div>
           <div class="fld"><label class="l">المعرّف الفريد للرابط (Slug)</label><input id="nt-slug" type="text" placeholder="al-nour-group" dir="ltr"></div>
           <div class="fld">
-            <label class="l">مجال نشاط المنشأة (Industry)</label>
+            <label class="l">مجال نشاط مساحة العمل (Industry)</label>
             <select id="nt-industry">
               <option value="general">عام / شركات وأعمال</option>
               <option value="customer_service">خدمة عملاء ومراكز اتصال</option>
@@ -170,18 +170,18 @@
               <option value="healthcare">رعاية صحية ومراكز متخصصة</option>
             </select>
           </div>
-          <div class="fld"><input type="hidden" id="nt-prompt" value=""><p class="sub">أضف معلومات المنشأة من قاعدة المعرفة بعد الإنشاء.</p></div>
-          <button class="btn" style="width:100%;justify-content:center" onclick="createTenant()">إنشاء المنشأة وتفعيل الرابط</button>
+          <div class="fld"><input type="hidden" id="nt-prompt" value=""><p class="sub">أضف معلومات مساحة العمل من قاعدة المعرفة بعد الإنشاء.</p></div>
+          <button class="btn" style="width:100%;justify-content:center" onclick="createTenant()">إنشاء مساحة العمل وتفعيل الرابط</button>
         </div>
       </div>
 
       <!-- 4. GLOBAL IDENTITY & INDUSTRY GUARDS -->
       <div id="page-guards" class="page" hidden>
-        <div class="hd"><div><h1>شخصية ميزان</h1><p>الشخصية ثابتة في الكود؛ معلومات ومهام كل منشأة في إعداداتها الخاصة</p></div></div>
+        <div class="hd"><div><h1>شخصية ميزان</h1><p>الشخصية ثابتة في الكود؛ معلومات ومهام كل مساحة عمل في إعداداتها الخاصة</p></div></div>
         <div class="g2">
           <div class="card">
             <h3>الشخصية العامة ثابتة في الكود</h3>
-            <p class="sub" style="margin-bottom:16px">النص القديم محفوظ للتوافق فقط، ولا يُرسل للنموذج. خصّص معلومات النشاط ومهامه من إعدادات المنشأة.</p>
+            <p class="sub" style="margin-bottom:16px">النص القديم محفوظ للتوافق فقط، ولا يُرسل للنموذج. خصّص معلومات النشاط ومهامه من إعدادات مساحة العمل.</p>
             <div class="fld">
               <label class="l">النص العام القديم — للعرض فقط</label>
               <textarea readonly aria-readonly="true" id="global-prompt-input" style="min-height:130px">أنت ميزان، المساعد الصوتي المصري العام. تتحدث باللهجة المصرية بأسلوب ودود ومهني ومحترم. أنت مساعد عام يتكيف مع أي نشاط تجاري أو خدمي.</textarea>
@@ -199,12 +199,12 @@
       <!-- 5. Internal text search over tenant names and calls -->
       <div id="page-search" class="page" hidden>
         <div class="hd">
-          <div><h1>محرك البحث الداخلي الشامل</h1><p>بحث نصي في المنشآت وسجلات المكالمات</p></div>
+          <div><h1>محرك البحث الداخلي الشامل</h1><p>بحث نصي في مساحات العمل وسجلات المكالمات</p></div>
           <span class="bd bl">بحث نصي متاح</span>
         </div>
         <div class="card">
           <div style="display:flex;gap:12px;flex-wrap:wrap">
-            <div style="flex:1;min-width:260px"><input id="adm-search-q" type="search" placeholder="ابحث في بيانات المنشآت، السجلات، أو الفهارس الداخلية..."></div>
+            <div style="flex:1;min-width:260px"><input id="adm-search-q" type="search" placeholder="ابحث في بيانات مساحات العمل، السجلات، أو الفهارس الداخلية..."></div>
             <button class="btn" onclick="runAdminSearch()">بحث داخلي</button>
           </div>
         </div>
@@ -213,7 +213,7 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
           </div>
           <h3 id="adm-search-status">منطقة نتائج محرك البحث الداخلي</h3>
-          <p class="sub" style="max-width:480px;margin-top:8px">اكتب اسم منشأة أو موضوع مكالمة للبحث النصي في البيانات الموجودة.</p>
+          <p class="sub" style="max-width:480px;margin-top:8px">اكتب اسم مساحة عمل أو موضوع مكالمة للبحث النصي في البيانات الموجودة.</p>
         </div>
       </div>
     </main>
@@ -327,7 +327,7 @@ async function loadTenants() {
     tenantRows = data.tenants || [];
     renderTenants();
   } catch {
-    document.getElementById('tenants-table').innerHTML = '<tr><td colspan="6" class="sub">تعذر تحميل المنشآت.</td></tr>';
+    document.getElementById('tenants-table').innerHTML = '<tr><td colspan="6" class="sub">تعذر تحميل مساحات العمل.</td></tr>';
   }
 }
 function renderTenants() {
@@ -335,7 +335,7 @@ function renderTenants() {
     const tenants = tenantRows.filter(t => [t.name, t.slug, t.industry, INDUSTRY_LABELS[t.industry]].some(value => String(value ?? '').toLowerCase().includes(query)));
     const tbody = document.getElementById('tenants-table');
     if (!tenants.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="sub">لا توجد منشآت مطابقة.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="sub">لا توجد مساحات عمل مطابقة.</td></tr>';
       return;
     }
     tbody.innerHTML = tenants.map(t => {
@@ -357,7 +357,7 @@ async function createTenant() {
   const name = document.getElementById('nt-name').value.trim();
   const slug = document.getElementById('nt-slug').value.trim();
   const industry = document.getElementById('nt-industry').value;
-  const prompt = document.getElementById('nt-prompt').value.trim() || 'أنت مساعد صوتي عام للمنشأة.';
+  const prompt = document.getElementById('nt-prompt').value.trim() || 'أنت مساعد صوتي عام لمساحة العمل.';
   if (!name || !slug) return;
   try {
     const res = await fetch('/api/admin/tenants', {
@@ -367,13 +367,13 @@ async function createTenant() {
       body: JSON.stringify({ slug, name, industry, system_prompt: prompt }),
     });
     if (res.ok) {
-      showToast('تم إنشاء حساب المنشأة وتفعيل الرابط بنجاح');
+      showToast('تم إنشاء مساحة العمل وتفعيل الرابط بنجاح');
       showPage('tenants');
     } else {
-      showToast('تعذر إنشاء المنشأة. تحقق من المدخلات أو الصلاحيات.');
+      showToast('تعذر إنشاء مساحة العمل. تحقق من المدخلات أو الصلاحيات.');
     }
   } catch (err) {
-    showToast('تعذر الاتصال بالخادم لإنشاء المنشأة.');
+      showToast('تعذر الاتصال بالخادم لإنشاء مساحة العمل.');
   }
 }
 

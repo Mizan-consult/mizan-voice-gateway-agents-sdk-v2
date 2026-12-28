@@ -106,7 +106,7 @@ function renderDocument(tenantSlug: string, proposals: ProfileProposal[], now: D
   const at = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(now);
   const lines = [
     `# ${businessProfileLabel} المقترح`,
-    "المنشأة: " + tenantSlug + " — " + at + " (Africa/Cairo)",
+    "مساحة العمل: " + tenantSlug + " — " + at + " (Africa/Cairo)",
     "",
     "| الحقل | المسجل | المقترح |",
     "|---|---|---|",
@@ -152,7 +152,7 @@ async function readTask(env: ProfileEnv, tenantSlug: string, taskId: string) {
 export async function applyBusinessProfile(env: ProfileEnv, tenantSlug: string, taskId: string): Promise<ProfileApplyResult> {
   tenant(tenantSlug);
   const task = await readTask(env, tenantSlug, taskId);
-  if (!task || task.role !== "business-profile") return { ok: false, detail: "المهمة غير موجودة لهذه المنشأة.", applied: [] };
+  if (!task || task.role !== "business-profile") return { ok: false, detail: "المهمة غير موجودة لمساحة العمل دي.", applied: [] };
   if (task.state !== "approved") return { ok: false, detail: "الملف لا يُكتب قبل اعتماد المالك للمهمة.", applied: [] };
   const { values, overwrite } = parseProfileBrief(task.brief);
   const entries = Object.entries(values) as [ProfileField, string][];

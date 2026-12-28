@@ -126,7 +126,7 @@
   }
 
   const sourceLabels = {
-    tenant: ["صفحة المنشأة", "Business page"],
+    tenant: ["صفحة النشاط", "Workspace page"],
     live: ["من حسابك (مباشر)", "Live from your account"],
     manual: ["رابط محفوظ هنا", "Saved on this device"],
   };
@@ -318,7 +318,7 @@
         headers: { Accept: "application/json" },
       });
       if (res.status === 401 || res.status === 403) {
-        feedback(ts(`هذه الصفحة تحتاج تسجيل الدخول (HTTP ${res.status}) لجلب رابط حسابك. سجّل الدخول ثم أعد المحاولة، أو الصق رابط منشأتك بالأسفل.`, `This page needs sign-in (HTTP ${res.status}) to fetch your account link. Sign in and retry, or paste your business link below.`), "warn");
+        feedback(ts(`هذه الصفحة تحتاج تسجيل الدخول (HTTP ${res.status}) لجلب رابط حسابك. سجّل الدخول ثم أعد المحاولة، أو الصق رابط مساحة عملك بالأسفل.`, `This page needs sign-in (HTTP ${res.status}) to fetch your account link. Sign in and retry, or paste your workspace link below.`), "warn");
         return;
       }
       if (!res.ok) {
@@ -332,13 +332,13 @@
       }
       const slug = slugFromUrl(data?.call_url);
       if (!slug) {
-        feedback(ts("لم يُرجع الخادم رابط منشأة صالحًا.", "The server did not return a valid business link."), "err");
+        feedback(ts("لم يُرجع الخادم رابط مساحة عمل صالحًا.", "The server did not return a valid workspace link."), "err");
         return;
       }
       state.social = data.social && typeof data.social === "object" ? data.social : null;
       const liveName = typeof data.tenant_name === "string" && data.tenant_name.trim() ? data.tenant_name.trim() : state.tenantName;
       applyCastSlug(slug, "live", liveName);
-      feedback(ts(`تم جلب رابط منشأتك (${data.tenant_name || slug}) وتحديث الصفحة.`, `Fetched your business link${data.tenant_name ? ` (${data.tenant_name})` : ""} and updated the page.`), "ok");
+      feedback(ts(`تم جلب رابط مساحة عملك (${data.tenant_name || slug}) وتحديث الصفحة.`, `Fetched your workspace link${data.tenant_name ? ` (${data.tenant_name})` : ""} and updated the page.`), "ok");
     } catch {
       feedback(ts("تعذّر الوصول إلى /api/client/share-links.", "Could not reach /api/client/share-links."), "err");
     } finally {
@@ -409,7 +409,7 @@
     const input = $("customSlugInput");
     const raw = input?.value?.trim() || "";
     if (!applyCastSlug(raw, "manual")) {
-      feedback(ts("أدخل معرّف منشأة (مثل mizan-hq) أو رابطًا ينتهي بـ /c/<slug>.", "Enter a tenant slug (like mizan-hq) or a link ending in /c/<slug>."), "err");
+      feedback(ts("أدخل معرّف مساحة عمل (مثل mizan-hq) أو رابطًا ينتهي بـ /c/<slug>.", "Enter a workspace slug (like mizan-hq) or a link ending in /c/<slug>."), "err");
       return;
     }
     feedback(ts("تم تحديث الرابط ورمز QR والزر الرئيسي.", "Updated the link, QR code, and main call button."), "ok");

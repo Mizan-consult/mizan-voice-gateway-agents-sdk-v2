@@ -136,7 +136,7 @@ export async function whatsappWebhook(req: Request, env: WhatsAppEnv,
 }
 
 export async function whatsappInbox(env: WhatsAppEnv, slug: string) {
-  if (slug !== env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID) return json({error:'رقم الاختبار غير مربوط بهذه المنشأة'},409);
+  if (slug !== env.WHATSAPP_TENANT || !env.WHATSAPP_PHONE_ID) return json({error:'رقم الاختبار غير مربوط بمساحة العمل دي'},409);
   const rows = await env.DB.prepare(`SELECT m.mid,m.received_ms,m.message_enc,m.reply_enc,m.state,m.delivery_id
     FROM whatsapp_inbox m
     WHERE m.tenant_slug=? AND phone_id=? ORDER BY received_ms DESC LIMIT 50`).bind(slug,env.WHATSAPP_PHONE_ID).all<InboxRow>();

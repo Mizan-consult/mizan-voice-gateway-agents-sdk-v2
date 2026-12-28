@@ -1132,16 +1132,57 @@ export async function decidePayrollRun(
     return fail("invalid_decision", "الدفع مش من المهارة: ده اعتماد تانٍ منفصل عبر بوابة R4.");
   }
   if (!env.DB) return fail("not_found", "D1 غير متاح.");
-  const current = await env.DB.prepare(`SELECT state FROM payroll_runs WHERE id=? AND tenant_slug=?`)
-    .bind(runId, tenantSlug).first<{ state: PayrollRunState }>();
+  const current = await env.DB.prepare(`SELECT state,period_start,period_end,pay_date,rate_table_version,run_json
+    FROM payroll_runs WHERE id=? AND tenant_slug=?`)
+    .bind(runId, tenantSlug).first<{
+      state: PayrollRunState;
+      period_start: string;
+      period_end: string;
+      pay_date: string;
+      rate_table_version: string;
+      run_json: string;
+    }>();
   if (!current) return fail("not_found", "مفيش كشف بهذا المعرّف لهذه المنشأة.");
   if (current.state !== "pending_approval") return fail("conflict", `حالة الكشف ${current.state} وليست بانتظار الاعتماد.`);
+  if (decision === "approve") {
+    let stored: Partial<PayrollRun>;
+    try {
+      stored = JSON.parse(current.run_json) as Partial<PayrollRun>;
+    } catch {
+      return fail("conflict", "محتوى الكشف المحفوظ غير صالح للاعتماد.");
+    }
+    const flags = Array.isArray(stored.flags) ? stored.flags : [];
+    const lines = Array.isArray(stored.lines) ? stored.lines : [];
+    const consistent = stored.runId === runId
+      && stored.tenantSlug === tenantSlug
+      && stored.rateTableVersion === current.rate_table_version
+      && stored.period?.start === current.period_start
+      && stored.period?.end === current.period_end
+      && stored.period?.payDate === current.pay_date
+      && stored.approvable === true
+      && lines.length > 0
+      && !flags.some(flag => flag?.severity === "blocking")
+      && lines.every(line => {
+        if (!line || line.readyForApproval !== true || !Array.isArray(line.flags) || line.flags.some(flag => flag?.severity === "blocking")) return false;
+        if (typeof line.netMinor !== "number" || !Number.isFinite(line.netMinor)) return false;
+        const values = [line.grossMinor, line.employeeSiMinor, line.taxMinor, line.ruleDeductionsMinor, line.otherDeductionsMinor];
+        if (values.some(value => typeof value !== "number" || !Number.isFinite(value))) return false;
+        return line.grossMinor! - line.employeeSiMinor! - line.taxMinor! - line.ruleDeductionsMinor! - line.otherDeductionsMinor! === line.netMinor;
+      })
+      && stored.totals?.employees === lines.length
+      && stored.totals?.readyForApproval === lines.length
+      && stored.totals?.unavailableNetCount === 0;
+    if (!consistent) return fail("conflict", "الكشف فيه بيانات ناقصة أو مانع حساب؛ مينفعش يتعتمد.");
+  }
   const nextState: PayrollRunState = decision === "approve" ? "approved" : "rejected";
-  await env.DB.prepare(`UPDATE payroll_runs SET state=?,decided_by=?,decided_at=?,decision_note=?
-    WHERE id=? AND tenant_slug=? AND state='pending_approval'`)
+  const changed = await env.DB.prepare(`UPDATE payroll_runs SET state=?,decided_by=?,decided_at=?,decision_note=?
+    WHERE id=? AND tenant_slug=? AND state='pending_approval' AND run_json=?`)
     .bind(nextState, actor.trim(), Math.floor(Date.now() / 1000),
-      note ? String(note).slice(0, 500) : null, runId, tenantSlug)
+      note ? String(note).slice(0, 500) : null, runId, tenantSlug, current.run_json)
     .run();
+  if ((changed.meta?.changes ?? 0) < 1) {
+    return fail("conflict", "الكشف اتغيّر قبل اعتماد القرار؛ أعد القراءة وحاول تاني.");
+  }
   const saved = await env.DB.prepare(`SELECT state,decided_by FROM payroll_runs WHERE id=? AND tenant_slug=?`)
     .bind(runId, tenantSlug).first<{ state: PayrollRunState; decided_by: string | null }>();
   if (!saved || saved.state !== nextState || saved.decided_by !== actor.trim()) {

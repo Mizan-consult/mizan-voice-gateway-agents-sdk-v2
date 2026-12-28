@@ -27,7 +27,7 @@ export const roles = {
  build:'حضّر تغييرات الكود المطلوبة ومعايير مراجعة طلب الدمج.',
  test:'اكتب حالات اختبار قابلة للتكرار والنتائج المتوقعة.',
  release:'حضّر خطة اختبار Preview ونشر ورجوع.',
- reception:'حضّر رد استقبال مصري قصير من معلومات المنشأة.',
+ reception:'حضّر رد استقبال مصري قصير من معلومات مساحة العمل.',
  growth:'حضّر عرض ديمو مناسب للمستفيد من الخدمة.',
  content:'اكتب نص منشور فيسبوك جاهز للمراجعة بالمصري. أرجع نص المنشور فقط.',
  billing:'لخّص إحصائيات التشغيل المرفقة ووضح البيانات المالية الناقصة.'
@@ -64,7 +64,7 @@ function graph(env:CompanyEnv) {
 }
 export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:string,actor:string) {
  const db=env.DB;
- if (!await db.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(slug).first()) return reply({error:'المنشأة غير موجودة'},404);
+  if (!await db.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(slug).first()) return reply({error:'مساحة العمل غير موجودة'},404);
  if(req.method==='GET' && action===''){
   const settings=await db.prepare('SELECT scheduled,page_id,page_name FROM company_settings WHERE tenant_slug=?').bind(slug).first();
   const rows=await db.prepare('SELECT id,role,brief,state,result,reviewed_by,delivery_id,failure_code,failure_detail FROM company_tasks WHERE tenant_slug=? ORDER BY created_at DESC,rowid DESC LIMIT 50').bind(slug).all();
@@ -100,7 +100,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
    if(parentId!==null&&(typeof parentId!=='string'||!/^[A-Za-z0-9_.:-]{1,128}$/u.test(parentId)))return reply({error:'راجع معرّف المهمة الأب'},400);
    if(parentId!==null){
     const parent=await db.prepare('SELECT id FROM company_tasks WHERE id=? AND tenant_slug=?').bind(parentId,slug).first();
-    if(!parent)return reply({error:'المهمة الأب غير موجودة في هذه المنشأة'},404);
+    if(!parent)return reply({error:'المهمة الأب غير موجودة في مساحة العمل دي'},404);
     const child=await db.prepare('SELECT id FROM company_tasks WHERE parent_id=? AND tenant_slug=? LIMIT 1').bind(parentId,slug).first();
     if(child)return reply({error:'المهمة الأب عندها مهمة فرعية واحدة بالفعل؛ السلسلة الحالية تدعم ابنًا واحدًا.'},409);
    }
@@ -124,7 +124,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
    SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM company_settings WHERE page_id=? AND tenant_slug<>?)
    ON CONFLICT(tenant_slug) DO UPDATE SET page_id=excluded.page_id,page_name=excluded.page_name,token_enc=excluded.token_enc`)
    .bind(slug,page.id,page.name,await encryptPII(body.token,env),page.id,slug).run();
-  return saved.meta.changes?reply({ok:true}):reply({error:'الصفحة مرتبطة بمنشأة أخرى'},409);
+  return saved.meta.changes?reply({ok:true}):reply({error:'الصفحة مرتبطة بمساحة عمل أخرى'},409);
  }
   if(typeof body.id!=='string')return reply({error:'طلب غير صالح'},400);
   if(action==='approve'||action==='reject'){
@@ -150,7 +150,7 @@ export async function companyApi(req:Request,env:CompanyEnv,slug:string,action:s
           }
           results.push({id, ok:true});
         } else {
-          results.push({id, error:'المهمة ليست في حالة انتظار الموافقة أو غير تابعة لهذه المنشأة'});
+          results.push({id, error:'المهمة ليست في حالة انتظار الموافقة أو غير تابعة لمساحة العمل دي'});
         }
       }
       await db.exec('COMMIT');
@@ -191,7 +191,7 @@ export async function runCompany(env:CompanyEnv,now:Date,onlyTenant:string|null=
  const time=Object.fromEntries(parts.map(p=>[p.type,p.value]));
  const day=time.year+'-'+time.month+'-'+time.day;
  for(const [due,role,brief] of [
-  [time.weekday==='Mon' && time.hour==='09','monday-brief','إحاطة أسبوعية من سجلات المنشأة.'],
+  [time.weekday==='Mon' && time.hour==='09','monday-brief','إحاطة أسبوعية من سجلات مساحة العمل.'],
   [time.hour==='09','content','جهّز منشور اليوم من المعرفة المعتمدة.'],
   [time.hour==='23','billing','لخّص نشاط آخر ٢٤ ساعة.'],
   [time.weekday==='Fri' && time.hour==='16','quality','اقترح تغييرات أسبوعية لدليل التشغيل للمراجعة.']

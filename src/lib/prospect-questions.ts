@@ -164,8 +164,8 @@ const TEMPLATES: readonly Template[] = [
     ar: "إيه المهام اللي فشلت؟", en: "Which tasks failed?" },
 
   // Owner (platform operator)
-  { persona: "owner", topic: "tenants", intent: "متابعة المنشآت", source: "tenants",
-    ar: "إيه حالة المنشآت؟", en: "What is the state of the tenants?", when: administration },
+  { persona: "owner", topic: "tenants", intent: "متابعة مساحات العمل", source: "tenants",
+    ar: "إيه حالة مساحات العمل؟", en: "What is the state of the workspaces?", when: administration },
   { persona: "owner", topic: "execution_failures", intent: "مراجعة الإخفاقات", source: "company_tasks",
     ar: "إيه اللي فشل في التنفيذ؟", en: "What failed in execution?" },
   { persona: "owner", topic: "pending_approvals", intent: "متابعة الموافقات", source: "owner_business_actions",
@@ -174,7 +174,7 @@ const TEMPLATES: readonly Template[] = [
     ar: "إيه آخر أحداث التنفيذ؟", en: "What are the latest execution events?",
     expectation: facts => facts.glassboxEvents !== null ? "answerable" : "needs_data" },
   { persona: "owner", topic: "integration_gaps", intent: "مراجعة التكاملات", source: "zoho_integrations",
-    ar: "أي المنشآت عندها تكاملات ناقصة؟", en: "Which tenants have missing integrations?", expectation: "needs_data" },
+    ar: "أي مساحات العمل عندها تكاملات ناقصة؟", en: "Which workspaces have missing integrations?", expectation: "needs_data" },
   { persona: "owner", topic: "retention", intent: "معرفة مدة الاحتفاظ", source: "privacy_policy",
     ar: "إيه مدة الاحتفاظ بالبيانات؟", en: "How long is data retained?", expectation: "answerable" },
   { persona: "owner", topic: "owner_memory", intent: "مراجعة ذاكرة المالك", source: "workspace_memory",

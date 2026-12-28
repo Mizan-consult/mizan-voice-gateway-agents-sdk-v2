@@ -571,7 +571,7 @@ async function portalLogin(request: Request, env: Env): Promise<Response> {
   }
   // A suspended tenant gets no new session; every later request would reject it anyway.
   if (user.tenant_status === "suspended") {
-    return json({ error: "حساب المنشأة موقوف مؤقتًا", code: "tenant_inactive" }, 403);
+    return json({ error: "مساحة العمل موقوفة مؤقتًا", code: "tenant_inactive" }, 403);
   }
   await env.DB.prepare(`DELETE FROM auth_login_attempts WHERE attempt_key = ?`).bind(rateKeys[0].key).run();
 
@@ -1192,7 +1192,7 @@ async function adminApi(request: Request, env: Env, url: URL): Promise<Response>
   const learning = path.match(adminLearningRoute);
   if (learning) {
     if (!await env.DB.prepare('SELECT 1 FROM tenants WHERE slug=?').bind(learning[1]).first()) {
-      return json({error:'المنشأة غير موجودة'},404);
+      return json({error:'مساحة العمل غير موجودة'},404);
     }
     return learningReviewApi(request,env.DB,learning[1],user,
       learning[2] ? {version:learning[2],fingerprint:learning[3]} : null);
@@ -1708,7 +1708,7 @@ function callLobbyUnavailable(request: Request): Response {
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>رابط المكالمة غير متاح — ميزان</title><link rel="stylesheet" href="/css/site.css"></head>
 <body><main class="legal"><h1>رابط المكالمة غير متاح</h1>
-<p>راجع الرابط أو اطلب رابطًا جديدًا من المنشأة.</p>
+<p>راجع الرابط أو اطلب رابطًا جديدًا من مسؤول مساحة العمل.</p>
 <a class="btn" href="/">الصفحة الرئيسية</a></main></body></html>`;
   return new Response(request.method === "HEAD" ? null : html, {
     status: 404,
@@ -1724,7 +1724,7 @@ async function handlePublicVoicePage(request: Request, env: Env, slug: string, e
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>رابط المكالمة غير متاح — ميزان</title><link rel="stylesheet" href="/css/site.css"></head>
 <body><main class="legal"><h1>رابط المكالمة غير متاح</h1>
-<p>راجع الرابط أو اطلب رابطًا جديدًا من المنشأة.</p>
+<p>راجع الرابط أو اطلب رابطًا جديدًا من مسؤول مساحة العمل.</p>
 <a class="btn" href="/">الصفحة الرئيسية</a></main></body></html>`, {
       status: 404,
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...securityHeaders }

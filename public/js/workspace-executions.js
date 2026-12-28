@@ -262,7 +262,7 @@
       const reason = error.data && typeof error.data.reason === 'string' ? error.data.reason : '';
       return 'لا تملك صلاحية عرض ' + subject + ' لهذا الحساب.' + (reason ? ' ' + reason : '');
     }
-    if (error.code === 404) return subject + ' غير متاح أو لا يخص منشأتك.';
+    if (error.code === 404) return subject + ' غير متاح أو لا يخص مساحة عملك.';
     if (error.code === 400) return 'طلب غير صالح. راجع المعرّف أو الفلتر.';
     if (error.code === 503) return 'المصدر غير متاح الآن؛ لا يمكن استنتاج أي نتيجة من غيابه.';
     if (error.code === 401) return 'انتهت الجلسة؛ سجّل الدخول مرة أخرى.';
@@ -501,7 +501,7 @@
     heading.append(element('strong', null, (WORKSPACE_KIND_LABELS[execution.kind] || execution.kind) + ' · ' + execution.id));
     const meta = element('p', 'ws-meta');
     meta.append(
-      element('span', null, 'المنشأة: ' + String(data.tenant_scope || execution.tenant_scope || 'غير متاح')),
+      element('span', null, 'مساحة العمل: ' + String(data.tenant_scope || execution.tenant_scope || 'غير متاح')),
       element('span', null, 'آخر تحديث: ' + dateSeconds(execution.updated_at))
     );
     heading.append(meta);

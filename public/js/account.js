@@ -61,7 +61,7 @@
     clearTimeout(timer);
     if (data.state === 'paid') {
       controls('account-sign-in');
-      say('اتأكد الدفع وحساب منشأتك جاهز. ادخل بالبريد وكلمة المرور اللي اخترتها.');
+      say('اتأكد الدفع ومساحة عملك جاهزة. ادخل بالبريد وكلمة المرور اللي اخترتها.');
       return;
     }
     if (data.state === 'open' || data.state === 'checking') {
@@ -79,7 +79,7 @@
       controls('account-checkout');
       say(data.state === 'rejected' || data.state === 'expired'
         ? 'محاولة الدفع السابقة لم تكتمل. راجع بياناتك وابدأ محاولة جديدة.'
-        : 'البريد متأكد. كمّل بيانات المنشأة وانتقل للدفع.');
+        : 'البريد متأكد. كمّل بيانات حسابك وانتقل للدفع.');
     } else {
       controls(null);
       say('الاشتراك الذاتي غير متاح حاليًا. تقدر تطلب عرض سعر.');
@@ -91,7 +91,7 @@
     catch (error) {
       if (error.status === 401 && !paymentReturn && plan) {
         controls('account-link');
-        say('ابدأ ببريد العمل عشان نأكد حسابك.');
+        say('ابدأ ببريدك الإلكتروني عشان نأكد حسابك.');
       } else if (error.status === 401) {
         controls('account-sign-in');
         say('جلسة التسجيل انتهت. لو الدفع اتأكد، سجّل الدخول لبريدك.');

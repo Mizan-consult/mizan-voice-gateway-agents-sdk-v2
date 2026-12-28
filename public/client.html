@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f4f6f9">
-<title>بوابة المنشأة — Mizan Voice AI</title>
+<title>مساحة عمل ميزان — Mizan Voice AI</title>
 <link rel="stylesheet" href="/css/dashboard.css">
 <link rel="stylesheet" href="/css/workspace.css">
 </head>
@@ -17,7 +17,7 @@
       <div class="lm"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"></path></svg></div>
       <div class="lt"><b>Mizan Workspace</b><span>MIZAN CONSULT</span></div>
     </a>
-    <nav class="nvs" id="client-navigation" aria-label="قائمة المنشأة">
+    <nav class="nvs" id="client-navigation" aria-label="قائمة مساحة العمل">
       <a class="nv on" data-page="overview" href="#page-overview" aria-current="page" onclick="showPage('overview', this); return false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
         نظرة عامة
@@ -81,7 +81,7 @@
     </nav>
     <div class="sbf">
       <b>هل تحتاج إلى مساعدة؟</b>
-      فريق ميزان كونسلت متاح لدعم منشأتك.<br>
+      فريق ميزان كونسلت متاح لدعم مساحة عملك.<br>
       <a href="/login" onclick="logoutUser();return false" style="color:#FF8A8A !important;font-weight:700;display:inline-block;margin-top:6px">تسجيل الخروج ←</a>
     </div>
   </aside>
@@ -96,12 +96,12 @@
         <input type="search" aria-label="ابحث في لوحة التحكم" placeholder="ابحث في لوحة التحكم">
       </form>
       <div class="sp"></div>
-      <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('client')">🎯 جولة تعريفية في البوابة</button>
+      <button type="button" class="mz-tour-trigger-btn" onclick="MizanOnboarding.resetAndStart('client')">🎯 جولة تعريفية في مساحة العمل</button>
       <button type="button" class="ib" id="notifications-button" aria-label="إشعارات المتابعة" title="إشعارات المتابعة" aria-haspopup="dialog" onclick="openNotifications()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"></path></svg></button>
       <details class="account-menu">
         <summary class="us">
           <span class="av" id="avatar">م</span>
-          <span><b id="tenant-name">بوابة المنشأة</b><span id="user-role-label">مدير الحساب</span></span>
+          <span><b id="tenant-name">مساحة عمل ميزان</b><span id="user-role-label">مدير الحساب</span></span>
         </summary>
         <button type="button" class="btn o" onclick="logoutUser()">تسجيل الخروج</button>
       </details>
@@ -121,23 +121,23 @@
       <!-- 1. OVERVIEW -->
       <div id="page-overview" class="page active">
         <div class="hd">
-          <div><h1>نظرة عامة على منشأتك</h1><p>تابع تواصل العملاء، نتائج المساعد، والخطوات التالية.</p></div>
+          <div><h1>نظرة عامة على مساحة عملك</h1><p>تابع تواصل العملاء، نتائج المساعد، والخطوات التالية.</p></div>
           <button class="cta" onclick="showPage('links')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>رابط المكالمة والمشاركة</button>
         </div>
 
         <section class="g4" id="kpi-grid">
-          <div class="card kpi"><div class="kh"><span class="kl">إجمالي المكالمات المسجلة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></span></div><div class="kv" id="kpi-total-calls">—</div><div class="kd"><span class="km">من سجل المنشأة بالكامل</span></div></div>
+          <div class="card kpi"><div class="kh"><span class="kl">إجمالي المكالمات المسجلة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></span></div><div class="kv" id="kpi-total-calls">—</div><div class="kd"><span class="km">من سجل مساحة العمل بالكامل</span></div></div>
           <div class="card kpi"><div class="kh"><span class="kl">نسبة المكالمات المكتملة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0V7a4 4 0 0 0-4-4zM5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></span></div><div class="kv" id="kpi-auto-rate">—</div><div class="kd"><span class="km">من إجمالي المكالمات المسجلة</span></div></div>
           <div class="card kpi"><div class="kh"><span class="kl">الحجوزات المؤكدة</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4"></path></svg></span></div><div class="kv" id="kpi-bookings">—</div><div class="kd"><span class="km">الحجوزات المؤكدة فقط</span></div></div>
           <div class="card kpi"><div class="kh"><span class="kl">رضا العملاء (غير مقاس)</span><span class="ki"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"></path></svg></span></div><div class="kv">—</div><div class="kd"><span class="km">يتطلب جمع تقييمات فعلية</span></div></div>
         </section>
 
-        <div class="workspace-controls" style="margin-bottom:14px"><button class="btn o" type="button" onclick="showPage('analytics')">عرض تحليلات المنشأة ←</button><button class="btn o" type="button" onclick="showPage('inbox')">افتح صندوق الرسائل</button><button class="btn o" type="button" onclick="showPage('zoho')">حالة التكاملات</button></div>
+        <div class="workspace-controls" style="margin-bottom:14px"><button class="btn o" type="button" onclick="showPage('analytics')">عرض تحليلات مساحة العمل ←</button><button class="btn o" type="button" onclick="showPage('inbox')">افتح صندوق الرسائل</button><button class="btn o" type="button" onclick="showPage('zoho')">حالة التكاملات</button></div>
         <section class="card setup-card" aria-labelledby="setup-heading">
-          <div class="ch"><h2 id="setup-heading">جهّز مساعد منشأتك</h2><a class="btn o" href="#page-inbox" onclick="showPage('inbox'); return false">افتح الرسائل</a></div>
+          <div class="ch"><h2 id="setup-heading">جهّز مساعد مساحة عملك</h2><a class="btn o" href="#page-inbox" onclick="showPage('inbox'); return false">افتح الرسائل</a></div>
           <div class="jr setup-grid">
-            <div><strong>معرفة المنشأة</strong><p id="setup-knowledge" role="status">جاري التحقق…</p><button type="button" class="btn o" onclick="showPage('knowledge')">افتح قاعدة المعرفة</button></div>
-            <div><strong>مكالمة الويب</strong><p id="setup-voice" role="status">جاري التحقق…</p><a class="btn o" id="setup-try-call" target="_blank" rel="noopener" hidden>جرّب رابط المنشأة</a></div>
+            <div><strong>معرفة مساحة العمل</strong><p id="setup-knowledge" role="status">جاري التحقق…</p><button type="button" class="btn o" onclick="showPage('knowledge')">افتح قاعدة المعرفة</button></div>
+            <div><strong>مكالمة الويب</strong><p id="setup-voice" role="status">جاري التحقق…</p><a class="btn o" id="setup-try-call" target="_blank" rel="noopener" hidden>جرّب رابط مساحة العمل</a></div>
             <div><strong>تليجرام</strong><p id="setup-telegram" role="status">جاري التحقق…</p><button type="button" class="btn o" onclick="showPage('channels')">إدارة القنوات</button></div>
           </div>
         </section>
@@ -174,7 +174,7 @@
       </div>
 
       <section id="page-analytics" class="page" hidden>
-        <div class="hd"><div><h1 tabindex="-1">تحليلات المنشأة</h1><p>قِس أثر ميزان على تواصل عملائك ونتائجهم.</p></div>
+        <div class="hd"><div><h1 tabindex="-1">تحليلات مساحة العمل</h1><p>قِس أثر ميزان على تواصل عملائك ونتائجهم.</p></div>
           <div class="workspace-controls"><div class="workspace-period" role="group" aria-label="فترة التحليلات">
             <button type="button" data-analytics-period="7d" aria-pressed="true">٧ أيام</button><button type="button" data-analytics-period="30d" aria-pressed="false">٣٠ يومًا</button><button type="button" data-analytics-period="90d" aria-pressed="false">٩٠ يومًا</button>
           </div><button id="workspace-refresh" type="button">تحديث</button></div>
@@ -191,7 +191,7 @@
         </div>
       </section>
       <section id="page-inbox" class="page" hidden>
-        <div class="hd"><div><h1 tabindex="-1">رسائل العملاء</h1><p>تابع المحادثات والردود من قنوات منشأتك.</p></div>
+        <div class="hd"><div><h1 tabindex="-1">رسائل العملاء</h1><p>تابع المحادثات والردود من قنوات مساحة عملك.</p></div>
           <button class="btn o" type="button" id="inbox-refresh">تحديث الرسائل</button></div>
         <div class="card">
           <div class="inbox-filters">
@@ -205,7 +205,7 @@
         </div>
       </section>
       <section id="page-channels" class="page" hidden>
-        <div class="hd"><div><h1 tabindex="-1">قنوات الرسائل</h1><p>اربط حسابات منشأتك، وبعدين ابعت رسالة للتأكد إن الرد شغّال.</p></div>
+        <div class="hd"><div><h1 tabindex="-1">قنوات الرسائل</h1><p>اربط حسابات مساحة عملك، وبعدين ابعت رسالة للتأكد إن الرد شغّال.</p></div>
           <button class="btn o" type="button" id="channels-refresh">تحديث الحالة</button></div>
         <p id="channels-status" role="status" aria-live="polite">جاري التحميل…</p>
         <div class="g3" id="channel-cards"></div>
@@ -425,7 +425,7 @@
             <div class="mt"><span>1. الهوية المصرية العامة لميزان (Global Identity)</span><span class="bd ok">مفعّل وثابت</span></div>
             <div class="mt"><span>الأدوات والصلاحيات والتحقق من العمليات</span><span class="bd">حسب الإعداد</span></div>
             <div class="mt"><span>الحوار الطبيعي بدون تخصص افتراضي</span><span class="bd">Mizan Core</span></div>
-            <div class="mt" style="border:0"><span>4. قاعدة المعرفة الفورية (Live FAQ Context)</span><span class="bd bl">حسب إعداد ذاكرة المنشأة</span></div>
+            <div class="mt" style="border:0"><span>4. قاعدة المعرفة الفورية (Live FAQ Context)</span><span class="bd bl">حسب إعداد ذاكرة مساحة العمل</span></div>
           </div>
           <div class="card">
             <h3>مؤشرات الجودة الصوتية</h3>
@@ -451,7 +451,7 @@
           <div class="card">
             <h3>توزيع الاتصالات على مدار اليوم</h3>
             <p class="sub" style="margin-bottom:18px">نسبة الاتصالات المستلمة في أوقات الذروة وخارج أوقات العمل</p>
-            <p class="sub">لم يتم إعداد تقسيم ساعات العمل لكل منشأة بعد. يمكن الاطلاع على توقيت كل مكالمة في السجل.</p>
+            <p class="sub">لم يتم إعداد تقسيم ساعات العمل لكل مساحة عمل بعد. يمكن الاطلاع على توقيت كل مكالمة في السجل.</p>
           </div>
         </div>
       </div>
@@ -460,7 +460,7 @@
       <div id="page-billing" class="page" hidden>
         <div class="hd"><div><h1 tabindex="-1">الاشتراك والمدفوعات</h1><p>راجع الاستهلاك وتاريخ التجديد والمدفوعات المؤكدة.</p></div></div>
         <div class="card subscription-card">
-          <div class="ch"><h2>اشتراك المنشأة</h2><button type="button" class="btn o" id="subscription-refresh">تحديث الحالة</button></div>
+          <div class="ch"><h2>اشتراك مساحة العمل</h2><button type="button" class="btn o" id="subscription-refresh">تحديث الحالة</button></div>
           <p id="subscription-status" role="status" aria-live="polite" tabindex="-1">جاري تحميل الاشتراك…</p>
           <dl id="subscription-details" class="subscription-details" hidden></dl>
           <button type="button" class="btn o" id="subscription-cancel" hidden>إيقاف التجديد التلقائي</button>
@@ -505,7 +505,7 @@
       <div id="page-zoho" class="page" hidden><div class="hd"><div><h1>حالة التكاملات</h1><p>يدير فريق ميزان إعدادات الاتصال. الربط وحده لا يثبت تنفيذ طلب.</p></div></div><div id="zoho-integrations"></div></div>
       <div id="page-settings" class="page" hidden>
         <section class="card"><h3>نتائج المكالمات</h3><div id="call-feedback" aria-live="polite"></div><a href="#page-zoho" onclick="showPage('zoho',document.querySelector('[data-page=zoho]'));return false">عرض حالة التكاملات</a></section>
-        <div class="hd"><div><h1>إعدادات الصوت</h1><p>إدارة إعدادات التحويل إلى فريقك ومعرفة المنشأة</p></div><span class="bd wip">حالة الخدمة الصوتية تُفحص عند بدء الاتصال</span></div>
+        <div class="hd"><div><h1>إعدادات الصوت</h1><p>إدارة إعدادات التحويل إلى فريقك ومعرفة مساحة العمل</p></div><span class="bd wip">حالة الخدمة الصوتية تُفحص عند بدء الاتصال</span></div>
         <div class="g2" style="grid-template-columns:1.5fr 1fr">
           <div style="display:flex;flex-direction:column;gap:20px">
             <div class="card">
@@ -519,7 +519,7 @@
               <h3>التحويل إلى فريقك</h3>
               <p class="sub" style="margin-bottom:14px">أضف معلومات الخدمات ومواعيد العمل في قاعدة المعرفة؛ لا تغير شخصية ميزان.</p>
               <div class="fld">
-                <button type="button" class="btn o" onclick="showPage('knowledge')">إدارة معرفة المنشأة</button>
+                <button type="button" class="btn o" onclick="showPage('knowledge')">إدارة معرفة مساحة العمل</button>
               </div>
               <div class="fld">
                 <label class="l" for="escalation">رقم التحويل المباشر / الطوارئ (escalation_phone)</label>
@@ -541,7 +541,7 @@
         <div class="g2">
           <div style="display:flex;flex-direction:column;gap:20px">
             <div class="card">
-              <h3>رابط الاتصال المباشر لمنشأتك</h3>
+              <h3>رابط الاتصال المباشر لمساحة عملك</h3>
               <p class="sub" style="margin-bottom:14px">ضع هذا الرابط في موقعك أو إعلاناتك — يفتح صفحة المكالمة الصوتية مباشرة</p>
               <div style="display:flex;gap:10px">
                 <input id="call-url" type="text" readonly dir="ltr">
@@ -565,7 +565,7 @@
           </div>
           <div class="card" style="text-align:center">
             <h3>رمز الاستجابة السريعة (QR Code)</h3>
-            <p class="sub" style="margin-bottom:20px">اطبعه وضعه في مقر منشأتك ليفتح العميل صفحة المكالمة بمجرد المسح</p>
+            <p class="sub" style="margin-bottom:20px">اطبعه وشاركه مع عملائك ليفتحوا صفحة المكالمة بمجرد المسح</p>
             <img id="qr-img" hidden alt="QR Code" width="220" height="220" style="border-radius:16px;border:1px solid #E6EDF5;padding:12px;background:#fff">
           </div>
         </div>
@@ -596,7 +596,7 @@
         <div class="hd">
           <div>
             <h1>محرك البحث الداخلي</h1>
-            <p>بحث نصي فعلي في قاعدة المعرفة وسجلات المكالمات التابعة لمنشأتك</p>
+            <p>بحث نصي فعلي في قاعدة المعرفة وسجلات المكالمات التابعة لمساحة عملك</p>
           </div>
           <span class="bd bl">البحث النصي متاح</span>
         </div>
@@ -851,7 +851,7 @@ async function loadOverview() {
       return;
     }
     if (me.user) {
-      document.getElementById('tenant-name').textContent = me.user.tenantSlug || 'بوابة المنشأة';
+      document.getElementById('tenant-name').textContent = me.user.tenantSlug || 'مساحة عمل ميزان';
       document.getElementById('avatar').textContent = (me.user.email?.[0] || 'م').toUpperCase();
     }
     if (version !== callLoadVersion) return;
@@ -1194,7 +1194,9 @@ async function loadBusiness() {
     } else {
       const openTasks = (tasks.tasks || []).filter(t => t.status === 'open').length;
       const openOpps = (opps.opportunities || []).filter(o => o.status === 'open').length;
-      feedback.textContent = `عملاء مسجلون: ${Number(summary.customers_total || 0)} · فرص مفتوحة: ${openOpps} · مهام مفتوحة: ${openTasks}`;
+      const customers = summary.customers_total === null || summary.customers_total === undefined ? 'غير متاح' : Number(summary.customers_total);
+      const warning = summary.status === 'partial' ? ' · بعض المصادر غير متاحة الآن' : '';
+      feedback.textContent = `عملاء مسجلون: ${customers} · فرص مفتوحة: ${openOpps} · مهام مفتوحة: ${openTasks}${warning}`;
     }
     renderBusinessOpportunities(opps.opportunities || []);
     renderBusinessTasks(tasks.tasks || []);

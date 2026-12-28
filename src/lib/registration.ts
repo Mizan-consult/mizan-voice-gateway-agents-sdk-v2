@@ -101,7 +101,7 @@ export async function verifyRegistration(env: AccountEnv, body: Record<string, u
   }
 
   const slug = 'mizan-' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
-  const organization = row.organization?.trim() || (row.display_name?.trim() ? 'منشأة ' + row.display_name.trim() : 'حساب ' + row.email);
+  const organization = row.organization?.trim() || (row.display_name?.trim() ? `مساحة عمل ${row.display_name.trim()}` : 'مساحة عملي');
   const [, userResult] = await env.DB.batch([
     env.DB.prepare(`INSERT OR IGNORE INTO tenants(id,slug,name,status,plan_tier,max_concurrent_sessions)
       VALUES (?,?,?,?,?,1)`).bind('c_' + slug, slug, organization, 'trial', 'self_serve'),

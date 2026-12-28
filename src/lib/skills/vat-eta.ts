@@ -82,12 +82,12 @@ export class VatEtaInputError extends Error {
 // ---------------------------------------------------------------------------
 const NON_ASCII_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/gu;
 
-/** Arabic-Indic and extended Arabic-Indic digits to ASCII. */
+/** Arabic-Indic and extended Arabic-Indic digits, plus decimal/thousands separators, to ASCII. */
 export function normalizeDigitsText(value: string): string {
   return String(value ?? "").replace(NON_ASCII_DIGITS, digit => {
     const code = digit.charCodeAt(0);
     return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
-  });
+  }).replace(/\u066B/gu, ".").replace(/\u066C/gu, ",");
 }
 
 const toMinor = (egp: number): number => Math.round(egp * 100);

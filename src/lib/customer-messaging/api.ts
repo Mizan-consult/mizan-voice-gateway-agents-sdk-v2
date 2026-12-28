@@ -20,7 +20,7 @@ async function channelAdmin(db: D1Database, user: SessionUser) {
     JOIN tenants t ON t.slug=u.tenant_slug WHERE u.id=? AND u.tenant_slug=?`)
     .bind(user.id, user.tenantSlug).first<{ role: string; status: string }>();
   if (!row || !['clinic_admin', 'super_admin'].includes(row.role) || row.status === 'suspended') {
-    throw new InputError('إدارة قنوات الرسائل متاحة لمدير المنشأة.', 403);
+    throw new InputError('إدارة قنوات الرسائل متاحة لمدير مساحة العمل.', 403);
   }
 }
 
@@ -35,7 +35,7 @@ async function connectChannel(env: ChannelsEnv, tenant: string, provider: Custom
     if (provider === 'telegram') {
       const token = telegramToken(body.token);
       if (env.TELEGRAM_BOT_TOKEN && token.split(':')[0] === env.TELEGRAM_BOT_TOKEN.split(':')[0]) {
-        throw new InputError('استخدم بوت المنشأة المخصص لاستقبال العملاء.', 409);
+        throw new InputError('استخدم بوت مساحة العمل المخصص لاستقبال العملاء.', 409);
       }
       asset = await botIdentity(token);
     } else if (provider === 'messenger' && body.source === 'company') {
@@ -68,7 +68,7 @@ async function connectChannel(env: ChannelsEnv, tenant: string, provider: Custom
       RETURNING id`).bind(crypto.randomUUID(), tenant, provider, asset.externalId, asset.label,
         await encryptPII(JSON.stringify({ token: asset.token }), env), secretHash, revision).first<{ id: string }>();
   } catch (error) {
-    if (/UNIQUE constraint failed/iu.test(String(error))) throw new InputError('القناة مرتبطة بمنشأة أخرى.', 409);
+    if (/UNIQUE constraint failed/iu.test(String(error))) throw new InputError('القناة مرتبطة بمساحة عمل أخرى.', 409);
     throw error;
   }
   if (!row) throw new InputError('القناة قيد الربط. حدّث الصفحة بعد قليل.', 409);
