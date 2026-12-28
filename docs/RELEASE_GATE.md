@@ -1,3 +1,7 @@
+# Historical reference - not active requirements
+
+This document is preserved for historical context. For current owner direction and release policy, see [AGENTS.md](../AGENTS.md).
+
 # Automated release gate
 
 > Historical note (2026-12-16): the old test suite and its automated workflows
