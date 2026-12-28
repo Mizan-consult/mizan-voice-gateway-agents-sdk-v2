@@ -1,3 +1,9 @@
+# Historical reference - not active requirements
+
+This document is preserved for historical context. For current owner direction and release policy, see [AGENTS.md](AGENTS.md).
+
+> **CURRENT REVIEW (2026-11-21):** Review branch `work/mizan-voice-foundation-20261121` starts from `main@7efb0bf63b0d3e40b5657c4e157ec8d4911dbe3b`. It repairs canonical clip matching and variant rotation, restricts HQ recordings to `mizan-hq`, removes the unavailable `s20` entry (70 WAV files actually exist), and reads only the current deployment's assets. See [current verification](docs/FOUNDATION_REVIEW_2026-11-21.md) and [product expansion backlog](docs/PRODUCT_EXPANSION_2026-11-21.md). This is review code, not a production deployment or live voice-quality claim. The deployed Cloudflare version was not inspected.
+
 > [!WARNING]
 > **ARCHIVED HISTORICAL DOCUMENT**
 >
