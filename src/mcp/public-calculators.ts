@@ -63,6 +63,85 @@ export function calculatePayroll(input: {
   };
 }
 
+export function calculateInvoice(input: {
+  items: Array<{ quantity: number; unitPrice: number; discount?: number }>;
+  vatRate: number;
+}) {
+  if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
+    throw new Error("items must contain between 1 and 100 lines");
+  }
+  const vatRate = finiteNumber(input.vatRate, "vat_rate", 0, 100);
+  const lines = input.items.map((item, index) => {
+    const quantity = finiteNumber(item.quantity, `items[${index}].quantity`, 0, 1_000_000);
+    const unitPrice = finiteNumber(item.unitPrice, `items[${index}].unit_price`, 0, 1_000_000_000_000);
+    const gross = quantity * unitPrice;
+    const discount = finiteNumber(item.discount ?? 0, `items[${index}].discount`, 0, 1_000_000_000_000);
+    if (discount > gross + 1e-6) throw new Error(`items[${index}].discount cannot exceed the line total`);
+    return {
+      line: index + 1,
+      quantity,
+      unit_price: roundMoney(unitPrice),
+      discount: roundMoney(discount),
+      line_total: roundMoney(gross - discount),
+    };
+  });
+  const subtotal = roundMoney(lines.reduce((total, line) => total + line.line_total, 0));
+  const vat = roundMoney(subtotal * vatRate / 100);
+  return {
+    line_count: lines.length,
+    lines,
+    subtotal,
+    vat_rate: vatRate,
+    vat,
+    total: roundMoney(subtotal + vat),
+  };
+}
+
+export function calculateInstallment(input: {
+  principal: number;
+  downPayment?: number;
+  months: number;
+  annualRate: number;
+  method?: "flat" | "declining";
+}) {
+  const principal = finiteNumber(input.principal, "principal", 0, 1_000_000_000_000);
+  const downPayment = finiteNumber(input.downPayment ?? 0, "down_payment", 0, principal);
+  if (!Number.isInteger(input.months) || input.months < 1 || input.months > 600) {
+    throw new Error("months must be an integer between 1 and 600");
+  }
+  const annualRate = finiteNumber(input.annualRate, "annual_rate", 0, 100);
+  const method = input.method ?? "flat";
+  if (method !== "flat" && method !== "declining") throw new Error("method must be flat or declining");
+  const financed = roundMoney(principal - downPayment);
+  const monthlyRate = annualRate / 100 / 12;
+  let monthlyPayment: number;
+  let totalFinancedPayments: number;
+  if (method === "flat") {
+    const charge = roundMoney(financed * annualRate / 100 * input.months / 12);
+    totalFinancedPayments = roundMoney(financed + charge);
+    monthlyPayment = roundMoney(totalFinancedPayments / input.months);
+  } else if (monthlyRate === 0) {
+    monthlyPayment = roundMoney(financed / input.months);
+    totalFinancedPayments = roundMoney(monthlyPayment * input.months);
+  } else {
+    const factor = Math.pow(1 + monthlyRate, input.months);
+    monthlyPayment = roundMoney(financed * monthlyRate * factor / (factor - 1));
+    totalFinancedPayments = roundMoney(monthlyPayment * input.months);
+  }
+  return {
+    principal: roundMoney(principal),
+    down_payment: roundMoney(downPayment),
+    financed_amount: financed,
+    annual_rate: annualRate,
+    months: input.months,
+    method,
+    monthly_payment: monthlyPayment,
+    total_financed_payments: totalFinancedPayments,
+    total_finance_charge: roundMoney(totalFinancedPayments - financed),
+    total_out_of_pocket: roundMoney(downPayment + totalFinancedPayments),
+  };
+}
+
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 function parseDate(value: string): Date {

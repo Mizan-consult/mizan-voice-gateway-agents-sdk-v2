@@ -109,13 +109,22 @@ test("payroll-eg: missing punch flagged never filled, missing tax table is غي�
   const foreign = await decidePayrollRun(env, "tenant-b", staged.runId, "owner-b", "approve");
   assert.equal(foreign.ok, false);
   assert.equal(foreign.code, "not_found");
-  const own = await decidePayrollRun(env, "tenant-a", staged.runId, "owner-a", "approve");
+  const blocked = await decidePayrollRun(env, "tenant-a", staged.runId, "owner-a", "approve");
+  assert.equal(blocked.ok, false, "a run with a blocking missing punch cannot be approved");
+  assert.equal(blocked.code, "conflict");
+  assert.equal((await payrollRunStatus(env, "tenant-a", staged.runId)).state, "pending_approval");
+  const clean = await stagePayrollRun(env, "tenant-a", {
+    period, rateTable, people, shifts: shifts.filter(shift => shift.clockOut), createdBy: "owner-a",
+  });
+  assert.equal(clean.saved, true);
+  assert.equal(clean.state, "pending_approval");
+  const own = await decidePayrollRun(env, "tenant-a", clean.runId, "owner-a", "approve");
   assert.equal(own.ok, true);
   assert.equal(own.state, "approved");
   assert.equal(own.payGate.gate, "R4");
   assert.equal(own.payGate.performedByThisSkill, false, "approving the run never pays it");
   assert.equal(paymentGate(own.state).ready, true);
-  assert.equal((await decidePayrollRun(env, "tenant-a", staged.runId, "owner-a", "approve")).code, "conflict");
+  assert.equal((await decidePayrollRun(env, "tenant-a", clean.runId, "owner-a", "approve")).code, "conflict");
   assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM payroll_runs WHERE tenant_slug='tenant-b'").get().n, 0);
   assert.equal(raw.prepare("SELECT tenant_slug FROM payroll_runs").get().tenant_slug, "tenant-a");
   await assert.rejects(stagePayrollRun(env, "tenant-a' OR 1=1 --", { period, rateTable, people, shifts }), /invalid_tenant_slug/);

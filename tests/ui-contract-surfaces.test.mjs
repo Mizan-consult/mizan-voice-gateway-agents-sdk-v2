@@ -12,8 +12,8 @@ test('call lobby uses the real tenant share-links JSON contract', () => {
   assert.match(html, /id="start-call"/u);
   assert.match(html, /id="mic-start"/u);
   assert.match(js, /\/api\/client\/share-links/u);
-  assert.match(js, /data\.call_url/u);
-  assert.match(js, /response\.status === 401/u);
+  assert.match(js, /data\?\.call_url/u);
+  assert.match(js, /res\.status === 401/u);
   assert.match(js, /navigator\.mediaDevices\?\.getUserMedia/u);
 });
 
@@ -33,8 +33,8 @@ test('workspace and conversation surfaces use live JSON and SSE contracts', () =
   assert.match(js, /body: \{ body, client_message_id: clientMessageId \}/u);
 });
 
-test('landing links point to the public call lobby and workspace', () => {
+test('landing links point to the public call lobby and workspace login', () => {
   const index = read('public/index.html');
-  assert.match(index, /\/call\.html/u);
-  assert.match(index, /\/workspace/u);
+  assert.match(index, /\/call\//u);
+  assert.match(index, /\/login/u);
 });

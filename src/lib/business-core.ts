@@ -383,20 +383,61 @@ export async function getBusinessReceipt(
   }
 }
 
+export type BusinessSummaryStatus = "complete" | "partial" | "unavailable";
+export interface BusinessSummarySource {
+  available: boolean;
+}
+export interface BusinessSummary {
+  status: BusinessSummaryStatus;
+  sources: {
+    requests: BusinessSummarySource;
+    opportunities: BusinessSummarySource;
+    tasks: BusinessSummarySource;
+    customers: BusinessSummarySource;
+  };
+  requests_by_status: unknown[] | null;
+  opportunities_by_stage: unknown[] | null;
+  tasks_by_status: unknown[] | null;
+  customers_total: number | null;
+  native_layer_available: boolean;
+  warnings: string[];
+}
+
 /** Native business summary for the dashboard (counts only; no PII leaves D1). */
-export async function businessSummary(env: BusinessEnv, tenantSlug: string) {
+export async function businessSummary(env: BusinessEnv, tenantSlug: string): Promise<BusinessSummary> {
   const [requests, opportunities, tasks, customers] = await Promise.allSettled([
     env.DB.prepare(`SELECT status, COUNT(*) AS count FROM client_queries WHERE tenant_id=? GROUP BY status`).bind(tenantSlug).all(),
     env.DB.prepare(`SELECT stage, COUNT(*) AS count FROM business_opportunities WHERE tenant_slug=? GROUP BY stage`).bind(tenantSlug).all(),
     env.DB.prepare(`SELECT status, COUNT(*) AS count FROM business_tasks WHERE tenant_slug=? GROUP BY status`).bind(tenantSlug).all(),
     env.DB.prepare(`SELECT COUNT(*) AS count FROM crm_contacts_secure WHERE tenant_id=?`).bind(tenantSlug).first<{ count: number }>(),
   ]);
-  const rows = (r: PromiseSettledResult<{ results: unknown[] }>) => (r.status === "fulfilled" ? r.value.results : []);
+  const requestsAvailable = requests.status === "fulfilled";
+  const opportunitiesAvailable = opportunities.status === "fulfilled";
+  const tasksAvailable = tasks.status === "fulfilled";
+  const customersCount = customers.status === "fulfilled" ? Number(customers.value?.count) : Number.NaN;
+  const customersAvailable = Number.isFinite(customersCount);
+  const sources = {
+    requests: { available: requestsAvailable },
+    opportunities: { available: opportunitiesAvailable },
+    tasks: { available: tasksAvailable },
+    customers: { available: customersAvailable },
+  };
+  const availability = [requestsAvailable, opportunitiesAvailable, tasksAvailable, customersAvailable];
+  const availableCount = availability.filter(Boolean).length;
+  const warnings = [
+    ...(requestsAvailable ? [] : ["requests_unavailable"]),
+    ...(opportunitiesAvailable ? [] : ["opportunities_unavailable"]),
+    ...(tasksAvailable ? [] : ["tasks_unavailable"]),
+    ...(customersAvailable ? [] : ["customers_unavailable"]),
+  ];
   return {
-    requests_by_status: rows(requests),
-    opportunities_by_stage: rows(opportunities),
-    tasks_by_status: rows(tasks),
-    customers_total: customers.status === "fulfilled" ? customers.value?.count ?? 0 : 0,
-    native_layer_available: opportunities.status === "fulfilled" && tasks.status === "fulfilled",
+    status: availableCount === availability.length ? "complete" : availableCount === 0 ? "unavailable" : "partial",
+    sources,
+    requests_by_status: requestsAvailable ? requests.value.results : null,
+    opportunities_by_stage: opportunitiesAvailable ? opportunities.value.results : null,
+    tasks_by_status: tasksAvailable ? tasks.value.results : null,
+    customers_total: customersAvailable ? customersCount : null,
+    native_layer_available: opportunitiesAvailable && tasksAvailable,
+    warnings,
   };
 }

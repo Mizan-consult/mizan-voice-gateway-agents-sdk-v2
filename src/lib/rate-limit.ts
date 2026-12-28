@@ -39,6 +39,76 @@ export interface RateLimitResult {
   reason?: string;
 }
 
+export interface WindowLimitDecision {
+  allowed: boolean;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
+/**
+ * Bounded, TTL-aware in-process fallback limiter. Keys are evicted when the
+ * map reaches capacity, so an attacker cannot grow it without bound.
+ */
+export class BoundedWindowLimiter {
+  private readonly buckets = new Map<string, number[]>();
+  private readonly limit: number;
+  private readonly windowMs: number;
+  private readonly maxKeys: number;
+  private readonly clock: () => number;
+
+  constructor(
+    limit: number,
+    windowMs: number,
+    maxKeys = 10_000,
+    clock: () => number = () => Date.now(),
+  ) {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a positive integer');
+    if (!Number.isFinite(windowMs) || windowMs < 1) throw new Error('windowMs must be positive');
+    if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) throw new Error('maxKeys must be a positive integer');
+    this.limit = limit;
+    this.windowMs = windowMs;
+    this.maxKeys = maxKeys;
+    this.clock = clock;
+  }
+
+  consume(key: string): WindowLimitDecision {
+    const now = this.clock();
+    const cutoff = now - this.windowMs;
+    const stored = this.buckets.get(key);
+    const recent = stored ? stored.filter(at => at > cutoff) : [];
+    if (recent.length >= this.limit) {
+      this.buckets.delete(key);
+      this.buckets.set(key, recent);
+      const retryAfterSeconds = Math.max(1, Math.ceil((recent[0] + this.windowMs - now) / 1000));
+      return { allowed: false, remaining: 0, retryAfterSeconds };
+    }
+
+    if (!stored && this.buckets.size >= this.maxKeys) {
+      for (const [bucketKey, timestamps] of this.buckets) {
+        if (!timestamps.some(at => at > cutoff)) this.buckets.delete(bucketKey);
+      }
+      while (this.buckets.size >= this.maxKeys) {
+        const oldest = this.buckets.keys().next().value;
+        if (oldest === undefined) break;
+        this.buckets.delete(oldest);
+      }
+    }
+
+    recent.push(now);
+    if (stored) this.buckets.delete(key);
+    this.buckets.set(key, recent);
+    return { allowed: true, remaining: Math.max(0, this.limit - recent.length), retryAfterSeconds: 0 };
+  }
+
+  clear(): void {
+    this.buckets.clear();
+  }
+
+  get size(): number {
+    return this.buckets.size;
+  }
+}
+
 export class TenantRateLimiter {
   private readonly db: D1Database;
   private readonly allowedHosts: Set<string>;
@@ -61,8 +131,8 @@ export class TenantRateLimiter {
   countPromptInjectionPatterns(text: string): number {
     let count = 0;
     for (const rx of PI_INJECTION_RX) {
-      rx.lastIndex = 0;
-      while (rx.exec(text)) count++;
+      const global = new RegExp(rx.source, rx.flags.includes('g') ? rx.flags : rx.flags + 'g');
+      count += text.match(global)?.length ?? 0;
     }
     return count;
   }
@@ -137,6 +207,32 @@ export class TenantRateLimiter {
       return { allowed: false, limitType: 'tool_hourly', remaining: 0, retryAfter: 3600, reason: 'tool invocation hourly rate limit reached' };
     }
     await this.recordRateLimit(tenantSlug, 'portal_api', 'tool_invocations', false);
+    return { allowed: true, limitType: 'tool_hourly', remaining };
+  }
+
+  /**
+   * Atomically reserve one tool invocation in D1. The conditional INSERT
+   * prevents concurrent callers from all passing a separate count check.
+   * Throws when the shared table cannot be used so callers can apply an
+   * explicit bounded fallback instead of silently allowing unlimited calls.
+   */
+  async reserveToolCall(tenantSlug: string, limit = DEFAULT_TOOL_HOURLY_LIMIT): Promise<RateLimitResult> {
+    const now = Math.floor(Date.now() / 1000);
+    const hourAgo = now - 3600;
+    const reserved = await this.db.prepare(
+      `INSERT INTO tool_rate_log (tenant_slug, created_at)
+       SELECT ?, ?
+       WHERE (SELECT COUNT(*) FROM tool_rate_log WHERE tenant_slug = ? AND created_at > ?) < ?`
+    ).bind(tenantSlug, now, tenantSlug, hourAgo, limit).run();
+    if ((reserved.meta?.changes ?? 0) < 1) {
+      await this.recordRateLimit(tenantSlug, 'portal_api', 'tool_invocations', true);
+      return { allowed: false, limitType: 'tool_hourly', remaining: 0, retryAfter: 3600, reason: 'tool invocation hourly rate limit reached' };
+    }
+    await this.recordRateLimit(tenantSlug, 'portal_api', 'tool_invocations', false);
+    const row = await this.db.prepare(
+      `SELECT COUNT(*) AS calls FROM tool_rate_log WHERE tenant_slug = ? AND created_at > ?`
+    ).bind(tenantSlug, hourAgo).first<{ calls: number }>();
+    const remaining = Math.max(0, limit - Number(row?.calls ?? 1));
     return { allowed: true, limitType: 'tool_hourly', remaining };
   }
 

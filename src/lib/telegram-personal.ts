@@ -285,7 +285,7 @@ const personalPage = `<!doctype html><html lang="ar" dir="rtl"><meta charset="ut
 <main><a href="/support">رجوع لمساعدك على الموقع</a><h1>شات تليجرام المتصل</h1>
 <p>ابدأ هنا وكمّل على تليجرام بنفس السياق. محادثة «مساعدك» القديمة وصندوق العملاء مش بيتشاركوا مع الشات ده. الشات ده للردود، مش لتنفيذ إجراءات أو مهام.</p>
 <section aria-label="ربط تليجرام"><div id="status" aria-live="polite"></div><select id="pages" aria-label="اختار بوت تليجرام"></select>
-<button id="start" type="button">جهّز كود الربط</button><div id="handoff" hidden><p>افتح تليجرام وابعت الكود ده للبوت المخصص من المنشأة. بعد كده ارجع هنا وأكّد الربط. ما تبعتش الكود لأي شخص.</p>
+<button id="start" type="button">جهّز كود الربط</button><div id="handoff" hidden><p>افتح تليجرام وابعت الكود ده للبوت المخصص من مساحة العمل. بعد كده ارجع هنا وأكّد الربط. ما تبعتش الكود لأي شخص.</p>
 <input id="code" aria-label="رسالة الربط" readonly><a id="open" target="_blank" rel="noopener noreferrer">افتح تليجرام</a></div>
 <button id="confirm" type="button" hidden>تأكيد الربط</button><button id="unlink" type="button" hidden>فك الربط</button>
 <p>بعد فك الربط، ما تبعتش معلومات خاصة لنفس البوت: هتبقى رسائل عادية للبوت.</p></section>

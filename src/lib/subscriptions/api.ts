@@ -61,6 +61,14 @@ function getText(input: unknown, maximum = 120) {
   return value;
 }
 
+function workspaceName(input: unknown, ownerName: string) {
+  if (input === undefined || input === null || input === '') return `مساحة عمل ${ownerName}`;
+  if (typeof input !== 'string') throw new InputError('راجع بيانات الاشتراك.');
+  const value = input.trim();
+  if (value.length === 1 || value.length > 120 || /[\x00-\x1f\x7f]/u.test(value)) throw new InputError('راجع بيانات الاشتراك.');
+  return value || `مساحة عمل ${ownerName}`;
+}
+
 function checkoutState(order: Checkout | null) {
   if (!order) return 'ready';
   if (order.state === 'uncertain' || order.state === 'creating') return 'checking';
@@ -95,7 +103,7 @@ async function beginCheckout(
   const name = getText(body.name, 100);
   const phone = typeof body.phone === 'string' ? body.phone.trim().replace(/[ ()-]/gu, '') : '';
   if (!/^\+[1-9]\d{7,14}$/u.test(phone)) throw new InputError('اكتب رقم الموبايل بصيغة دولية مثل ‎+20.');
-  const organization = existingTenant ? '' : getText(body.organization);
+  const organization = existingTenant ? '' : workspaceName(body.organization, name);
   const password = existingTenant ? null : await hashPassword(newPassword(body.password));
   if (!existingTenant && await env.DB.prepare('SELECT 1 FROM portal_users WHERE email=?').bind(email).first()) {
     throw new InputError('سجّل الدخول إلى حسابك لتتابع.', 409);
@@ -168,7 +176,7 @@ async function billingMember(env: CommerceEnv, user: SessionUser) {
     JOIN tenants t ON t.slug=u.tenant_slug WHERE u.id=? AND u.tenant_slug=?`)
     .bind(user.id, user.tenantSlug).first<{ email: string; role: string; status: string }>();
   if (!member || !['clinic_admin', 'super_admin'].includes(member.role) || member.status === 'suspended') {
-    throw new InputError('إدارة الاشتراك متاحة لمدير المنشأة.', 403);
+    throw new InputError('إدارة الاشتراك متاحة لمدير مساحة العمل.', 403);
   }
   return member;
 }
@@ -203,7 +211,7 @@ export async function subscriptionApi(request: Request, env: CommerceEnv, url: U
     }, receipts: receipts.results, checkout: latest?.tenant_slug === tenant ? checkoutState(latest) : null,
     offer: signupOffer(env, url.origin)?.plan ?? null });
   }
-  if (!subscription) throw new InputError('لا يوجد اشتراك ذاتي لهذه المنشأة.', 404);
+  if (!subscription) throw new InputError('لا يوجد اشتراك ذاتي لمساحة العمل دي.', 404);
   if (request.method !== 'POST') throw new InputError('طريقة الطلب غير مدعومة.', 405);
   if (url.pathname === '/api/client/subscription/checkout') {
     if (subscription.paid_until > now || subscription.renewal !== 'cancelled') {

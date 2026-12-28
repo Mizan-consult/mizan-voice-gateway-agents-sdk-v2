@@ -259,7 +259,7 @@
       if (!subscription) { status.textContent = 'تجد استهلاك المكالمات المسجّل لحسابك بالأسفل.'; return; }
       status.textContent = value.checkout === 'checking' ? 'جاري التحقق من دفعة الاشتراك.' : subscription.renewalFailed
         ? 'آخر تجديد تعذّر. تقدر تراجع حالة الاشتراك وتاريخ نهاية الفترة المدفوعة.'
-        : subscription.active ? 'اشتراك المنشأة نشط.' : 'انتهت الفترة المدفوعة.';
+        : subscription.active ? 'اشتراك مساحة العمل نشط.' : 'انتهت الفترة المدفوعة.';
       el('subscription-details').replaceChildren(...facts([
         ['الباقة', money(subscription.amount_piasters) + ' كل 30 يومًا'],
         ['نهاية الفترة', date.format(subscription.paidUntil * 1000)],
@@ -318,7 +318,7 @@
       const {channels} = await request('/api/client/channels');
       const channel = channels.find(item => item.provider === 'telegram');
       el('setup-telegram').textContent = channel?.tested ? 'اتأكد الرد على رسالة.' : channel?.state === 'connected'
-        ? 'متصل. ابعت رسالة للتجربة.' : channel?.enabled ? 'اربط بوت منشأتك.' : 'في انتظار تهيئة تليجرام.';
+        ? 'متصل. ابعت رسالة للتجربة.' : channel?.enabled ? 'اربط بوت مساحة العمل.' : 'في انتظار تهيئة تليجرام.';
     } catch { el('setup-telegram').textContent = 'تعذّر التحقق من ربط تليجرام.'; }
   }
 

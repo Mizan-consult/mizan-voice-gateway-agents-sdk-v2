@@ -11,6 +11,10 @@ export async function resolve(specifier, context, next) {
       const candidate = new URL(specifier + ext, context.parentURL);
       if (existsSync(fileURLToPath(candidate))) return next(specifier + ext, context);
     }
+    for (const ext of ['.ts', '.mjs', '.js']) {
+      const candidate = new URL(specifier.replace(/\/$/u, '') + '/index' + ext, context.parentURL);
+      if (existsSync(fileURLToPath(candidate))) return next(specifier.replace(/\/$/u, '') + '/index' + ext, context);
+    }
   }
   return next(specifier, context);
 }

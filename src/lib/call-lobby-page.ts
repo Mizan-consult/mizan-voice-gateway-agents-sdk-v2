@@ -85,7 +85,7 @@ export function renderCallLobbyPage(tenant: TenantConfig, callUrl: string): stri
             </div>
 
             <h1 id="heroTitle"><span id="callTitle">${name}</span><br><span data-en="Talk by voice. No app needed.">اتحدّث صوتيًا. من غير أي تطبيق.</span></h1>
-            <p class="hero-lead" data-en="Ask about services, prices, or working hours, or request a booking. Mizan answers from the business's own knowledge and tells you plainly what is confirmed and what still needs review.">اسأل عن الخدمات أو الأسعار أو مواعيد العمل، أو اطلب حجزًا. ميزان يجاوب من معرفة المنشأة نفسها، ويقولك بوضوح إيه اللي اتأكد وإيه اللي لسه محتاج مراجعة.</p>
+            <p class="hero-lead" data-en="Ask about services, prices, or working hours, or request a booking. Mizan answers from the configured knowledge and tells you plainly what is confirmed and what still needs review.">اسأل عن الخدمات أو الأسعار أو مواعيد العمل، أو اطلب حجزًا. ميزان يجاوب من المعلومات المعتمدة، ويقولك بوضوح إيه اللي اتأكد وإيه اللي لسه محتاج مراجعة.</p>
 
             <div class="call-actions">
               <a class="btn btn-light btn-call-big" id="bigCallBtn" href="${url}" data-call-url>
@@ -168,7 +168,7 @@ export function renderCallLobbyPage(tenant: TenantConfig, callUrl: string): stri
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <div>
             <strong data-en="Knows when to hand off">يعرف متى يحوّل للبشر</strong>
-            <p data-en="If Mizan cannot verify an answer from the business's knowledge, it says so rather than making things up.">إذا لم يجد ميزان إجابة موثّقة في معرفة المنشأة، يقول ذلك بصراحة بدل اختلاق معلومات.</p>
+            <p data-en="If Mizan cannot verify an answer from the configured knowledge, it says so rather than making things up.">إذا لم يجد ميزان إجابة موثّقة في المعلومات المعتمدة، يقول ذلك بصراحة بدل اختلاق معلومات.</p>
           </div>
         </div>
       </div>
@@ -176,14 +176,14 @@ export function renderCallLobbyPage(tenant: TenantConfig, callUrl: string): stri
       <section class="card setup-card" id="setupCard" aria-labelledby="setupTitle">
         <div class="card-head">
           <div>
-            <h2 id="setupTitle" data-en="Connect your business voice link">اربط رابط الصوت الخاص بمنشأتك</h2>
-            <p style="margin-block-start:4px" data-en="For business owners & staff. The visitor call button and QR always point to the active link below.">لأصحاب المنشأة والموظفين. زر الاتصال ورمز QR يشيرون دائمًا إلى الرابط النشط بالأسفل.</p>
+            <h2 id="setupTitle" data-en="Connect your workspace voice link">اربط رابط الصوت الخاص بمساحة عملك</h2>
+            <p style="margin-block-start:4px" data-en="For workspace owners & staff. The visitor call button and QR always point to the active link below.">لأصحاب مساحة العمل والموظفين. زر الاتصال ورمز QR يشيرون دائمًا إلى الرابط النشط بالأسفل.</p>
           </div>
         </div>
 
         <div class="source-row">
           <span data-en="Link source:">مصدر الرابط:</span>
-          <span class="badge sample" id="lobbySourceBadge">صفحة المنشأة</span>
+          <span class="badge sample" id="lobbySourceBadge">صفحة النشاط</span>
           <button class="btn btn-sm" id="fetchLiveBtn" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
             <span data-en="Fetch from my portal (/api/client/share-links)">جلب من البوابة (/api/client/share-links)</span>
@@ -193,7 +193,7 @@ export function renderCallLobbyPage(tenant: TenantConfig, callUrl: string): stri
 
         <form class="form-grid" id="customSlugForm" novalidate>
           <div class="field">
-            <label for="customSlugInput" data-en="Paste a business link (/c/slug) or tenant slug">الصق رابط منشأتك (/c/slug) أو معرّف المنشأة فقط</label>
+            <label for="customSlugInput" data-en="Paste a workspace link (/c/slug) or workspace slug">الصق رابط مساحة عملك (/c/slug) أو معرّف مساحة العمل فقط</label>
             <input id="customSlugInput" type="text" dir="ltr" placeholder="https://www.mizanconsult.com/c/mizan-hq" autocomplete="off">
           </div>
           <div class="form-actions">

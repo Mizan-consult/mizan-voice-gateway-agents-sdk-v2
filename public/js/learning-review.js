@@ -36,7 +36,7 @@ async function request(url, payload) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401) throw Error('سجّل دخولك من لوحة التحكم، وبعدين حدّث الصفحة.');
-    if (response.status === 403) throw Error('الحساب ده ما عندوش صلاحية لمراجعة اقتراحات المنشأة.');
+    if (response.status === 403) throw Error('الحساب ده ما عندوش صلاحية لمراجعة اقتراحات مساحة العمل.');
     throw Error(data.error === 'Internal server error' || !data.error ? 'تعذر تحميل بيانات المراجعة.' : data.error);
   }
   return data;
@@ -89,7 +89,7 @@ function render(candidate, base) {
       ),'لا توجد أدلة متاحة للعرض.');
       appendList(detailBody,'سجل القرارات',history.map(row =>
         'نسخة ' + row.revision + ' · ' + states[row.state] + ' · ' +
-        (row.reviewer_role === 'super_admin' ? 'إدارة المنصة' : 'مدير المنشأة') + ' · ' + eventDate(row.reviewed_at)
+        (row.reviewer_role === 'super_admin' ? 'إدارة المنصة' : 'مدير مساحة العمل') + ' · ' + eventDate(row.reviewed_at)
       ),'لسه مفيش قرار على الاقتراح ده.');
     } catch (error) {
       loaded = false;
@@ -138,7 +138,7 @@ async function load(message = '') {
   const base = endpoint();
   list.replaceChildren();
   if (!base) {
-    status.textContent = 'اختار المنشأة اللي هتراجع اقتراحاتها.';
+    status.textContent = 'اختار مساحة العمل اللي هتراجع اقتراحاتها.';
     return;
   }
 

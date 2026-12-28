@@ -393,7 +393,7 @@ export async function runXPayRenewals(env: XPayEnv, mailer: Mailer, now = Math.f
         to: await env.DB.prepare('SELECT email FROM portal_users WHERE tenant_slug=? LIMIT 1')
           .bind(row.tenant_slug).first<{ email: string }>().then(user => user?.email ?? ''),
         subject: 'تجديد اشتراك ميزان',
-        text: `ينتهي اشتراك منشأتك في ${new Date(row.paid_until * 1000).toISOString().slice(0, 10)}.\n` +
+        text: `ينتهي اشتراك مساحة عملك في ${new Date(row.paid_until * 1000).toISOString().slice(0, 10)}.\n` +
           `مبلغ التجديد: ${(invoice.amount_piasters / 100).toFixed(2)} ج.م لكل 30 يومًا.\n` +
           `جدد الآن: ${url}\nالرابط صالح لمدة 24 ساعة.`,
       });

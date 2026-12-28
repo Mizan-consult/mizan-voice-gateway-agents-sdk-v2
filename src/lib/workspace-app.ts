@@ -92,7 +92,7 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
       console.warn("workspace_membership_denied", { tenantSlug: user.tenantSlug });
       return json(c, {
         error: "Forbidden",
-        reason: "الحساب غير مفعّل في هذه المنشأة أو المنشأة غير متاحة الآن. سجّل الدخول بحساب المنشأة أو تواصل مع مسؤولها.",
+        reason: "الحساب غير مفعّل في مساحة العمل هذه أو مساحة العمل غير متاحة الآن. سجّل الدخول بحساب مساحة العمل أو تواصل مع مسؤولها.",
       }, 403);
     }
     c.set("role", ownerRole(member.role));

@@ -17,7 +17,7 @@
 <main class="account-layout">
   <aside class="account-summary">
     <h2>ميزان للأعمال</h2>
-    <p>مساعد لمنشأتك يرد على مكالمات الويب ورسائل تليجرام بالمصري.</p>
+    <p>مساعد لنشاطك يرد على مكالمات الويب ورسائل تليجرام بالمصري.</p>
     <dl data-plan-summary hidden>
       <div><dt>الاشتراك</dt><dd data-plan-price></dd></div>
       <div><dt>المكالمات</dt><dd data-plan-voice></dd></div>
@@ -31,7 +31,7 @@
     <p class="notice" id="account-test" hidden>وضع اختبار الدفع. استخدم بيانات الاختبار المعتمدة.</p>
     <p id="account-feedback" role="status" aria-live="polite">جاري تحميل الاشتراك…</p>
     <form id="account-link" hidden>
-      <label for="account-email">بريد العمل</label>
+      <label for="account-email">البريد الإلكتروني</label>
       <input id="account-email" name="email" type="email" dir="ltr" autocomplete="email" maxlength="254" required>
       <button class="btn" type="submit">أرسل رابط التأكيد</button>
     </form>
@@ -39,8 +39,8 @@
       <button class="btn" id="account-verify" type="button">أكّد البريد</button>
     </div>
     <form id="account-checkout" hidden>
-      <label for="account-organization">اسم المنشأة</label>
-      <input id="account-organization" name="organization" autocomplete="organization" minlength="2" maxlength="120" required>
+      <label for="account-organization">اسم النشاط أو مساحة العمل (اختياري)</label>
+      <input id="account-organization" name="organization" autocomplete="organization" maxlength="120">
       <div class="account-fields">
         <label>اسم صاحب الحساب
           <input name="name" autocomplete="name" minlength="2" maxlength="100" required>
@@ -52,7 +52,7 @@
       <label for="account-password">كلمة مرور جديدة</label>
       <input id="account-password" name="password" type="password" dir="ltr" autocomplete="new-password" minlength="12" maxlength="128" required>
       <label class="check"><input name="consent" type="checkbox" required>
-        <span>أوافق على <a href="https://ai.mizanconsult.com/terms" target="_blank" rel="noopener">شروط الاشتراك</a> والتجديد التلقائي كل 30 يومًا بالسعر المعروض. أقدر أوقف التجديد من بوابة المنشأة.</span>
+        <span>أوافق على <a href="https://ai.mizanconsult.com/terms" target="_blank" rel="noopener">شروط الاشتراك</a> والتجديد التلقائي كل 30 يومًا بالسعر المعروض. أقدر أوقف التجديد من مساحة عمل ميزان.</span>
       </label>
       <button class="btn" type="submit">تابع للدفع على Paymob</button>
     </form>
@@ -60,7 +60,7 @@
       <a class="btn" id="account-resume" hidden>كمّل الدفع</a>
       <button class="btn outline" id="account-refresh" type="button">تحقق من حالة الدفع</button>
     </div>
-    <a class="btn" id="account-sign-in" href="/login" hidden>ادخل بوابة المنشأة</a>
+    <a class="btn" id="account-sign-in" href="/login" hidden>ادخل مساحة عمل ميزان</a>
     <p class="account-alternative"><a href="/#contact">تواصل مع ميزان أو اطلب عرض سعر مخصص</a></p>
   </div>
 </main>

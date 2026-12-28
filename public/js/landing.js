@@ -14,7 +14,7 @@ const WORKSPACE_STATUSES = [
   "failed", "cancelled", "uncertain", "blocked", "closed"
 ];
 const WORKSPACE_STATUS_SEMANTICS = {
-  queued: "Recorded and waiting for a worker or the tenant team. Nothing external has run.",
+  queued: "Recorded and waiting for a worker or the workspace team. Nothing external has run.",
   running: "A worker holds it and is doing the work now.",
   awaiting_approval: "A human decision is required before it can continue.",
   awaiting_delivery: "Prepared or approved locally; external delivery is not recorded as complete.",
@@ -131,8 +131,8 @@ function mapTaskExecution(row) {
 function mapRequestExecution(row) {
   let status, semantics, next = "none";
   switch (row.status) {
-    case "open": status = "queued"; semantics = "Recorded locally and waiting for the tenant team."; break;
-    case "in_progress": status = "running"; semantics = "The tenant team is working on it."; break;
+    case "open": status = "queued"; semantics = "Recorded locally and waiting for the workspace team."; break;
+    case "in_progress": status = "running"; semantics = "The workspace team is working on it."; break;
     case "responded": status = "closed"; semantics = "A local response is recorded. External delivery is not proven."; break;
     case "closed": status = "closed"; semantics = "Closed locally. External delivery is not proven."; break;
     case "cancelled": status = "cancelled"; semantics = "Cancelled; nothing further will run."; break;
@@ -236,7 +236,7 @@ const L = {
     closed: { ar: "مغلق", en: "Closed", tone: "closed" }
   },
   semanticsAr: {
-    queued: "مسجّل وينتظر منفّذًا أو فريق المنشأة. لم يُنفَّذ شيء خارجي بعد.",
+    queued: "مسجّل وينتظر منفّذًا أو فريق مساحة العمل. لم يُنفَّذ شيء خارجي بعد.",
     running: "يمسك به منفّذ ويعمل عليه الآن؛ لا نتيجة نهائية مؤكدة بعد.",
     awaiting_approval: "مطلوب قرار بشري قبل أن يتكمل التنفيذ. لا يُسلَّم شيء قبل هذا القرار.",
     awaiting_delivery: "مُعدّ أو معتمد محليًا؛ التسليم الخارجي غير مسجّل كمكتمل.",
@@ -396,7 +396,7 @@ const L = {
       titleAr: "إيصال المزوّد يثبت قبول المزوّد، لا وصول الرسالة للمستلم",
       titleEn: "A provider receipt proves provider acceptance, not delivery",
       rule: "receipt.kind === 'provider_receipt'  ≠  recipient_delivered",
-      bodyAr: "هذا الفرق محفور في نص الإيصال نفسه (receipt.meaning) وفي واجهة المستخدم، حتى لا يظن صاحب المنشأة أن رسالة وصلت أو عُرفت استجابتها لمجرد أن خادم المراسلة قبلها.",
+      bodyAr: "هذا الفرق محفور في نص الإيصال نفسه (receipt.meaning) وفي واجهة المستخدم، حتى لا يظن صاحب مساحة العمل أن رسالة وصلت أو عُرفت استجابتها لمجرد أن خادم المراسلة قبلها.",
       bodyEn: "This distinction is embedded in receipt.meaning and in every card, so no operator mistakes a queue/transport acknowledgement for a delivered message.",
       ptsAr: ["ينطبق أيضًا على إرسال البريد الإلكتروني للمخرجات: delivery_confirmed يظل false ما لم يثبت الناقل.", "لا توجد خانة «تم التسليم» مستنتجة من الموافقة المحلية."],
       ptsEn: ["Email delivery to artifacts follows the same rule: delivery_confirmed stays false unless proven.", "Local approval never produces a delivery receipt."],
@@ -416,13 +416,13 @@ const L = {
       demoEn: [{ t: "company_tasks.state", p: "native_status = review", b: "review", c: "var(--violet-bg);color:var(--violet)" }, { t: "Documented projection", p: "status_source = company_tasks.state", b: "awaiting_approval", c: "var(--amber-bg);color:var(--amber)" }]
     },
     {
-      tabAr: "٤. نطاق المنشأة من الجلسة", tabEn: "4. Tenant from session", num: "04",
+      tabAr: "٤. نطاق مساحة العمل من الجلسة", tabEn: "4. Workspace scope from session", num: "04",
       titleAr: "tenant_scope يأتي دائمًا من الجلسة الموقّعة",
       titleEn: "tenant_scope always comes from the signed session",
       rule: "tenant = session.tenantSlug  (no query / body override)",
-      bodyAr: "الواجهة لا ترسل معامل tenant لتغيير المنشأة، والخادم يعيد فحص العضوية والدور وحالة المنشأة في قاعدة البيانات مع كل طلب. محاولة تمرير منشأة أخرى مرفوضة وليست مُبعدة بصمت.",
-      bodyEn: "The UI never passes a tenant override. The server re-reads membership, role and tenant status from D1 on every request. Cross-tenant parameter overrides are rejected.",
-      ptsAr: ["حساب معلّق أو دور غير مصرح يتلقى 403 مع رسالة عربية واضحة.", "محادثات مساحة العمل خاصة بصاحبها حتى داخل نفس المنشأة."],
+      bodyAr: "الواجهة لا ترسل معامل tenant لتغيير مساحة العمل، والخادم يعيد فحص العضوية والدور وحالة مساحة العمل في قاعدة البيانات مع كل طلب. محاولة تمرير مساحة عمل أخرى مرفوضة وليست مُبعدة بصمت.",
+      bodyEn: "The UI never passes a tenant override. The server re-reads membership, role and workspace status from D1 on every request. Cross-workspace parameter overrides are rejected.",
+      ptsAr: ["حساب معلّق أو دور غير مصرح يتلقى 403 مع رسالة عربية واضحة.", "محادثات مساحة العمل خاصة بصاحبها حتى داخل نفس مساحة العمل."],
       ptsEn: ["Suspended tenants and forbidden roles receive 403 with an explicit reason.", "Workspace conversations stay private even to colleagues in the same tenant."],
       demoAr: [{ t: "كوكي الجلسة الموقّع (__Host-)", p: "SessionUser.tenantSlug = 'al-noor-clinic'", b: "المصدر الوحيد للنطاق", c: "var(--green-bg);color:var(--green)" }, { t: "?tenant=other-tenant في الرابط", p: "Rejected: tenant override is not accepted", b: "مرفوض 400 / 403", c: "var(--red-bg);color:var(--red)" }],
       demoEn: [{ t: "Signed __Host- session cookie", p: "SessionUser.tenantSlug = 'al-noor-clinic'", b: "Authoritative scope", c: "var(--green-bg);color:var(--green)" }, { t: "?tenant=other-tenant in URL", p: "Rejected: tenant override is not accepted", b: "Denied 400 / 403", c: "var(--red-bg);color:var(--red)" }]
@@ -660,7 +660,7 @@ const L = {
     const badge = document.getElementById("landSourceBadge");
     if (badge) {
       const labels = {
-        tenant: ["صفحة المنشأة", "Business page", "live"],
+        tenant: ["صفحة النشاط", "Workspace page", "live"],
         live: ["من حسابك (مباشر)", "Live from account", "live"],
         manual: ["معاينة محلية", "Local preview", "manual"]
       };
@@ -759,8 +759,8 @@ const L = {
       });
       if (res.status === 401 || res.status === 403) {
         showShareMsg("warn", lang === "ar"
-          ? `هذه الميزة تحتاج تسجيل الدخول (HTTP ${res.status}). <a href="/login" style="font-weight:700;text-decoration:underline">سجّل الدخول</a> ثم أعد المحاولة، أو الصق رابط منشأتك بالأسفل.`
-          : `This needs sign-in (HTTP ${res.status}). <a href="/login" style="font-weight:700;text-decoration:underline">Sign in</a> and retry, or paste your business link below.`);
+          ? `هذه الميزة تحتاج تسجيل الدخول (HTTP ${res.status}). <a href="/login" style="font-weight:700;text-decoration:underline">سجّل الدخول</a> ثم أعد المحاولة، أو الصق رابط مساحة عملك بالأسفل.`
+          : `This needs sign-in (HTTP ${res.status}). <a href="/login" style="font-weight:700;text-decoration:underline">Sign in</a> and retry, or paste your workspace link below.`);
         return;
       }
       if (!res.ok) {
@@ -774,14 +774,14 @@ const L = {
       }
       const slug = shareSlugFromUrl(data?.call_url);
       if (!slug) {
-        showShareMsg("err", lang === "ar" ? "لم يُرجع الخادم رابط منشأة صالحًا." : "The server did not return a valid business link.");
+        showShareMsg("err", lang === "ar" ? "لم يُرجع الخادم رابط مساحة عمل صالحًا." : "The server did not return a valid workspace link.");
         return;
       }
       shareState.social = data.social && typeof data.social === "object" ? data.social : null;
       applyShareSlug(slug, "live", data.tenant_name);
       showShareMsg("ok", lang === "ar"
-        ? `تم جلب رابط المنشأة${data.tenant_name ? ` (${esc(data.tenant_name)})` : ""} وتحديث المعاينات.`
-        : `Fetched the business link${data.tenant_name ? ` (${esc(data.tenant_name)})` : ""} and updated the previews.`);
+        ? `تم جلب رابط مساحة العمل${data.tenant_name ? ` (${esc(data.tenant_name)})` : ""} وتحديث المعاينات.`
+        : `Fetched the workspace link${data.tenant_name ? ` (${esc(data.tenant_name)})` : ""} and updated the previews.`);
     } catch {
       showShareMsg("err", lang === "ar" ? "تعذّر الوصول إلى /api/client/share-links." : "Could not reach /api/client/share-links.");
     } finally {
@@ -794,8 +794,8 @@ const L = {
     const slug = normalizeShareSlug(input?.value);
     if (!slug) {
       showShareMsg("err", lang === "ar"
-        ? "صيغة غير صالحة. الصق رابطًا ينتهي بـ /c/&lt;slug&gt; أو معرّف منشأة فقط."
-        : "Invalid format. Paste a link ending in /c/&lt;slug&gt; or a tenant slug only.");
+        ? "صيغة غير صالحة. الصق رابطًا ينتهي بـ /c/&lt;slug&gt; أو معرّف مساحة عمل فقط."
+        : "Invalid format. Paste a link ending in /c/&lt;slug&gt; or a workspace slug only.");
       return;
     }
     shareState.social = null;
@@ -812,7 +812,7 @@ const L = {
   });
   document.getElementById("landResetUrlBtn")?.addEventListener("click", () => {
     resetSharePreview();
-    showShareMsg("warn", lang === "ar" ? "عُدنا إلى رابط المنشأة الافتراضي." : "Restored the default business link.");
+    showShareMsg("warn", lang === "ar" ? "عُدنا إلى رابط مساحة العمل الافتراضي." : "Restored the default workspace link.");
   });
   document.getElementById("copyEmbedBtn")?.addEventListener("click", async () => {
     try {

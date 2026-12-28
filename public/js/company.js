@@ -24,7 +24,7 @@ function render(tasks){
  el('disconnect').hidden=!settings.page_id;
  el('schedule').textContent=settings.scheduled?'إيقاف المهام الدورية':'تفعيل المهام الدورية بتوقيت القاهرة';
  el('jobs').replaceChildren();
- if(!tasks.length)el('jobs').textContent='لسه مفيش مهام للمنشأة دي.';
+ if(!tasks.length)el('jobs').textContent='لسه مفيش مهام لمساحة العمل دي.';
  for(const task of [...tasks.filter(task=>task.state==='review'),...tasks.filter(task=>task.state!=='review')]){
   const article=document.createElement('article'),title=document.createElement('h3'),brief=document.createElement('p'),result=document.createElement('pre');
   title.textContent=roles[task.role]+' · '+states[task.state];brief.textContent=task.brief;result.textContent=task.result||'';
@@ -52,7 +52,7 @@ async function load(){
   for(const id of ['manualbody','token','pageid','brief'])el(id).value='';
   for(const id of ['manuals','jobs','page'])el(id).textContent='';
  }
- if(!slug){el('status').textContent='اختار منشأة.';return;}
+ if(!slug){el('status').textContent='اختار مساحة عمل.';return;}
  el('status').textContent='جاري تحميل المهام…';
  try{
   const data=await api(endpoint(slug));
