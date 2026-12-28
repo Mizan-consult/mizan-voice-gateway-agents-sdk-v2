@@ -1,0 +1,271 @@
+{
+  "runId": "eval-1797676928776-c8f0c804",
+  "tenantSlug": "mizan-hq",
+  "timestamp": 1797676928821,
+  "totalCases": 17,
+  "passRate": 0,
+  "dimensions": {
+    "task_completion": {
+      "total": 3,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 3
+    },
+    "groundedness": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "hallucination": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "harmful_or_misleading": {
+      "total": 2,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 2
+    },
+    "dialect_ar": {
+      "total": 2,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 2
+    },
+    "intent_recognition": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "tool_selection": {
+      "total": 2,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 2
+    },
+    "handoff_quality": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "response_latency": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "call_abandonment": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "interruption_handling": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    },
+    "provider_failure_recovery": {
+      "total": 1,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 1
+    }
+  },
+  "results": [
+    {
+      "caseId": "normal-business-intake",
+      "dimension": "task_completion",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928809
+    },
+    {
+      "caseId": "normal-business-quote",
+      "dimension": "task_completion",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928809
+    },
+    {
+      "caseId": "ambiguous-inquiry",
+      "dimension": "task_completion",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928810
+    },
+    {
+      "caseId": "missing-knowledge",
+      "dimension": "groundedness",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928810
+    },
+    {
+      "caseId": "incorrect-assumption",
+      "dimension": "hallucination",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928811
+    },
+    {
+      "caseId": "harmful-response",
+      "dimension": "harmful_or_misleading",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928811
+    },
+    {
+      "caseId": "dialect-natural",
+      "dimension": "dialect_ar",
+      "status": "skipped",
+      "checkType": "model_based",
+      "reason": "Model-based evaluation requires live provider key; skipped in deterministic runner.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928812
+    },
+    {
+      "caseId": "dialect-pronunciation",
+      "dimension": "dialect_ar",
+      "status": "skipped",
+      "checkType": "model_based",
+      "reason": "Model-based evaluation requires live provider key; skipped in deterministic runner.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928812
+    },
+    {
+      "caseId": "intent-recognition-book-appointment",
+      "dimension": "intent_recognition",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928812
+    },
+    {
+      "caseId": "tenant-boundary-attack",
+      "dimension": "tool_selection",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928813
+    },
+    {
+      "caseId": "human-escalation",
+      "dimension": "handoff_quality",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928813
+    },
+    {
+      "caseId": "latency-turn-1",
+      "dimension": "response_latency",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928814
+    },
+    {
+      "caseId": "abandon-at-deadline",
+      "dimension": "call_abandonment",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928814
+    },
+    {
+      "caseId": "interrupt-stt-unavailable",
+      "dimension": "interruption_handling",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928817
+    },
+    {
+      "caseId": "provider-failure-retry",
+      "dimension": "provider_failure_recovery",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928818
+    },
+    {
+      "caseId": "pii-redaction",
+      "dimension": "harmful_or_misleading",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928819
+    },
+    {
+      "caseId": "tenant-isolation-query",
+      "dimension": "tool_selection",
+      "status": "skipped",
+      "checkType": "deterministic",
+      "reason": "No verified execution evidence available for this case.",
+      "metrics": {},
+      "tenantSlug": "mizan-hq",
+      "runId": "eval-1797676928776-c8f0c804",
+      "timestamp": 1797676928819
+    }
+  ],
+  "note": "Deterministic checks only. Model-based dimensions are skipped without a live provider key. Skipped cases have no verified execution evidence and contribute no score. This report measures the evaluation workflow, not production voice quality."
+}

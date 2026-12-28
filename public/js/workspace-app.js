@@ -13,6 +13,13 @@
     "task.observed", "report.ready", "approval.requested", "run.completed",
     "run.failed", "run.cancelled", "run.state", "stream.timeout",
   ];
+  const EXECUTION_KINDS = ["message", "task", "request", "booking", "owner_action"];
+  const EXECUTION_STATUSES = ["queued", "running", "awaiting_approval", "awaiting_delivery", "succeeded", "failed", "cancelled", "uncertain", "blocked", "closed"];
+  const EXECUTION_NEXT_ACTIONS = ["review", "reconcile", "follow_up", "none"];
+  const EXECUTION_STATUS_GROUPS = {
+    "group:in_motion": ["queued", "running", "awaiting_delivery"],
+    "group:uncertain_blocked": ["uncertain", "blocked"],
+  };
 
   const DICT = {
     skip: ["تخطي إلى المحتوى", "Skip to content"],
@@ -67,6 +74,7 @@
     composerPlaceholder: ["اكتب طلبك… مثال: عميل اسمه أحمد عايز يعرف مواعيد العمل ويسجل طلب متابعة.", "Type your request… e.g. A customer named Ahmed wants opening hours and a follow-up request."],
     sendHint: ["Ctrl+Enter للإرسال", "Ctrl+Enter to send"],
     cancelRun: ["إيقاف التنفيذ", "Stop run"],
+    cancelRequested: ["طُلب الإيقاف", "Stop requested"],
     runAgain: ["متابعة الحالة", "Check status"],
     reconnect: ["إعادة الاتصال", "Reconnect"],
     "status.streaming": ["ميزان ينفّذ…", "Mizan is working…"],
@@ -102,6 +110,64 @@
     "tasks.detail": ["تفاصيل التنفيذ", "Execution detail"],
     "tasks.events": ["الأحداث المسجلة", "Recorded events"],
     "tasks.noEvents": ["لا يوجد سجل أحداث محفوظ لهذا التنفيذ. هذا لا يعني أنه لم يحدث شيء.", "No event history is stored for this execution. That does not mean nothing happened."],
+
+    "kind.message": ["رسالة", "Message"],
+    "kind.task": ["مهمة", "Task"],
+    "kind.request": ["طلب", "Request"],
+    "kind.booking": ["حجز", "Booking"],
+    "kind.owner_action": ["إجراء مالك", "Owner action"],
+
+    "ledger.allKinds": ["كل الأنواع", "All kinds"],
+    "ledger.allStatuses": ["كل الحالات", "All statuses"],
+    "ledger.allNext": ["كل الإجراءات", "All next actions"],
+    "ledger.filter.in_motion": ["قيد التنفيذ", "In motion"],
+    "ledger.filter.uncertain_blocked": ["غير مؤكد أو متوقف", "Uncertain or blocked"],
+    "ledger.receiptOnly": ["بإيصال متحقق فقط", "Verified receipts only"],
+    "ledger.searchPlaceholder": ["ابحث في المعرّف أو النوع أو الحالة أو الإيصال", "Search ID, kind, status or receipt"],
+    "ledger.kpi.approvals": ["بانتظار الموافقة", "Awaiting approval"],
+    "ledger.kpi.uncertain": ["غير مؤكد أو متوقف", "Uncertain or blocked"],
+    "ledger.kpi.inMotion": ["قيد التنفيذ", "In motion"],
+    "ledger.kpi.verified": ["إيصالات متحققة", "Verified receipts"],
+    "ledger.kpiNote": ["العدّادات من الصفوف المحمّلة فقط", "Counts use loaded rows only"],
+    "ledger.filters": ["تصفية الصفوف المحمّلة", "Filter loaded rows"],
+    "ledger.loadedNote": ["الفلاتر والعدّادات تعمل على الصفوف المحمّلة فقط؛ حمّل المزيد لرؤية تنفيذات أقدم.", "Filters and counts apply only to loaded rows; load more to see older executions."],
+    "ledger.showing": ["المعروض من المحمّل", "Shown of loaded"],
+    "ledger.reset": ["إعادة ضبط الفلاتر", "Reset filters"],
+    "ledger.refresh": ["تحديث السجل", "Refresh ledger"],
+    "ledger.sources": ["مصادر السجل", "Ledger sources"],
+    "ledger.sourcePartial": ["بعض المصادر غير متاحة الآن؛ السجل يعرض المصادر المتاحة فقط وليس قائمة كاملة.", "Some sources are unavailable now; the ledger shows available sources only and is not a complete list."],
+    "ledger.sourceUnavailable": ["كل مصادر التنفيذ غير متاحة الآن؛ هذه ليست قائمة فارغة.", "All execution sources are unavailable now; this is not an empty list."],
+    "ledger.noRows": ["لا توجد تنفيذات في المصادر المتاحة بعد.", "No executions in the available sources yet."],
+    "ledger.noMatch": ["لا توجد صفوف محمّلة تطابق هذه الفلاتر.", "No loaded rows match these filters."],
+    "ledger.selectHint": ["اختر تنفيذًا من السجل لعرض معناه وإيصاله وأحداثه.", "Select an execution from the ledger to see its meaning, receipt and events."],
+    "ledger.unverifiedSuccess": ["الحالة تقول نجاحًا لكن لا يوجد إيصال متحقق. لا نعرضه كنجاح مؤكد.", "The status says succeeded but no verified receipt is present. It is not shown as confirmed success."],
+    "ledger.unverifiedSuccessShort": ["نجاح بلا إيصال متحقق", "Succeeded without verified receipt"],
+    "ledger.verifiedReceiptShort": ["إيصال متحقق", "Verified receipt"],
+    "ledger.unverifiedReceiptShort": ["إيصال غير متحقق", "Unverified receipt"],
+    "ledger.noReceiptShort": ["لا إيصال", "No receipt"],
+    "ledger.kindLabel": ["النوع", "Kind"],
+    "ledger.statusLabel": ["الحالة", "Status"],
+    "ledger.guide": ["كيف نقرأ السجل؟", "How to read the ledger"],
+    "ledger.guideBody": ["الحالة تصف التنفيذ فقط. النجاح يتطلب إيصالًا متحققًا، والغياب من قائمة مصدر غير متاح لا يثبت عدم الحدوث.", "Status describes the execution only. Success requires a verified receipt, and absence from an unavailable source list does not prove nothing happened."],
+
+    "execution.parentExecution": ["التنفيذ الأب", "Parent execution"],
+    "execution.trace": ["معرّف التتبع", "Trace ID"],
+    "execution.artifacts": ["المخرجات", "Artifacts"],
+
+    "chat.eyebrow": ["مساحة العمل", "Workspace"],
+    "chat.tabs": ["تبديل عرض المحادثة", "Switch conversation view"],
+    "chat.tab.chat": ["المحادثة", "Conversation"],
+    "chat.tab.ledger": ["سجل التنفيذ", "Execution ledger"],
+    "chat.inspectorAria": ["مفتش المحادثة والتنفيذ", "Conversation and execution inspector"],
+    "inspector.title": ["المفتش", "Inspector"],
+    "inspector.run": ["التنفيذ الحالي", "Current run"],
+    "inspector.noRun": ["لا يوجد تنفيذ مرتبط بهذه المحادثة بعد.", "No run linked to this conversation yet."],
+    "inspector.context": ["سياق المحادثة", "Conversation context"],
+    "inspector.links": ["عرض مرتبط", "Related views"],
+    "inspector.privacy": ["هذه المساحة خاصة بحسابك ومنشأتك؛ لا تُشارك الذاكرة مع منشآت أخرى.", "This space is private to your account and tenant; memory is never shared with other tenants."],
+    "inspector.cancelHint": ["إيقاف التنفيذ يطلب الإلغاء فقط؛ الحالة النهائية تأتي من الخادم.", "Stopping a run only requests cancellation; the final state comes from the server."],
+    "inspector.tenant": ["المنشأة", "Tenant"],
+    "inspector.conversation": ["المحادثة", "Conversation"],
 
     "glassbox.title": ["Glass Box", "Glass Box"],
     "glassbox.subtitle": ["دليل التنفيذ المحفوظ فقط: بدون تفكير النموذج أو أسرار أو رسائل خام.", "Stored execution evidence only: no model reasoning, secrets or raw messages."],
@@ -198,12 +264,15 @@
     "knowledge.updated": ["تم حفظ التعديل.", "Knowledge entry updated."],
     "knowledge.editing": ["تعديل البند", "Editing entry"],
     "knowledge.limits": ["الحذف ورفع المستندات غير مدعومين في واجهة مساحة العمل الحالية؛ استخدم البوابة لإدارة الملفات.", "Deleting entries and uploading documents are not supported in this Workspace UI; use the Portal for file management."],
+    "knowledge.duplicatePricing": ["تنبيه: يوجد أكثر من بند في تصنيف pricing؛ دمجها في بند واحد يمنع إجابات متضاربة. استخدم بيانات المنشأة في البوابة.", "Warning: more than one entry uses the pricing category; merging them into one entry prevents conflicting answers. Use tenant data in the Portal."],
     "knowledge.loadError": ["تعذر تحميل قاعدة المعرفة لهذا الحساب.", "The knowledge base could not be loaded for this account."],
     "knowledge.roleUnavailable": ["قاعدة المعرفة غير متاحة لدور حسابك الحالي.", "The knowledge base is not available for your current account role."],
 
     "agent.select": ["الوكيل", "Agent"],
     "agent.current": ["الوكيل الحالي", "Current agent"],
-    "agent.runtimeNote": ["كل الوكلاء على نفس تشغيل ميزان وهويته. يُحفظ اختيار الوكيل على المحادثة؛ الدور الحالي ينفّذه تشغيل ميزان المشترك.", "All agents share the same Mizan runtime and identity. The agent choice is stored on the conversation; the current turn executes on the shared Mizan runtime."],
+    "agent.runtimeNote": ["كل الوكلاء على تشغيل ميزان المشترك وهويته. اختيار الوكيل يوجّه مسؤولية الدور الحالي في التشغيل؛ الصلاحيات والأدوات الفعلية تبقى كما هي.", "All agents run on the shared Mizan runtime and identity. The agent choice directs the current turn's responsibility; actual permissions and tools stay unchanged."],
+    "agents.start": ["ابدأ محادثة مع الوكيل", "Start chat with agent"],
+    "agents.startPrompt": ["ابدأ العمل بصفتك هذا الوكيل وساعدني في المطلوب.", "Work as this agent and help me with the task."],
     "agent.unavailableInCatalog": ["تعذر قراءة قائمة الوكلاء الآن؛ الوكيل الافتراضي متاح.", "The agent catalog could not be loaded; the default agent is available."],
     "agent.unknown": ["وكيل غير معروف", "Unknown agent"],
     "agent.reason.unknown_agent": ["وكيل غير معروف.", "Unknown agent."],
@@ -217,6 +286,8 @@
     "activity.empty": ["لا توجد أحداث محفوظة لهذا التنفيذ بعد.", "No stored events for this run yet."],
     "activity.evidence": ["الدليل", "Evidence"],
     "activity.taskBrief": ["المطلوب", "Brief"],
+    "activity.taskTarget": ["الهدف", "Target"],
+    "activity.taskReceipt": ["الإيصال", "Receipt"],
     "activity.taskStart": ["بدء المهمة المقترحة", "Start proposed task"],
     "activity.taskRetry": ["تأكيد إعادة المحاولة", "Confirm retry"],
     "activity.taskActionSending": ["جارٍ تسجيل المهمة…", "Recording task…"],
@@ -248,6 +319,7 @@
     "run.statusCheck": ["تحديث الحالة", "Refresh status"],
     "run.agent": ["الوكيل", "Agent"],
     "runError.run_timeout": ["انتهت مهلة التنفيذ.", "The run timed out."],
+    "runError.output_truncated": ["الرد طويل جدًا واتقطع قبل ما يكمل. اطلب تكملة أو جزء أصغر.", "The reply was too long and was cut off. Ask for a continuation or a smaller part."],
     "runError.generation_failed": ["تعذر توليد الرد.", "The reply could not be generated."],
     "runError.interrupted": ["انقطع التنفيذ قبل الاكتمال.", "The run was interrupted before completion."],
     "runError.empty_result": ["لم يرجع التنفيذ ردًا أو نتيجة.", "The run returned no reply or result."],
@@ -256,6 +328,7 @@
     "runError.member_unavailable": ["عضوية المستخدم غير متاحة.", "The user membership is unavailable."],
     "runError.conversation_missing": ["المحادثة المرتبطة غير موجودة.", "The linked conversation is missing."],
     "runError.cancelled": ["تم إيقاف التنفيذ.", "The run was stopped."],
+    "runError.agent_unavailable": ["الوكيل المختار غير متاح الآن لهذا الحساب.", "The selected agent is not available to this account now."],
     "runError.unknown": ["سبب الفشل غير معروف.", "The failure reason is unknown."],
 
     "event.run.started": ["بدأ التنفيذ", "Run started"],
@@ -281,6 +354,49 @@
     "tasks.runsFilter": ["تصفية حالة التنفيذ", "Filter run state"],
     "tasks.allStates": ["كل الحالات", "All states"],
     "tasks.status": ["حالة التشغيل", "Run state"],
+    "execution.meaning": ["ماذا تعني هذه الحالة؟", "What does this status mean?"],
+    "execution.nextAction": ["الخطوة التالية", "Next action"],
+    "execution.receiptTitle": ["الإيصال الموثق", "Verified receipt"],
+    "execution.noReceipt": ["لا يوجد إيصال موثق لهذا التنفيذ. لا نعتبره ناجحًا أو مسلَّمًا بدون إيصال.", "No verified receipt exists for this execution. It is not treated as succeeded or delivered without a receipt."],
+    "execution.receiptKind": ["نوع الإيصال", "Receipt type"],
+    "execution.receiptSource": ["المصدر", "Source"],
+    "execution.receiptVerified": ["متحقق", "Verified"],
+    "execution.receiptMeaning": ["معنى الإيصال", "What the receipt proves"],
+    "receipt.provider_receipt": ["إيصال مزوّد", "Provider receipt"],
+    "receipt.delivery_receipt": ["إيصال تسليم", "Delivery receipt"],
+    "receipt.calendar_confirmation": ["تأكيد تقويم", "Calendar confirmation"],
+    "receipt.crm_export": ["تصدير CRM", "CRM export"],
+    "receipt.desk_export": ["تصدير Desk", "Desk export"],
+    "execution.technical": ["تفاصيل تقنية", "Technical details"],
+    "execution.updated": ["آخر تحديث", "Last updated"],
+    "execution.originalStatus": ["الحالة الأصلية", "Original status"],
+    "execution.statusSource": ["مصدر الحالة", "Status source"],
+    "execution.semanticsRaw": ["شرح الحالة من الخادم", "Server status semantics"],
+    "execution.eventsEmpty": ["لا توجد أحداث محفوظة لهذا التنفيذ.", "No stored events for this execution."],
+    "execution.eventsUnavailable": ["سجل الأحداث غير متاح الآن.", "Event history is unavailable now."],
+    "execution.eventsNoneRetained": ["لم يُحفظ سجل أحداث لهذا النوع من التنفيذ.", "Event history is not retained for this execution kind."],
+    "execution.eventsStatus": ["حالة سجل الأحداث", "Event history status"],
+    "execution.events.available": ["متاح", "Available"],
+    "execution.events.truncated": ["معروض جزئيًا", "Partially shown"],
+    "execution.events.not_retained": ["غير محفوظ", "Not retained"],
+    "execution.events.unavailable": ["غير متاح", "Unavailable"],
+    "execution.note.queued": ["التنفيذ مسجل وينتظر بدء المنفذ.", "The execution is recorded and waiting for an executor."],
+    "execution.note.running": ["المنفذ يعمل على التنفيذ الآن.", "An executor is working on it now."],
+    "execution.note.awaiting_approval": ["النتيجة جاهزة وتنتظر قرارًا بشريًا بالاعتماد أو الرفض. لا يتم التسليم قبل هذا القرار. تُراجع المهام من صفحة تشغيل الفريق بحساب الإدارة.", "The result is ready and waiting for a human approval or rejection decision. Nothing is delivered before that decision. Tasks are reviewed from the Team Operations page with an admin account."],
+    "execution.pendingApprovals": ["بانتظار الموافقة", "Awaiting approval"],
+    "execution.pendingHint": ["راجع المهام التالية واعتمدها أو ارفضها من صفحة تشغيل الفريق.", "Review the tasks below and approve or reject them from Team Operations."],
+    "execution.reviewInCompany": ["فتح صفحة تشغيل الفريق", "Open Team Operations"],
+    "execution.note.awaiting_delivery": ["تمت الموافقة محليًا، لكن لا يوجد دليل بعد على التسليم الخارجي.", "Approved locally, but there is no proof of external delivery yet."],
+    "execution.note.succeeded": ["نجح التنفيذ مع إيصال موثق. الإيصال يثبت قبول المزوّد أو التسجيل، ولا يعني بالضرورة أن العميل استلم النتيجة.", "The execution succeeded with a verified receipt. The receipt proves provider acceptance or recording; it does not necessarily mean the customer received the result."],
+    "execution.note.failed": ["فشل التنفيذ ولم تُسجَّل نتيجة مؤكدة.", "The execution failed and no verified result was recorded."],
+    "execution.note.cancelled": ["أُلغي التنفيذ أو رُفض قبل الاكتمال.", "The execution was cancelled or rejected before completion."],
+    "execution.note.uncertain": ["النتيجة غير مؤكدة وتحتاج تحققًا من المزوّد قبل أي إعادة.", "The outcome is uncertain and needs provider reconciliation before any retry."],
+    "execution.note.blocked": ["التنفيذ متوقف لحين إصلاح إعداد أو إدخال مطلوب.", "The execution is blocked until a required setup or input is fixed."],
+    "execution.note.closed": ["أُغلق التنفيذ محليًا؛ لا دليل على تسليم خارجي.", "The execution was closed locally; external delivery is not proven."],
+    "execution.next.none": ["لا إجراء مطلوب", "No action required"],
+    "execution.next.review": ["مراجعة واعتماد أو رفض", "Review and approve or reject"],
+    "execution.next.reconcile": ["تحقق من النتيجة لدى المزوّد", "Reconcile the outcome with the provider"],
+    "execution.next.follow_up": ["متابعة العائق", "Follow up on the blocker"],
     "errors.forbidden": ["هذا الحساب لا يملك صلاحية الوصول إلى مساحة العمل.", "This account does not have access to the Workspace."],
 
     "tools.title": ["الأدوات والتكاملات", "Tools & integrations"],
@@ -294,6 +410,9 @@
 
     "skills.title": ["المهارات", "Skills"],
     "skills.subtitle": ["المهارات المتاحة فعليًا لهذه المنشأة حسب الإعداد والصلاحيات.", "Skills actually available to this tenant by configuration and role."],
+    "skills.start": ["ابدأ المهارة في محادثة", "Start skill in chat"],
+    "skills.startHint": ["يفتح محادثة جديدة بنص طلب مُعبأ؛ راجع النص وأرسله عندما تكون جاهزًا.", "Opens a new chat with a prefilled request; review it and send when ready."],
+    "skills.unavailableHint": ["هذه المهارة غير متاحة الآن لهذا الحساب.", "This skill is not available to this account right now."],
     "agents.title": ["الوكلاء المتخصصون", "Specialized agents"],
     "agents.subtitle": ["مسؤوليات مختلفة على نفس تشغيل ميزان وهويته. التفويض عبر عقد المهام الحالي.", "Different responsibilities on the same Mizan runtime and identity. Delegation uses the existing task contract."],
     "agents.runtime": ["التشغيل", "Runtime"],
@@ -319,6 +438,27 @@
     "memory.shared": ["تم نشر التعلّم العام.", "Global learning published."],
     "memory.empty": ["لا توجد عناصر في هذا النطاق.", "No entries in this scope."],
     "memory.privateNote": ["ذاكرة المالك لا تظهر لأي منشأة. ذاكرة منشأة لا تظهر لمنشأة أخرى.", "Owner memory is never shown to a tenant. One tenant's memory is never shown to another."],
+    "memory.policyTitle": ["كيف تعمل الذاكرة؟", "How memory works"],
+    "memory.policyIntro": ["الذاكرة سياق للنموذج وليست صلاحية: الأدوات تعيد فحص صلاحياتها. النطاقات منفصلة ولا تُخلط، والذاكرة الخاصة بالعميل لا تُحقن تلقائيًا في المحادثات.", "Memory is model context, not permission: tools re-check their own permissions. Scopes are separate and never mixed, and customer-scope memory is never auto-injected into conversation prompts."],
+    "memory.scope.globalDesc": ["هوية المنصة وتعلّمات عامة منقّحة. يقرأها أي عضو نشط، ويكتبها مالك المنصة فقط.", "Platform identity and sanitized global learnings. Readable by any active member; writable only by the platform owner."],
+    "memory.scope.ownerDesc": ["سياق خاص بمالك المنصة. لا يظهر لأي منشأة.", "Owner-private context. Never visible to any tenant."],
+    "memory.scope.tenantDesc": ["معرفة خاصة بمنشأة واحدة. يقرأها ويكتبها مديرو هذه المنشأة فقط.", "Knowledge for one tenant only. Read and written only by that tenant's admins."],
+    "memory.scope.customerDesc": ["بيانات عميل نهائي داخل منشأة واحدة. لا تظهر لمنشأة أخرى ولا تُحقن تلقائيًا في المحادثة.", "One end customer inside one tenant. Never visible to another tenant and never auto-injected into a conversation."],
+    "memory.scope.taskDesc": ["ملاحظات تنفيذ مرتبطة بمحادثة واحدة ومالكها فقط.", "Execution notes for one conversation and its owner only."],
+    "memory.policyPrecedence": ["ترتيب الأولوية عند التعارض", "Precedence when memories conflict"],
+    "memory.policyRetention": ["مدة الاحتفاظ تختلف حسب نوع الذاكرة، والإيصال يثبت الحذف الفعلي بينما تنتهي النسخ الاحتياطية بجدولها.", "Retention depends on memory class; a receipt proves live deletion while backups expire on their own schedule."],
+    "memory.policyUnavailable": ["سياسة الذاكرة غير متاحة الآن؛ تظل النطاقات المذكورة أعلاه مطبقة على الخادم.", "The memory policy is unavailable now; the scopes above still apply server-side."],
+    "memory.classLabel": ["نوع الذاكرة", "Memory class"],
+    "memory.needsRevalidation": ["يحتاج إعادة تحقق", "Needs revalidation"],
+    "memory.retentionDays": ["أيام الاحتفاظ", "Retention days"],
+    "memory.revalidateAfter": ["إعادة تحقق", "Revalidate after"],
+    "memoryClass.conversation_state": ["حالة محادثة", "Conversation state"],
+    "memoryClass.task_context": ["سياق مهمة", "Task context"],
+    "memoryClass.preference_inferred": ["تفضيل مستنتج", "Inferred preference"],
+    "memoryClass.long_term": ["طويل الأمد", "Long-term"],
+    "memoryClass.preference_explicit": ["تفضيل صريح", "Explicit preference"],
+    "memoryClass.tenant_knowledge": ["معرفة منشأة", "Tenant knowledge"],
+    "memoryClass.platform_policy": ["سياسة منصة", "Platform policy"],
 
     "voice.title": ["الصوت", "Voice"],
     "voice.subtitle": ["مكالمات ميزان تعمل على تشغيل الصوت الحالي نفسه؛ لا تُعاد بناؤه هنا.", "Mizan calls use the existing voice runtime; it is not rebuilt here."],
@@ -422,11 +562,38 @@
     memory: null,
     memoryBefore: null,
     selectedAgent: "mizan",
+    chatPrefill: null,
     pendingSend: null,
     latestRun: null,
     runActive: false,
     taskActions: {},
     menuReturnFocus: null,
+    chatCenter: "chat",
+    chatDraft: "",
+    drawerOpen: false,
+    drawerReturnFocus: null,
+    ledger: {
+      executions: [],
+      nextBefore: null,
+      sourceStatus: null,
+      sources: {},
+      kind: "all",
+      status: "",
+      nextAction: "all",
+      receiptOnly: false,
+      query: "",
+      loading: false,
+      error: "",
+      loaded: false,
+      selectedId: null,
+      detail: null,
+      detailError: "",
+      detailLoading: false,
+      events: [],
+      eventsStatus: null,
+    },
+    ledgerRequest: 0,
+    ledgerDetailRequest: 0,
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -445,6 +612,17 @@
     } catch { return String(seconds); }
   };
   const statusLabel = status => DICT["status." + status] ? t("status." + status) : String(status ?? "");
+  const executionStatusNote = status => DICT["execution.note." + status] ? t("execution.note." + status) : "";
+  const executionNextLabel = next => DICT["execution.next." + next] ? t("execution.next." + next) : String(next ?? "");
+  const receiptKindLabel = kind => DICT["receipt." + kind] ? t("receipt." + kind) : String(kind ?? "");
+  const kindLabel = kind => DICT["kind." + kind] ? t("kind." + kind) : String(kind ?? "");
+  const executionEventLabel = type => {
+    const raw = String(type || "");
+    const state = raw.replace(/^execution\./u, "");
+    if (state !== raw) return statusLabel(state);
+    return DICT["event." + raw] ? t("event." + raw) : raw;
+  };
+  const eventsStatusLabel = value => DICT["execution.events." + value] ? t("execution.events." + value) : String(value ?? "");
   const tone = status => {
     if (["succeeded", "available", "configured", "operational", "implemented", "registered", "complete", "verified", "accepted"].includes(status)) return "ok";
     if (["failed", "unavailable", "blocked"].includes(status)) return "danger";
@@ -470,6 +648,7 @@
   const runErrorLabel = code => DICT["runError." + code] ? t("runError." + code) : t("runError.unknown");
   const deliveryStateLabel = value => DICT["delivery." + value] ? t("delivery." + value) : String(value ?? "");
   const agentReasonLabel = reason => DICT["agent.reason." + reason] ? t("agent.reason." + reason) : String(reason ?? "");
+  const memoryClassLabel = value => DICT["memoryClass." + value] ? t("memoryClass." + value) : String(value ?? "");
   const taskStateLabel = task => task?.state && DICT["taskState." + task.state] ? t("taskState." + task.state) : (task?.stateLabel || task?.state || "");
   const taskFailureLabel = task => !task?.failure_code ? "" : (state.lang === "ar" && task.failure_detail) ? task.failure_detail : DICT["taskFailure." + task.failure_code] ? t("taskFailure." + task.failure_code) : (task.failureLabel || task.failure_code);
   const artifactKindLabel = kind => DICT["artifact." + kind] ? t("artifact." + kind) : String(kind || t("artifact.other"));
@@ -608,6 +787,7 @@
 
   function route() {
     stopStream();
+    closeLedgerDrawer();
     const raw = location.hash.replace(/^#/, "") || "home";
     const [view, ...rest] = raw.split("/");
     state.view = ROUTES[view] ? view : "home";
@@ -668,7 +848,7 @@
       <div class="field rail-search"><input id="conversation-search" type="search" placeholder="${esc(t("search"))}" aria-label="${esc(t("search"))}" value="${esc(previousQuery)}"></div>
       <div class="conversation-list" id="conversation-list"></div>
       <button class="ws-btn" data-size="sm" data-variant="ghost" id="conversation-more" type="button" hidden>${esc(t("loadMore"))}</button>`;
-    $("#new-conversation").addEventListener("click", () => navigate("chat"));
+    $("#new-conversation").addEventListener("click", () => { state.chatCenter = "chat"; navigate("chat"); });
     let debounce = null;
     $("#conversation-search").addEventListener("input", event => {
       clearTimeout(debounce);
@@ -699,7 +879,7 @@
       list.innerHTML = state.conversations.length
         ? state.conversations.map(conversation => `<button type="button" data-conversation="${esc(conversation.id)}" ${state.active?.id === conversation.id ? 'aria-current="true"' : ""}><span class="conv-title">${esc(conversation.title || t("newConversation"))}</span><span class="conv-meta">${esc(fmtTime(conversation.updated_at))} · ${esc(conversation.state === "archived" ? t("archive") : agentLabel(conversation.agent))}</span></button>`).join("")
         : `<p class="conv-empty">${esc(t("noConversations"))}</p>`;
-      list.querySelectorAll("[data-conversation]").forEach(button => button.addEventListener("click", () => navigate("chat", button.dataset.conversation)));
+      list.querySelectorAll("[data-conversation]").forEach(button => button.addEventListener("click", () => { state.chatCenter = "chat"; navigate("chat", button.dataset.conversation); }));
       $("#conversation-more").hidden = !state.conversationsBefore;
     } catch (error) {
       list.innerHTML = `<p class="conv-empty">${esc(error.message || t("error"))}</p>`;
@@ -770,11 +950,12 @@
       const taskAction = canAct ? `
         <div class="activity-action">
           ${item.action.brief ? `<p class="activity-brief"><span class="muted">${esc(t("activity.taskBrief"))}:</span> ${esc(item.action.brief)}</p>` : ""}
+          ${item.action.skill ? `<p class="activity-brief"><span class="muted">${esc(t("activity.taskTarget"))}:</span> <span class="mono ltr">${esc(item.action.skill)}</span></p>` : ""}
           <div class="row">
             <button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-task-action="${esc(runId)}" data-event-seq="${esc(item.seq)}" ${actionState?.state === "pending" ? 'disabled aria-busy="true"' : ""}>${esc(t(item.action.action === "start" ? "activity.taskStart" : "activity.taskRetry"))}</button>
             ${actionState?.state === "pending" ? `<span class="muted" role="status">${esc(t("activity.taskActionSending"))}</span>` : ""}
           </div>
-          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))}` : ""}</p>` : ""}
+          ${actionState?.state === "done" ? `<p class="task-action-result" role="status">${esc(t("activity.taskActionDone"))} · ${esc(actionState.task?.label || "")} · ${esc(taskStateLabel(actionState.task))}${actionState.task?.id ? ` · <span class="mono ltr">${esc(actionState.task.id)}</span>` : ""}${actionState.task?.delivery_id ? ` · <span class="muted">${esc(t("activity.taskReceipt"))}:</span> <span class="mono ltr">${esc(actionState.task.delivery_id)}</span>` : ""}${actionState.task?.failure_code ? ` · ${esc(taskFailureLabel(actionState.task))}` : ""}</p>` : ""}
           ${actionState?.state === "error" ? `<p class="task-action-result" data-tone="danger" role="alert">${esc(t("activity.taskActionFailed"))} · ${esc(actionState.message || "")}</p>` : ""}
         </div>` : "";
       return `<li data-tone="${esc(item.tone || "info")}">
@@ -932,42 +1113,98 @@
   }
 
   function renderChatLayout() {
+    const center = state.chatCenter === "ledger" ? "ledger" : "chat";
+    state.chatCenter = center;
     main().innerHTML = `
-      <div class="chat-with-rail">
-        <section class="chat-layout" aria-label="${esc(t("nav.chat"))}">
+      <div class="chat-with-rail" data-chat-center="${center}">
+        <section class="chat-layout" aria-label="${esc(t("chat.eyebrow"))}">
           <div class="chat-head">
-            <h1 id="chat-title">${esc(state.active?.title || t("newConversation"))}</h1>
+            <div class="chat-head-title">
+              <span class="chat-eyebrow">${esc(t("chat.eyebrow"))}</span>
+              <h1 id="chat-title">${esc(state.active?.title || t("newConversation"))}</h1>
+            </div>
             <span class="chat-status" id="chat-status" data-state="idle" role="status" aria-live="polite"></span>
             <div class="ws-toolbar">
               <button class="ws-btn" data-size="sm" data-variant="ghost" id="rename-conversation" type="button" ${state.active ? "" : "disabled"}>${esc(t("rename"))}</button>
               <button class="ws-btn" data-size="sm" data-variant="ghost" id="archive-conversation" type="button" ${state.active ? "" : "disabled"}>${esc(t("archive"))}</button>
             </div>
           </div>
-          <div id="chat-agent-bar"></div>
-          <div class="messages" id="messages" role="log" aria-live="polite" aria-label="${esc(t("conversations"))}"></div>
-          <div id="run-notice" aria-live="polite"></div>
-          <div class="chat-activity" id="chat-activity" aria-live="polite" aria-label="${esc(t("activity"))}"></div>
-          <div class="alert" id="chat-send-error" role="alert" hidden><span id="chat-send-error-text"></span><button class="ws-btn" data-size="sm" data-variant="secondary" id="retry-send" type="button">${esc(t("retry"))}</button></div>
-          <form class="composer" id="composer">
-            <textarea id="composer-input" placeholder="${esc(t("composerPlaceholder"))}" maxlength="8000" rows="2" dir="auto" aria-label="${esc(t("composerPlaceholder"))}"></textarea>
-            <div class="composer-actions">
-              <span class="muted">${esc(t("sendHint"))} · ${esc(t("motionHint"))}</span>
-              <button class="ws-btn" data-size="sm" data-variant="secondary" id="cancel-run" type="button" hidden>${esc(t("cancelRun"))}</button>
-              <button class="ws-btn" data-size="sm" data-variant="primary" id="send-message" type="submit">${esc(t("send"))}</button>
-            </div>
-          </form>
+          <div class="chat-center-tabs" role="tablist" aria-label="${esc(t("chat.tabs"))}">
+            <button class="chat-center-tab" type="button" role="tab" id="chat-tab-chat" data-chat-tab="chat" aria-controls="chat-center" aria-selected="${center === "chat" ? "true" : "false"}">${esc(t("chat.tab.chat"))}</button>
+            <button class="chat-center-tab" type="button" role="tab" id="chat-tab-ledger" data-chat-tab="ledger" aria-controls="chat-center" aria-selected="${center === "ledger" ? "true" : "false"}">${esc(t("chat.tab.ledger"))}</button>
+          </div>
+          <div class="chat-center" id="chat-center" role="tabpanel" aria-labelledby="chat-tab-${center}"></div>
         </section>
-        <aside class="chat-rail" aria-label="${esc(t("evidence"))}">
-          <div class="ws-card"><h3>${esc(t("evidence"))}</h3><p>${esc(t("glassbox.subtitle"))}</p><div class="row" style="margin-block-start:8px"><a class="ws-btn" data-size="sm" data-variant="secondary" href="#glassbox">${esc(t("nav.glassbox"))}</a><a class="ws-btn" data-size="sm" data-variant="ghost" href="#tasks">${esc(t("nav.tasks"))}</a></div></div>
-          <div class="ws-card"><h3>${esc(t("memory.title"))}</h3><p>${esc(t("memory.privateNote"))}</p><a class="ws-btn" data-size="sm" data-variant="ghost" href="#memory">${esc(t("nav.memory"))}</a></div>
-          <div class="ws-card"><h3>${esc(t("privateBadge"))}</h3><p class="mono ltr">${esc(state.user?.tenantSlug || "")} / ${esc(state.user?.id || "")}</p></div>
-        </aside>
+        <aside class="chat-rail chat-inspector" id="chat-inspector" aria-label="${esc(t("chat.inspectorAria"))}"></aside>
       </div>`;
+    main().querySelectorAll("[data-chat-tab]").forEach(button => button.addEventListener("click", () => switchChatCenter(button.dataset.chatTab)));
+    $("#rename-conversation").addEventListener("click", renameConversation);
+    $("#archive-conversation").addEventListener("click", archiveConversation);
+    $("#chat-inspector").addEventListener("click", event => {
+      if (event.target.closest("[data-inspector-cancel]")) {
+        cancelRun();
+        return;
+      }
+      if (event.target.closest("[data-ledger-detail-retry]")) ensureLedgerDetail(state.ledger.selectedId, true);
+    });
+    renderChatCenter();
+    renderChatInspector();
+  }
+
+  function switchChatCenter(tab) {
+    const next = tab === "ledger" ? "ledger" : "chat";
+    if (next === state.chatCenter) return;
+    if (state.chatCenter === "chat") {
+      const input = $("#composer-input");
+      if (input) state.chatDraft = input.value;
+    }
+    state.chatCenter = next;
+    const shell = $(".chat-with-rail");
+    if (shell) shell.dataset.chatCenter = next;
+    main().querySelectorAll("[data-chat-tab]").forEach(button => button.setAttribute("aria-selected", button.dataset.chatTab === next ? "true" : "false"));
+    const center = $("#chat-center");
+    if (center) center.setAttribute("aria-labelledby", "chat-tab-" + next);
+    renderChatCenter();
+    renderChatInspector();
+  }
+
+  function renderChatCenter() {
+    const centerNode = $("#chat-center");
+    if (!centerNode) return;
+    if (state.chatCenter === "ledger") {
+      centerNode.innerHTML = `<div class="chat-ledger"><div data-ledger-mount data-ledger-mode="chat"></div></div>`;
+      refreshLedgerMounts();
+      if (!state.ledger.loaded && !state.ledger.loading) loadLedger(true);
+      return;
+    }
+    centerNode.innerHTML = `
+      <div id="chat-agent-bar"></div>
+      <div class="messages" id="messages" role="log" aria-live="polite" aria-label="${esc(t("conversations"))}"></div>
+      <div id="run-notice" aria-live="polite"></div>
+      <div class="chat-activity" id="chat-activity" aria-live="polite" aria-label="${esc(t("activity"))}"></div>
+      <div class="alert" id="chat-send-error" role="alert" hidden><span id="chat-send-error-text"></span><button class="ws-btn" data-size="sm" data-variant="secondary" id="retry-send" type="button">${esc(t("retry"))}</button></div>
+      <form class="composer" id="composer">
+        <textarea id="composer-input" placeholder="${esc(t("composerPlaceholder"))}" maxlength="8000" rows="2" dir="auto" aria-label="${esc(t("composerPlaceholder"))}"></textarea>
+        <div class="composer-actions">
+          <span class="muted">${esc(t("sendHint"))} · ${esc(t("motionHint"))}</span>
+          <button class="ws-btn" data-size="sm" data-variant="secondary" id="cancel-run" type="button" hidden>${esc(t("cancelRun"))}</button>
+          <button class="ws-btn" data-size="sm" data-variant="primary" id="send-message" type="submit">${esc(t("send"))}</button>
+        </div>
+      </form>`;
     refreshAgentBar();
+    const input = $("#composer-input");
+    if (input) {
+      input.value = state.chatDraft || "";
+      input.addEventListener("input", () => { state.chatDraft = input.value; });
+    }
     renderChatMessages();
     renderActivity();
     renderRunNotice(state.latestRun);
     chatStatus(runChatStatus(state.latestRun, state.runActive));
+    const cancel = $("#cancel-run");
+    if (cancel) cancel.hidden = !state.runActive;
+    const send = $("#send-message");
+    if (send && state.runActive) send.disabled = true;
     bindTaskActions($("#chat-activity"));
     $("#composer").addEventListener("submit", event => { event.preventDefault(); sendMessage(); });
     $("#composer-input").addEventListener("keydown", event => {
@@ -975,8 +1212,58 @@
     });
     $("#cancel-run").addEventListener("click", cancelRun);
     $("#retry-send").addEventListener("click", () => sendMessage({ retry: true }));
-    $("#rename-conversation").addEventListener("click", renameConversation);
-    $("#archive-conversation").addEventListener("click", archiveConversation);
+  }
+
+  function renderChatInspector() {
+    const node = $("#chat-inspector");
+    if (!node) return;
+    if (state.chatCenter === "ledger") {
+      const ledger = state.ledger;
+      const selected = ledger.selectedId;
+      let content;
+      if (!selected) {
+        content = `<div class="ws-card stack"><h3>${esc(t("tasks.executions"))}</h3><p class="muted">${esc(t("ledger.selectHint"))}</p><p class="faint">${esc(t("ledger.guideBody"))}</p></div>`;
+      } else if (ledger.detailError) {
+        content = `<div class="ws-card stack"><h3>${esc(t("tasks.detail"))}</h3><div class="alert" role="alert"><span>${esc(ledger.detailError)}</span><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-ledger-detail-retry>${esc(t("retry"))}</button></div></div>`;
+      } else if (ledger.detailLoading || ledger.detail?.execution?.id !== selected) {
+        content = `<div class="ws-card stack"><h3>${esc(t("tasks.detail"))}</h3>${skeleton()}</div>`;
+      } else {
+        content = `<div class="ws-card stack"><div class="row inspector-head"><h3>${esc(t("tasks.detail"))}</h3><span class="mono ltr faint">${esc(selected)}</span></div>${executionDetailHtml(ledger.detail)}</div>`;
+      }
+      node.innerHTML = `<div class="inspector-sticky">${content}</div>`;
+      return;
+    }
+    const run = state.latestRun;
+    const activeRun = run && ["queued", "running"].includes(run.state);
+    const runCard = run
+      ? `<div class="ws-card stack">
+          <div class="row inspector-head"><h3>${esc(t("inspector.run"))}</h3>${badge(run.state, statusLabel(run.state))}</div>
+          <dl class="kv">
+            <dt>ID</dt><dd class="mono ltr">${esc(run.id || "—")}</dd>
+            <dt>${esc(t("run.agent"))}</dt><dd>${esc(agentLabel(state.active?.agent || state.selectedAgent))}</dd>
+            ${run.error_code ? `<dt>${esc(t("run.errorCode"))}</dt><dd><span class="mono ltr">${esc(run.error_code)}</span> · ${esc(runErrorLabel(run.error_code))}</dd>` : ""}
+            <dt>${esc(t("execution.updated"))}</dt><dd>${esc(fmtTime(run.updated_at || run.created_at))}</dd>
+          </dl>
+          ${activeRun ? `<div class="row">${run.cancel_requested ? `<span class="ws-chip" data-tone="warn">${esc(t("cancelRequested"))}</span>` : `<button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-inspector-cancel>${esc(t("cancelRun"))}</button>`}</div><p class="faint small">${esc(t("inspector.cancelHint"))}</p>` : ""}
+        </div>`
+      : `<div class="ws-card"><h3>${esc(t("inspector.run"))}</h3><p class="muted">${esc(t("inspector.noRun"))}</p></div>`;
+    const context = `<div class="ws-card stack">
+      <h3>${esc(t("inspector.context"))}</h3>
+      <dl class="kv">
+        <dt>${esc(t("inspector.conversation"))}</dt><dd>${esc(state.active?.title || t("newConversation"))}</dd>
+        <dt>${esc(t("inspector.tenant"))}</dt><dd class="mono ltr">${esc(state.user?.tenantSlug || "—")}</dd>
+        <dt>${esc(t("run.agent"))}</dt><dd>${esc(agentLabel(state.active?.agent || selectedAgentSafe().id || "mizan"))}</dd>
+        <dt>ID</dt><dd class="mono ltr">${esc(state.active?.id || "—")}</dd>
+      </dl>
+    </div>`;
+    const links = `<div class="ws-card stack"><h3>${esc(t("inspector.links"))}</h3><div class="row"><a class="ws-btn" data-size="sm" data-variant="secondary" href="#tasks">${esc(t("nav.tasks"))}</a><a class="ws-btn" data-size="sm" data-variant="ghost" href="#glassbox">${esc(t("nav.glassbox"))}</a><a class="ws-btn" data-size="sm" data-variant="ghost" href="#files">${esc(t("nav.files"))}</a></div><p class="faint">${esc(t("inspector.privacy"))}</p></div>`;
+    node.innerHTML = `<div class="inspector-sticky">${runCard}${context}${links}</div>`;
+  }
+
+  function startPrefilledChat(text, agentId) {
+    if (agentId) state.selectedAgent = agentId;
+    state.chatPrefill = text;
+    navigate("chat");
   }
 
   async function showChat(rawId, token) {
@@ -1000,9 +1287,23 @@
       state.runActive = false;
       state.taskActions = {};
       state.pendingSend = null;
+      state.chatCenter = "chat";
+      state.chatDraft = "";
       renderChatLayout();
+      const draft = state.chatPrefill;
+      state.chatPrefill = null;
+      if (draft) {
+        state.chatDraft = draft;
+        const input = $("#composer-input");
+        if (input) {
+          input.value = draft;
+          input.focus();
+          input.setSelectionRange(draft.length, draft.length);
+        }
+      }
       return;
     }
+    if (state.active?.id !== id) state.chatDraft = "";
     try {
       const [conversation, page] = await Promise.all([
         api("/api/client/workspace/conversations/" + encodeURIComponent(id)),
@@ -1037,6 +1338,7 @@
     state.seenEvents = new Set();
     renderActivity();
     renderRunNotice(latest);
+    renderChatInspector();
     try {
       const { items, seqs, run } = await fetchRunHistory(runId);
       if (token !== state.routeToken) return;
@@ -1045,12 +1347,14 @@
       if (run) state.latestRun = run;
       renderActivity();
       renderRunNotice(state.latestRun);
+      renderChatInspector();
       if (["queued", "running"].includes(state.latestRun.state)) {
         const lastSeq = seqs.size ? Math.max(...seqs) : 0;
         attachRun(runId, state.latestRun, lastSeq);
       } else {
         state.runActive = false;
         chatStatus(runChatStatus(state.latestRun));
+        renderChatInspector();
       }
     } catch (error) {
       if (token !== state.routeToken) return;
@@ -1059,6 +1363,7 @@
       else {
         state.runActive = false;
         chatStatus(runChatStatus(latest));
+        renderChatInspector();
       }
     }
   }
@@ -1103,6 +1408,7 @@
     const title = $("#chat-title");
     if (title) title.textContent = conversation.title;
     refreshAgentBar();
+    renderChatInspector();
     renderRail();
     return conversation;
   }
@@ -1147,7 +1453,10 @@
     }
     try {
       if (!state.active) {
-        if (!main().querySelector("#composer")) renderChatLayout();
+        if (!main().querySelector("#composer")) {
+          state.chatCenter = "chat";
+          renderChatLayout();
+        }
         await ensureConversation(body);
       }
       if (state.pendingSend && state.pendingSend.clientMessageId === clientMessageId) {
@@ -1158,7 +1467,10 @@
         body: { body, client_message_id: clientMessageId },
       });
       state.pendingSend = null;
-      if (input && (!options.retry || input.value.trim() === body)) input.value = "";
+      if (input && (!options.retry || input.value.trim() === body)) {
+        input.value = "";
+        state.chatDraft = "";
+      }
       if (!state.messages.some(message => message.id === result.message.id)) state.messages.push(result.message);
       renderChatMessages();
       state.latestRun = result.run;
@@ -1170,12 +1482,14 @@
       state.taskActions = {};
       renderActivity();
       renderRunNotice(result.run);
+      renderChatInspector();
       if (["queued", "running"].includes(result.run.state)) {
         state.runActive = true;
         attachRun(result.run.id, result.run, 0);
       } else {
         state.runActive = false;
         chatStatus(runChatStatus(result.run));
+        renderChatInspector();
       }
     } catch (error) {
       const message = errorMessage(error);
@@ -1223,6 +1537,7 @@
     if (cancel) cancel.hidden = false;
     const send = $("#send-message");
     if (send) send.disabled = true;
+    renderChatInspector();
   }
 
   function parseEvent(event) {
@@ -1316,6 +1631,7 @@
       renderActivity();
       renderRunNotice(state.latestRun);
       chatStatus(runChatStatus(state.latestRun || known));
+      renderChatInspector();
     }
     if (state.view === "chat" && state.active?.id === conversationId) await reconcileChat();
   }
@@ -1343,8 +1659,13 @@
     if (!state.run?.id) return;
     try {
       const run = await api(`/api/client/workspace/runs/${encodeURIComponent(state.run.id)}/cancel`, { method: "POST", body: {} });
+      state.latestRun = { ...(state.latestRun || {}), ...run };
       if (TERMINAL.includes(run.state)) await finishRun(run);
-      else { renderRunNotice(run); toast(t("cancelRun"), "neutral"); }
+      else {
+        renderRunNotice(state.latestRun);
+        renderChatInspector();
+        toast(t("cancelRun"), "neutral");
+      }
     } catch (error) { toast(errorMessage(error), "danger"); }
   }
 
@@ -1356,6 +1677,7 @@
       state.active = await api("/api/client/workspace/conversations/" + encodeURIComponent(state.active.id), { method: "PATCH", body: { title } });
       const node = $("#chat-title");
       if (node) node.textContent = state.active.title || t("newConversation");
+      renderChatInspector();
       loadConversations(true);
     } catch (error) { toast(error.message, "danger"); }
   }
@@ -1366,6 +1688,7 @@
     try {
       state.active = await api("/api/client/workspace/conversations/" + encodeURIComponent(state.active.id), { method: "PATCH", body: { state: target } });
       toast(target === "archived" ? t("archive") : t("unarchive"), "ok");
+      renderChatInspector();
       loadConversations(true);
     } catch (error) { toast(error.message, "danger"); }
   }
@@ -1416,6 +1739,7 @@
           <div class="row"><button class="ws-btn" data-variant="primary" type="submit">${esc(t("knowledge.add"))}</button></div>
         </form>
         <p class="notice">${esc(t("knowledge.limits"))}</p>
+        ${entries.filter(entry => String(entry.category || "").trim().toLowerCase() === "pricing").length > 1 ? `<p class="notice" role="status" data-tone="warn">${esc(t("knowledge.duplicatePricing"))}</p>` : ""}
         <h2 class="section-title">${esc(t("knowledge.entries"))}</h2>
         <div class="list" id="knowledge-list">${entries.length ? entries.map(entry => {
           if (entry.id === editingId) return entryForm(entry);
@@ -1597,8 +1921,9 @@
   // --- Executions ---------------------------------------------------------
 
   function runItemHtml(run) {
+    const active = ["queued", "running"].includes(run.state);
     return `<article class="list-item run-item">
-      <div class="li-head"><h3>${esc(run.conversation_title || t("newConversation"))}</h3><div class="row">${run.cancel_requested ? `<span class="ws-chip">${esc(t("cancelRun"))}</span>` : ""}${badge(run.state, statusLabel(run.state))}</div></div>
+      <div class="li-head"><h3>${esc(run.conversation_title || t("newConversation"))}</h3><div class="row">${active && run.cancel_requested ? `<span class="ws-chip">${esc(t("cancelRequested"))}</span>` : ""}${badge(run.state, statusLabel(run.state))}</div></div>
       <p>${esc(t("run.agent"))}: ${esc(agentLabel(run.conversation_agent))} · ${esc(fmtTime(run.created_at))}${run.finished_at ? " → " + esc(fmtTime(run.finished_at)) : ""}</p>
       ${run.state === "failed" ? `<p class="run-error">${esc(t("run.errorCode"))}: <span class="mono ltr">${esc(run.error_code || "—")}</span> · ${esc(runErrorLabel(run.error_code))}</p>` : ""}
       <p class="mono ltr">${esc(run.id)}</p>
@@ -1644,37 +1969,31 @@
     }
   }
 
+  function tasksRunsSectionHtml(runsData) {
+    const runs = Array.isArray(runsData?.runs) ? runsData.runs : [];
+    return `<section class="tasks-section" id="tasks-runs-section" aria-labelledby="tasks-runs-title">
+      <div class="section-head">
+        <div><h2 id="tasks-runs-title" class="section-title">${esc(t("tasks.runs"))}</h2><p class="muted">${esc(t("tasks.runsSubtitle"))}</p></div>
+        <label class="field compact-field">${esc(t("tasks.runsFilter"))}<select id="runs-state-filter"><option value="">${esc(t("tasks.allStates"))}</option>${["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].map(stateName => `<option value="${stateName}">${esc(statusLabel(stateName))}</option>`).join("")}</select></label>
+      </div>
+      ${runsData ? `<div class="list" id="runs-list">${runs.length ? runs.map(runItemHtml).join("") : emptyState(t("tasks.noRuns"))}</div><div class="older-row"><button class="ws-btn" data-size="sm" data-variant="ghost" id="runs-more" type="button" ${runsData.next_before ? "" : "hidden"}>${esc(t("loadMore"))}</button></div>` : errorBox(t("tasks.runsUnavailable"), "tasks")}
+      <div id="run-detail" style="margin-block-start:16px"></div>
+    </section>`;
+  }
+
   async function showTasks(_arg, token) {
-    setMain(token, skeleton());
-    const [runsResult, execResult] = await Promise.allSettled([
+    setMain(token, `${pageHead(t("tasks.title"), t("tasks.subtitle"))}<div data-ledger-mount data-ledger-mode="tasks"></div><div id="tasks-runs-root">${skeleton()}</div>`);
+    const [, runsResult] = await Promise.allSettled([
+      loadLedger(true),
       api("/api/client/workspace/runs?limit=20"),
-      api("/api/client/workspace/executions?limit=20"),
     ]);
     if (token !== state.routeToken) return;
-    if (runsResult.status === "rejected" && execResult.status === "rejected") {
-      setMain(token, errorBox(errorMessage(runsResult.reason), "tasks"));
-      return;
-    }
     const runsData = runsResult.status === "fulfilled" ? runsResult.value : null;
-    const execData = execResult.status === "fulfilled" ? execResult.value : null;
     state.workspaceRuns = Array.isArray(runsData?.runs) ? runsData.runs : [];
     state.taskRun = null;
-    const executions = execData?.executions;
-    setMain(token, `
-      ${pageHead(t("tasks.title"), t("tasks.subtitle"))}
-      <section class="tasks-section" aria-labelledby="tasks-runs-title">
-        <div class="section-head">
-          <div><h2 id="tasks-runs-title" class="section-title">${esc(t("tasks.runs"))}</h2><p class="muted">${esc(t("tasks.runsSubtitle"))}</p></div>
-          <label class="field compact-field">${esc(t("tasks.runsFilter"))}<select id="runs-state-filter"><option value="">${esc(t("tasks.allStates"))}</option>${["queued", "running", "succeeded", "failed", "cancelled", "interrupted"].map(stateName => `<option value="${stateName}">${esc(statusLabel(stateName))}</option>`).join("")}</select></label>
-        </div>
-        ${runsData ? `<div class="list" id="runs-list">${runsData.runs.length ? runsData.runs.map(runItemHtml).join("") : emptyState(t("tasks.noRuns"))}</div><div class="older-row"><button class="ws-btn" data-size="sm" data-variant="ghost" id="runs-more" type="button" ${runsData.next_before ? "" : "hidden"}>${esc(t("loadMore"))}</button></div>` : errorBox(t("tasks.runsUnavailable"), "tasks")}
-        <div id="run-detail" style="margin-block-start:16px"></div>
-      </section>
-      <section class="tasks-section" aria-labelledby="tasks-executions-title">
-        <h2 id="tasks-executions-title" class="section-title">${esc(t("tasks.executions"))}</h2>
-        ${execData ? `<div class="row" style="margin-block-end:12px">${badge(execData.source_status || "unavailable")}${Object.entries(execData.sources || {}).map(([kind, status]) => `<span class="ws-chip" aria-pressed="false">${esc(kind)}: ${esc(status === "available" ? t("status.available") : t("status.unavailable"))}</span>`).join("")}</div><div class="list" id="execution-list">${!Array.isArray(executions) ? emptyState(t("glassbox.unavailable")) : executions.length ? executions.map(executionItem).join("") : emptyState(t("empty"))}</div>${execData.next_before ? `<div class="older-row" style="margin-block-start:12px"><button class="ws-btn" data-size="sm" data-variant="ghost" id="executions-more">${esc(t("loadMore"))}</button></div>` : ""}` : errorBox(t("glassbox.unavailable"), "tasks")}
-        <div id="execution-detail" style="margin-block-start:16px"></div>
-      </section>`);
+    const runsRoot = $("#tasks-runs-root");
+    if (!runsRoot) return;
+    runsRoot.innerHTML = tasksRunsSectionHtml(runsData);
 
     const runsList = $("#runs-list");
     if (runsList) {
@@ -1742,57 +2061,472 @@
         runsList.innerHTML = errorBox(t("tasks.runsUnavailable"), "tasks");
       }
     });
-
-    const execList = $("#execution-list");
-    if (execList) {
-      execList.addEventListener("click", event => {
-        const button = event.target.closest("[data-execution]");
-        if (button) openExecution(button.dataset.execution);
-      });
-    }
-    const more = $("#executions-more");
-    if (more) {
-      more.dataset.before = execData.next_before;
-      more.addEventListener("click", async () => {
-        try {
-          const older = await api("/api/client/workspace/executions?limit=20&before=" + encodeURIComponent(more.dataset.before));
-          if (token !== state.routeToken) return;
-          execList?.insertAdjacentHTML("beforeend", (older.executions || []).map(executionItem).join(""));
-          if (!older.next_before) more.remove(); else more.dataset.before = older.next_before;
-        } catch (error) { toast(errorMessage(error), "danger"); }
-      });
-    }
   }
 
-  function executionItem(execution) {
-    return `<button class="execution-item" type="button" data-execution="${esc(execution.id)}">
-      <span class="ex-head"><strong>${esc(execution.kind)}</strong>${badge(execution.status, statusLabel(execution.status))}</span>
-      <span class="ex-semantics">${esc(execution.status_semantics || "")}</span>
-      <span class="ex-id ltr">${esc(execution.id)}</span>
-      <span class="ex-id">${esc(fmtTime(execution.updated_at))}${execution.receipt ? ` · ${esc(t("receipt"))}: ${esc(execution.receipt.id)}` : ` · ${esc(t("receipt"))}: ${esc(t("none"))}`}</span>
+  function receiptSummary(execution) {
+    if (execution.receipt?.verified === true) return { tone: "ok", label: t("ledger.verifiedReceiptShort") };
+    if (execution.receipt) return { tone: "warn", label: t("ledger.unverifiedReceiptShort") };
+    return { tone: "neutral", label: t("ledger.noReceiptShort") };
+  }
+
+  function ledgerMatches(execution) {
+    const ledger = state.ledger;
+    if (ledger.kind !== "all" && execution.kind !== ledger.kind) return false;
+    if (ledger.status) {
+      const group = EXECUTION_STATUS_GROUPS[ledger.status];
+      if (group ? !group.includes(execution.status) : execution.status !== ledger.status) return false;
+    }
+    if (ledger.nextAction !== "all" && (execution.next_action || "none") !== ledger.nextAction) return false;
+    if (ledger.receiptOnly && execution.receipt?.verified !== true) return false;
+    const query = ledger.query.trim().toLowerCase();
+    if (query) {
+      const haystack = [
+        execution.id, execution.kind, kindLabel(execution.kind), execution.status, statusLabel(execution.status),
+        execution.native_status, execution.status_semantics, execution.next_action, executionNextLabel(execution.next_action || "none"),
+        execution.receipt?.kind, execution.receipt?.id, execution.receipt?.source, execution.receipt?.meaning,
+      ].filter(Boolean).join(" ").toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  }
+
+  function ledgerKpis() {
+    const rows = state.ledger.executions;
+    return {
+      approvals: rows.filter(execution => execution.status === "awaiting_approval").length,
+      uncertain: rows.filter(execution => ["uncertain", "blocked"].includes(execution.status)).length,
+      inMotion: rows.filter(execution => ["queued", "running", "awaiting_delivery"].includes(execution.status)).length,
+      verified: rows.filter(execution => execution.receipt?.verified === true).length,
+    };
+  }
+
+  function executionDetailHtml(data) {
+    const execution = data?.execution;
+    if (!execution) return "";
+    const events = Array.isArray(data.events) ? data.events : [];
+    const eventsStatus = data.events_status ?? null;
+    const meaning = executionStatusNote(execution.status) || execution.status_semantics || "";
+    const nextAction = executionNextLabel(execution.next_action || "none");
+    const receipt = execution.receipt && typeof execution.receipt === "object" ? execution.receipt : null;
+    const verifiedReceipt = receipt?.verified === true;
+    const unverifiedSuccess = execution.status === "succeeded" && !verifiedReceipt;
+    const links = execution.links && typeof execution.links === "object" ? execution.links : {};
+    const artifacts = Array.isArray(links.artifact_ids) ? links.artifact_ids.filter(Boolean) : [];
+    const eventsLabel = eventsStatus ? eventsStatusLabel(eventsStatus) : "";
+    const receiptHtml = receipt
+      ? `<dl class="kv">
+          <dt>${esc(t("execution.receiptKind"))}</dt><dd>${esc(receiptKindLabel(receipt.kind))}</dd>
+          <dt>${esc(t("execution.receiptVerified"))}</dt><dd>${verifiedReceipt ? badge("succeeded", t("status.verified")) : badge("unverified", t("status.unverified"))}</dd>
+          <dt>${esc(t("execution.receiptSource"))}</dt><dd class="mono ltr">${esc(receipt.source || "—")}</dd>
+          <dt>ID</dt><dd class="mono ltr">${esc(receipt.id || "—")}</dd>
+          <dt>${esc(t("execution.receiptMeaning"))}</dt><dd>${esc(receipt.meaning || "—")}</dd>
+        </dl>`
+      : `<p class="muted">${esc(t("execution.noReceipt"))}</p>`;
+    const eventsHtml = events.length
+      ? `<ol class="timeline">${events.map(event => `<li data-tone="${esc(tone(event.native_state || event.status || "info"))}"><strong>${esc(executionEventLabel(event.type))}</strong>${event.native_state ? ` ${badge(event.native_state, statusLabel(event.native_state))}` : ""}<small>${esc(fmtTime(event.occurred_at))}</small>${event.event_id || event.id ? `<small class="mono ltr">${esc(event.event_id || event.id)}</small>` : ""}</li>`).join("")}</ol>`
+      : `<p class="muted">${esc(eventsStatus === "unavailable" ? t("execution.eventsUnavailable") : eventsStatus === "not_retained" ? t("execution.eventsNoneRetained") : t("execution.eventsEmpty"))}</p>`;
+    const approval = execution.status === "awaiting_approval"
+      ? `<p class="muted small">${esc(t("execution.note.awaiting_approval"))}${state.user?.role === "super_admin" ? ` <a href="/company">${esc(t("execution.reviewInCompany"))}</a>` : ""}</p>`
+      : "";
+    const linkItems = [];
+    if (links.parent_execution_id) linkItems.push(`<dt>${esc(t("execution.parentExecution"))}</dt><dd class="mono ltr">${esc(links.parent_execution_id)}</dd>`);
+    if (links.trace_id) linkItems.push(`<dt>${esc(t("execution.trace"))}</dt><dd class="mono ltr">${esc(links.trace_id)}</dd>`);
+    if (artifacts.length) linkItems.push(`<dt>${esc(t("execution.artifacts"))}</dt><dd class="mono ltr">${artifacts.map(esc).join("<br>")}</dd>`);
+    const technical = `<details class="ws-card execution-technical"><summary>${esc(t("execution.technical"))}</summary>
+      <dl class="kv" style="margin-block-start:12px">
+        <dt>ID</dt><dd class="mono ltr">${esc(execution.id)}</dd>
+        <dt>${esc(t("execution.originalStatus"))}</dt><dd class="mono ltr">${esc(execution.native_status || "—")}</dd>
+        <dt>${esc(t("execution.statusSource"))}</dt><dd class="mono ltr">${esc(execution.status_source || "—")}</dd>
+        <dt>${esc(t("execution.semanticsRaw"))}</dt><dd>${esc(execution.status_semantics || "—")}</dd>
+        <dt>${esc(t("execution.eventsStatus"))}</dt><dd>${esc(eventsLabel || "—")}</dd>
+      </dl>
+    </details>`;
+    return `<article class="stack execution-detail">
+      <div class="row execution-detail-badges">${badge(execution.status, statusLabel(execution.status))}<span class="ws-chip">${esc(kindLabel(execution.kind))}</span>${receipt ? `<span class="ws-chip" data-tone="${verifiedReceipt ? "ok" : "warn"}">${esc(receiptSummary(execution).label)}</span>` : ""}</div>
+      ${unverifiedSuccess ? `<p class="alert" data-tone="warn" role="status">${esc(t("ledger.unverifiedSuccess"))}</p>` : ""}
+      ${meaning ? `<p class="execution-meaning">${esc(meaning)}</p>` : ""}
+      <dl class="kv">
+        <dt>ID</dt><dd class="mono ltr">${esc(execution.id)}</dd>
+        <dt>${esc(t("ledger.kindLabel"))}</dt><dd>${esc(kindLabel(execution.kind))}</dd>
+        <dt>${esc(t("execution.nextAction"))}</dt><dd>${esc(nextAction)}</dd>
+        <dt>${esc(t("execution.updated"))}</dt><dd>${esc(fmtTime(execution.updated_at))}</dd>
+        ${linkItems.join("")}
+      </dl>
+      ${approval}
+      <section class="execution-detail-section">
+        <h4 class="section-title">${esc(t("execution.receiptTitle"))}</h4>
+        ${receiptHtml}
+      </section>
+      <section class="execution-detail-section">
+        <div class="row execution-events-head"><h4 class="section-title">${esc(t("tasks.history"))}</h4>${eventsStatus ? `<span class="ws-chip" data-tone="${tone(eventsStatus)}">${esc(t("execution.eventsStatus"))}: ${esc(eventsLabel)}</span>` : ""}</div>
+        ${eventsHtml}
+      </section>
+      ${technical}
+    </article>`;
+  }
+
+  function ledgerRowHtml(execution) {
+    const receipt = receiptSummary(execution);
+    const meaning = executionStatusNote(execution.status) || execution.status_semantics || "";
+    const selected = state.ledger.selectedId === execution.id;
+    const unverifiedSuccess = execution.status === "succeeded" && execution.receipt?.verified !== true;
+    return `<button class="ledger-row" type="button" data-ledger-row="${esc(execution.id)}" ${selected ? 'aria-current="true"' : ""}>
+      <span class="ledger-row-main">
+        <span class="ledger-row-top"><strong>${esc(kindLabel(execution.kind))}</strong><span class="mono ltr ledger-row-id">${esc(execution.id)}</span></span>
+        ${meaning ? `<span class="ledger-row-meaning">${esc(meaning)}</span>` : ""}
+        <span class="ledger-row-meta">${esc(t("execution.nextAction"))}: ${esc(executionNextLabel(execution.next_action || "none"))} · ${esc(fmtTime(execution.updated_at))}</span>
+      </span>
+      <span class="ledger-row-side">
+        <span class="row ledger-row-badges">${badge(execution.status, statusLabel(execution.status))}${unverifiedSuccess ? `<span class="ws-chip" data-tone="warn">${esc(t("ledger.unverifiedSuccessShort"))}</span>` : ""}</span>
+        <span class="ws-chip ledger-receipt-chip" data-tone="${receipt.tone}">${esc(receipt.label)}</span>
+      </span>
     </button>`;
   }
 
-  async function openExecution(id) {
-    const detail = $("#execution-detail");
-    if (!detail) return;
-    detail.innerHTML = skeleton();
+  function ledgerPanelHtml(mode) {
+    const ledger = state.ledger;
+    const rows = ledger.executions.filter(ledgerMatches);
+    const kpis = ledgerKpis();
+    const kpiItems = [
+      { key: "approvals", value: kpis.approvals, label: t("ledger.kpi.approvals"), active: ledger.status === "awaiting_approval" },
+      { key: "uncertain", value: kpis.uncertain, label: t("ledger.kpi.uncertain"), active: ledger.status === "group:uncertain_blocked" },
+      { key: "inMotion", value: kpis.inMotion, label: t("ledger.kpi.inMotion"), active: ledger.status === "group:in_motion" },
+      { key: "verified", value: kpis.verified, label: t("ledger.kpi.verified"), active: ledger.receiptOnly },
+    ];
+    const sourceEntries = Object.entries(ledger.sources || {});
+    const sourcesHtml = sourceEntries.length
+      ? `<div class="row ledger-sources" aria-label="${esc(t("ledger.sources"))}"><strong>${esc(t("ledger.sources"))}</strong>${sourceEntries.map(([kind, status]) => `<span class="ws-chip" data-tone="${status === "available" ? "ok" : "warn"}">${esc(kindLabel(kind))}: ${esc(status === "available" ? t("status.available") : t("status.unavailable"))}</span>`).join("")}</div>`
+      : "";
+    const sourceNotice = ledger.sourceStatus === "partial"
+      ? `<p class="notice">${esc(t("ledger.sourcePartial"))}</p>`
+      : ledger.sourceStatus === "unavailable"
+        ? `<p class="notice">${esc(t("ledger.sourceUnavailable"))}</p>`
+        : "";
+    const kindButtons = [{ value: "all", label: t("ledger.allKinds") }, ...EXECUTION_KINDS.map(kind => ({ value: kind, label: kindLabel(kind) }))];
+    const statusOptions = [
+      `<option value="">${esc(t("ledger.allStatuses"))}</option>`,
+      ...Object.keys(EXECUTION_STATUS_GROUPS).map(value => `<option value="${esc(value)}" ${ledger.status === value ? "selected" : ""}>${esc(value === "group:in_motion" ? t("ledger.filter.in_motion") : t("ledger.filter.uncertain_blocked"))}</option>`),
+      ...EXECUTION_STATUSES.map(value => `<option value="${esc(value)}" ${ledger.status === value ? "selected" : ""}>${esc(statusLabel(value))}</option>`),
+    ].join("");
+    const nextOptions = [
+      `<option value="all">${esc(t("ledger.allNext"))}</option>`,
+      ...EXECUTION_NEXT_ACTIONS.map(value => `<option value="${esc(value)}" ${ledger.nextAction === value ? "selected" : ""}>${esc(executionNextLabel(value))}</option>`),
+    ].join("");
+    const approvalBanner = kpis.approvals
+      ? `<div class="alert" role="status" data-tone="warn"><span><strong>${esc(t("execution.pendingApprovals"))}: ${esc(String(kpis.approvals))}</strong> — ${esc(t("execution.pendingHint"))}</span>${state.user?.role === "super_admin" ? `<a class="ws-btn" data-size="sm" data-variant="secondary" href="/company">${esc(t("execution.reviewInCompany"))}</a>` : ""}</div>`
+      : "";
+    const errorHtml = ledger.error
+      ? `<div class="alert" role="alert"><span>${esc(ledger.error)}</span><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-ledger-retry>${esc(t("retry"))}</button></div>`
+      : "";
+    let resultsHtml;
+    if (ledger.loading && !ledger.loaded) resultsHtml = skeleton();
+    else if (!ledger.loaded && ledger.error) resultsHtml = "";
+    else if (!ledger.executions.length) resultsHtml = emptyState(ledger.sourceStatus === "unavailable" ? t("ledger.sourceUnavailable") : t("ledger.noRows"));
+    else if (!rows.length) resultsHtml = emptyState(t("ledger.noMatch"));
+    else resultsHtml = `<div class="ledger-list" role="list">${rows.map(ledgerRowHtml).join("")}</div>`;
+    const moreHtml = ledger.nextBefore
+      ? `<div class="older-row ledger-more"><button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-ledger-more ${ledger.loading ? 'disabled aria-busy="true"' : ""}>${esc(ledger.loading ? t("loading") : t("loadMore"))}</button></div>`
+      : "";
+    return `<section class="ledger-panel" aria-label="${esc(t("tasks.executions"))}" data-ledger-mode="${esc(mode)}">
+      <div class="ledger-top">
+        <div class="ledger-kpis" role="group" aria-label="${esc(t("ledger.kpiNote"))}">${kpiItems.map(item => `<button class="ledger-kpi" type="button" data-ledger-kpi="${item.key}" aria-pressed="${item.active ? "true" : "false"}"><span class="ledger-kpi-value">${item.value}</span><span class="ledger-kpi-label">${esc(item.label)}</span></button>`).join("")}</div>
+        <div class="row ledger-actions"><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-ledger-refresh>${esc(t("ledger.refresh"))}</button><button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-ledger-reset>${esc(t("ledger.reset"))}</button></div>
+      </div>
+      <p class="faint ledger-note">${esc(t("ledger.kpiNote"))} · ${esc(t("ledger.loadedNote"))} <span class="mono ltr">${esc(t("ledger.showing"))}: ${rows.length} / ${ledger.executions.length}</span></p>
+      ${approvalBanner}
+      ${sourceNotice}
+      <div class="row ledger-source-row">${ledger.sourceStatus ? `<span class="ws-badge" data-tone="${tone(ledger.sourceStatus)}">${esc(statusLabel(ledger.sourceStatus))}</span>` : ""}${sourcesHtml}</div>
+      <div class="ledger-kind-tabs" role="group" aria-label="${esc(t("ledger.kindLabel"))}">${kindButtons.map(item => `<button class="ledger-kind-tab" type="button" data-ledger-kind="${esc(item.value)}" aria-pressed="${ledger.kind === item.value ? "true" : "false"}">${esc(item.label)}</button>`).join("")}</div>
+      <div class="ledger-filters" role="group" aria-label="${esc(t("ledger.filters"))}">
+        <label class="field ledger-search"><span>${esc(t("search"))}</span><input type="search" data-ledger-search placeholder="${esc(t("ledger.searchPlaceholder"))}" aria-label="${esc(t("ledger.searchPlaceholder"))}" value="${esc(ledger.query)}" maxlength="200" dir="auto"></label>
+        <label class="field"><span>${esc(t("ledger.statusLabel"))}</span><select data-ledger-filter>${statusOptions}</select></label>
+        <label class="field"><span>${esc(t("execution.nextAction"))}</span><select data-ledger-next>${nextOptions}</select></label>
+        <label class="ws-chip ledger-receipt-toggle"><input type="checkbox" data-ledger-receipt ${ledger.receiptOnly ? "checked" : ""}> ${esc(t("ledger.receiptOnly"))}</label>
+      </div>
+      ${errorHtml}
+      ${resultsHtml}
+      ${moreHtml}
+      <details class="ledger-guide"><summary>${esc(t("ledger.guide"))}</summary><p class="muted">${esc(t("ledger.guideBody"))}</p></details>
+    </section>`;
+  }
+
+  function refreshLedgerMounts() {
+    document.querySelectorAll("[data-ledger-mount]").forEach(mount => {
+      mount.innerHTML = ledgerPanelHtml(mount.dataset.ledgerMode || "tasks");
+      bindLedgerMount(mount);
+    });
+  }
+
+  function bindLedgerMount(root) {
+    if (!root || root.dataset.ledgerBound === "1") return;
+    root.dataset.ledgerBound = "1";
+    root.addEventListener("click", event => {
+      const kindButton = event.target.closest("[data-ledger-kind]");
+      if (kindButton) {
+        state.ledger.kind = kindButton.dataset.ledgerKind || "all";
+        refreshLedgerMounts();
+        return;
+      }
+      const kpiButton = event.target.closest("[data-ledger-kpi]");
+      if (kpiButton) {
+        const key = kpiButton.dataset.ledgerKpi;
+        state.ledger.kind = "all";
+        state.ledger.query = "";
+        state.ledger.nextAction = "all";
+        if (key === "approvals") {
+          state.ledger.status = "awaiting_approval";
+          state.ledger.receiptOnly = false;
+        } else if (key === "uncertain") {
+          state.ledger.status = "group:uncertain_blocked";
+          state.ledger.receiptOnly = false;
+        } else if (key === "inMotion") {
+          state.ledger.status = "group:in_motion";
+          state.ledger.receiptOnly = false;
+        } else if (key === "verified") {
+          state.ledger.status = "";
+          state.ledger.receiptOnly = true;
+        }
+        refreshLedgerMounts();
+        return;
+      }
+      if (event.target.closest("[data-ledger-reset]")) {
+        state.ledger.kind = "all";
+        state.ledger.status = "";
+        state.ledger.nextAction = "all";
+        state.ledger.receiptOnly = false;
+        state.ledger.query = "";
+        refreshLedgerMounts();
+        return;
+      }
+      if (event.target.closest("[data-ledger-refresh]") || event.target.closest("[data-ledger-retry]")) {
+        loadLedger(true);
+        return;
+      }
+      const more = event.target.closest("[data-ledger-more]");
+      if (more) {
+        if (!more.disabled) loadLedger(false);
+        return;
+      }
+      const row = event.target.closest("[data-ledger-row]");
+      if (row) openLedgerRow(row.dataset.ledgerRow, root.dataset.ledgerMode || "tasks");
+    });
+    root.addEventListener("change", event => {
+      const filter = event.target.closest("[data-ledger-filter]");
+      if (filter) {
+        state.ledger.status = filter.value;
+        refreshLedgerMounts();
+        return;
+      }
+      const next = event.target.closest("[data-ledger-next]");
+      if (next) {
+        state.ledger.nextAction = next.value || "all";
+        refreshLedgerMounts();
+        return;
+      }
+      const receipt = event.target.closest("[data-ledger-receipt]");
+      if (receipt) {
+        state.ledger.receiptOnly = receipt.checked;
+        refreshLedgerMounts();
+      }
+    });
+    root.addEventListener("input", event => {
+      const search = event.target.closest("[data-ledger-search]");
+      if (!search) return;
+      const start = search.selectionStart;
+      const end = search.selectionEnd;
+      state.ledger.query = search.value;
+      refreshLedgerMounts();
+      const nextSearch = document.querySelector("[data-ledger-mount] [data-ledger-search]");
+      if (nextSearch) {
+        nextSearch.focus();
+        try { nextSearch.setSelectionRange(start, end); } catch { /* search input selection is best effort */ }
+      }
+    });
+  }
+
+  async function loadLedger(reset = true) {
+    const ledger = state.ledger;
+    const request = ++state.ledgerRequest;
+    ledger.loading = true;
+    ledger.error = "";
+    if (reset) {
+      ledger.executions = [];
+      ledger.nextBefore = null;
+      ledger.sourceStatus = null;
+      ledger.sources = {};
+      ledger.loaded = false;
+      ledger.selectedId = null;
+      ledger.detail = null;
+      ledger.detailError = "";
+      ledger.events = [];
+      ledger.eventsStatus = null;
+      ledger.detailLoading = false;
+      state.ledgerDetailRequest += 1;
+    }
+    refreshLedgerMounts();
+    renderChatInspector();
+    try {
+      const params = new URLSearchParams({ limit: "25" });
+      if (!reset && ledger.nextBefore) params.set("before", ledger.nextBefore);
+      const data = await api("/api/client/workspace/executions?" + params);
+      if (request !== state.ledgerRequest) return;
+      const incoming = Array.isArray(data?.executions) ? data.executions : [];
+      if (reset) {
+        ledger.executions = incoming;
+      } else {
+        const known = new Set(ledger.executions.map(execution => execution.id));
+        ledger.executions = [...ledger.executions, ...incoming.filter(execution => !known.has(execution.id))];
+      }
+      ledger.nextBefore = data?.next_before ?? null;
+      ledger.sourceStatus = data?.source_status ?? null;
+      ledger.sources = data?.sources && typeof data.sources === "object" ? data.sources : {};
+      ledger.loaded = true;
+      ledger.loading = false;
+      if (ledger.selectedId && !ledger.executions.some(execution => execution.id === ledger.selectedId)) {
+        ledger.selectedId = null;
+        ledger.detail = null;
+        ledger.events = [];
+        ledger.eventsStatus = null;
+        ledger.detailError = "";
+      }
+    } catch (error) {
+      if (request !== state.ledgerRequest) return;
+      ledger.error = errorMessage(error);
+      ledger.loading = false;
+      if (error?.status === 503) {
+        ledger.error = "";
+        ledger.sourceStatus = "unavailable";
+        ledger.sources = {};
+      }
+      if (reset) {
+        ledger.loaded = false;
+        ledger.executions = [];
+      }
+    }
+    refreshLedgerMounts();
+    renderChatInspector();
+  }
+
+  function isWideChatInspector() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1180px)").matches;
+  }
+
+  function openLedgerRow(id, mode) {
+    if (!id) return;
+    if (mode === "chat" && isWideChatInspector()) {
+      state.ledger.selectedId = id;
+      state.ledger.detail = null;
+      state.ledger.detailError = "";
+      state.ledger.events = [];
+      state.ledger.eventsStatus = null;
+      state.ledger.detailLoading = false;
+      state.ledgerDetailRequest += 1;
+      refreshLedgerMounts();
+      renderChatInspector();
+      ensureLedgerDetail(id, true);
+      return;
+    }
+    openLedgerDrawer(id);
+  }
+
+  function ensureLedgerDrawerRoot() {
+    let root = $("#ledger-drawer-root");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "ledger-drawer-root";
+      document.body.appendChild(root);
+    }
+    return root;
+  }
+
+  function renderLedgerDrawer() {
+    const root = $("#ledger-drawer-root");
+    if (!root) return;
+    if (!state.drawerOpen) {
+      root.innerHTML = "";
+      root.hidden = true;
+      return;
+    }
+    const ledger = state.ledger;
+    const id = ledger.selectedId;
+    let body;
+    if (!id) body = `<p class="muted">${esc(t("ledger.selectHint"))}</p>`;
+    else if (ledger.detailLoading) body = skeleton();
+    else if (ledger.detailError) body = `<div class="alert" role="alert"><span>${esc(ledger.detailError)}</span><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-ledger-detail-retry>${esc(t("retry"))}</button></div>`;
+    else if (ledger.detail?.execution?.id === id) body = executionDetailHtml(ledger.detail);
+    else body = skeleton();
+    root.hidden = false;
+    root.innerHTML = `<div class="ledger-drawer-backdrop" data-ledger-drawer-close></div><aside class="ledger-drawer" role="dialog" aria-modal="true" aria-labelledby="ledger-drawer-title"><div class="ledger-drawer-head"><h2 id="ledger-drawer-title">${esc(t("tasks.detail"))}</h2><button class="ws-btn" data-size="sm" data-variant="ghost" type="button" data-ledger-drawer-close aria-label="${esc(t("close"))}">${esc(t("close"))}</button></div><div class="ledger-drawer-body">${body}</div></aside>`;
+  }
+
+  function closeLedgerDrawer() {
+    if (!state.drawerOpen) return;
+    state.drawerOpen = false;
+    const root = $("#ledger-drawer-root");
+    if (root) {
+      root.innerHTML = "";
+      root.hidden = true;
+    }
+    const restore = state.drawerReturnFocus;
+    state.drawerReturnFocus = null;
+    if (restore && typeof restore.focus === "function" && restore.isConnected) restore.focus();
+  }
+
+  function openLedgerDrawer(id) {
+    if (!id) return;
+    const ledger = state.ledger;
+    if (!state.drawerOpen) state.drawerReturnFocus = document.activeElement;
+    state.drawerOpen = true;
+    ledger.selectedId = id;
+    ledger.detail = null;
+    ledger.detailError = "";
+    ledger.events = [];
+    ledger.eventsStatus = null;
+    ledger.detailLoading = false;
+    ensureLedgerDrawerRoot();
+    refreshLedgerMounts();
+    renderLedgerDrawer();
+    renderChatInspector();
+    ensureLedgerDetail(id, true);
+    $("#ledger-drawer-root")?.querySelector("[data-ledger-drawer-close]")?.focus();
+  }
+
+  async function ensureLedgerDetail(id, force = false) {
+    if (!id) return;
+    const ledger = state.ledger;
+    if (!force && ledger.selectedId === id && (ledger.detailLoading || ledger.detail?.execution?.id === id)) {
+      renderLedgerDrawer();
+      renderChatInspector();
+      return;
+    }
+    const request = ++state.ledgerDetailRequest;
+    ledger.detailLoading = true;
+    ledger.detailError = "";
+    ledger.detail = null;
+    ledger.events = [];
+    ledger.eventsStatus = null;
+    renderLedgerDrawer();
+    renderChatInspector();
     try {
       const data = await api("/api/client/workspace/executions/" + encodeURIComponent(id));
-      const execution = data.execution;
-      detail.innerHTML = `<article class="ws-card stack">
-        <div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(t("tasks.detail"))}</h3>${badge(execution.status, statusLabel(execution.status))}</div>
-        <dl class="kv">
-          <dt>ID</dt><dd class="mono ltr">${esc(execution.id)}</dd>
-          <dt>native_status</dt><dd class="mono ltr">${esc(execution.native_status)}</dd>
-          <dt>status_source</dt><dd class="mono ltr">${esc(execution.status_source)}</dd>
-          <dt>${esc(t("receipt"))}</dt><dd>${execution.receipt ? `${esc(execution.receipt.kind)} · <span class="mono ltr">${esc(execution.receipt.id)}</span><br><span class="muted">${esc(execution.receipt.meaning)}</span>` : esc(t("none"))}</dd>
-          <dt>${esc(t("tasks.events"))}</dt><dd>${esc(data.events_status)}</dd>
-        </dl>
-        <p class="muted">${esc(execution.status_semantics || "")}</p>
-        <ol class="timeline">${(data.events || []).length ? data.events.map(event => `<li data-tone="info"><strong>${esc(event.type)}</strong><small>${esc(event.native_state)} · ${esc(fmtTime(event.occurred_at))} · ${esc(event.event_id)}</small></li>`).join("") : `<li data-tone="info">${esc(t("tasks.noEvents"))}</li>`}</ol>
-      </article>`;
-    } catch (error) { detail.innerHTML = errorBox(error.message, "tasks"); }
+      if (request !== state.ledgerDetailRequest) return;
+      if (ledger.selectedId !== id) {
+        ledger.detailLoading = false;
+        return;
+      }
+      ledger.detail = data;
+      ledger.events = Array.isArray(data?.events) ? data.events : [];
+      ledger.eventsStatus = data?.events_status ?? null;
+      ledger.detailLoading = false;
+    } catch (error) {
+      if (request !== state.ledgerDetailRequest) return;
+      ledger.detailLoading = false;
+      if (ledger.selectedId === id) ledger.detailError = errorMessage(error);
+    }
+    renderLedgerDrawer();
+    renderChatInspector();
+    refreshLedgerMounts();
+    if (state.drawerOpen) $("#ledger-drawer-root")?.querySelector("[data-ledger-drawer-close]")?.focus();
   }
 
   // --- Glass Box ----------------------------------------------------------
@@ -2150,29 +2884,60 @@
     setMain(token, skeleton());
     const catalog = await loadCatalog();
     if (token !== state.routeToken) return;
-    setMain(token, `${pageHead(t("skills.title"), t("skills.subtitle"))}<div class="list">${(catalog.skills || []).length ? catalog.skills.map(skill => `<article class="list-item"><div class="li-head"><h3>${esc(skill.label)}</h3>${badge(skill.available ? "available" : skill.status)}</div><p class="mono ltr">${esc(skill.id)}</p></article>`).join("") : emptyState(t("empty"))}</div>`);
+    const skills = Array.isArray(catalog.skills) ? catalog.skills : [];
+    setMain(token, `${pageHead(t("skills.title"), t("skills.subtitle"))}<div class="list">${skills.length ? skills.map(skill => `<article class="list-item"><div class="li-head"><h3>${esc(skill.label)}</h3><div class="row">${badge(skill.available ? "available" : skill.status)}${skill.available ? `<button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-start-skill="${esc(skill.id)}" data-skill-label="${esc(skill.label)}">${esc(t("skills.start"))}</button>` : ""}</div></div><p class="mono ltr">${esc(skill.id)}</p><p class="muted small">${esc(skill.available ? t("skills.startHint") : t("skills.unavailableHint"))}</p></article>`).join("") : emptyState(t("empty"))}</div>`);
+    main().querySelectorAll("[data-start-skill]").forEach(button => button.addEventListener("click", () => {
+      const label = button.dataset.skillLabel || button.dataset.startSkill || "";
+      const prompt = state.lang === "ar"
+        ? `ابدأ مهارة «${label}» وساعدني في تنفيذها.`
+        : `Start the "${label}" skill and help me run it.`;
+      startPrefilledChat(prompt);
+    }));
   }
 
   async function showAgents(_arg, token) {
     setMain(token, skeleton());
     const catalog = await loadCatalog();
     if (token !== state.routeToken) return;
-    setMain(token, `${pageHead(t("agents.title"), t("agents.subtitle"))}<div class="card-grid">${(catalog.agents || []).map(agent => `<article class="ws-card"><div class="row" style="justify-content:space-between"><h3>${esc(agent.label[state.lang] || agent.label.ar)}</h3>${badge(agent.status, agent.status === "available" ? t("status.available") : t("status.unavailable"))}</div><p>${esc(agent.purpose[state.lang] || agent.purpose.ar)}</p><dl class="kv" style="margin-block-start:10px"><dt>${esc(t("agents.runtime"))}</dt><dd class="mono ltr">${esc(agent.runtime)}</dd><dt>${esc(t("agents.delegation"))}</dt><dd class="mono ltr">${esc(agent.delegation)}</dd>${agent.reason ? `<dt>${esc(t("status.unavailable"))}</dt><dd>${esc(agentReasonLabel(agent.reason))} · <span class="mono ltr">${esc(agent.reason)}</span></dd>` : ""}</dl></article>`).join("")}</div>`);
+    const agents = Array.isArray(catalog.agents) ? catalog.agents : [];
+    setMain(token, `${pageHead(t("agents.title"), t("agents.subtitle"))}<div class="card-grid">${agents.map(agent => `<article class="ws-card"><div class="row" style="justify-content:space-between"><h3>${esc(agent.label[state.lang] || agent.label.ar)}</h3>${badge(agent.status, agent.status === "available" ? t("status.available") : t("status.unavailable"))}</div><p>${esc(agent.purpose[state.lang] || agent.purpose.ar)}</p><dl class="kv" style="margin-block-start:10px"><dt>${esc(t("agents.runtime"))}</dt><dd class="mono ltr">${esc(agent.runtime)}</dd><dt>${esc(t("agents.delegation"))}</dt><dd class="mono ltr">${esc(agent.delegation)}</dd>${agent.reason ? `<dt>${esc(t("status.unavailable"))}</dt><dd>${esc(agentReasonLabel(agent.reason))} · <span class="mono ltr">${esc(agent.reason)}</span></dd>` : ""}</dl>${agent.status === "available" ? `<div class="row" style="margin-block-start:10px"><button class="ws-btn" data-size="sm" data-variant="secondary" type="button" data-start-agent="${esc(agent.id)}" data-agent-label="${esc(agent.label[state.lang] || agent.label.ar)}">${esc(t("agents.start"))}</button></div>` : ""}</article>`).join("")}</div>`);
+    main().querySelectorAll("[data-start-agent]").forEach(button => button.addEventListener("click", () => {
+      const label = button.dataset.agentLabel || button.dataset.startAgent || "";
+      const prompt = state.lang === "ar"
+        ? `${t("agents.startPrompt")} (${label})`
+        : `${t("agents.startPrompt")} (${label})`;
+      startPrefilledChat(prompt, button.dataset.startAgent);
+    }));
   }
 
   // --- Memory -------------------------------------------------------------
 
   async function showMemory(_arg, token) {
     setMain(token, skeleton());
-    const [conversations] = await Promise.all([api("/api/client/workspace/conversations?limit=50")]);
+    const [conversations, policy] = await Promise.all([
+      api("/api/client/workspace/conversations?limit=50"),
+      api("/api/client/workspace/memory/policy").catch(() => null),
+    ]);
     if (token !== state.routeToken) return;
     const owner = state.user?.role === "super_admin";
+    const scopes = ["global", "owner", "tenant", "customer", "task"];
+    const classNames = classes => (Array.isArray(classes) ? classes.map(value => memoryClassLabel(value)).join("، ") : "—");
+    const policyHtml = policy && Array.isArray(policy.classes)
+      ? `<p class="muted">${esc(t("memory.policyIntro"))}</p>
+        <dl class="kv">${scopes.map(scope => `<dt>${esc(t("memory." + scope))}</dt><dd>${esc(t("memory.scope." + scope + "Desc"))}<br><span class="faint">${esc(classNames(policy.classes.filter(item => Array.isArray(item.scopes) && item.scopes.includes(scope)).map(item => item.class)))}</span></dd>`).join("")}</dl>
+        <h4 class="section-title" style="margin-block-start:14px">${esc(t("memory.policyPrecedence"))}</h4>
+        <p class="small">${esc((Array.isArray(policy.precedence) ? policy.precedence : []).map(value => memoryClassLabel(value)).join(" ← "))}</p>
+        <h4 class="section-title" style="margin-block-start:14px">${esc(t("memory.classLabel"))}</h4>
+        <dl class="kv">${policy.classes.map(item => `<dt>${esc(memoryClassLabel(item.class))}</dt><dd>${esc(t("memory.retentionDays"))}: ${esc(item.retention_days == null ? "—" : String(item.retention_days))}${item.revalidate_after_days != null ? ` · ${esc(t("memory.revalidateAfter"))}: ${esc(String(item.revalidate_after_days))}` : ""}</dd>`).join("")}</dl>
+        <p class="faint" style="margin-block-start:12px">${esc(t("memory.policyRetention"))}</p>`
+      : `<p class="muted">${esc(t("memory.policyUnavailable"))}</p>`;
     setMain(token, `
       ${pageHead(t("memory.title"), t("memory.subtitle"))}
+      <details class="ws-card" style="margin-block-end:12px"><summary>${esc(t("memory.policyTitle"))}</summary><div style="margin-block-start:12px">${policyHtml}</div></details>
       <form class="ws-card form-grid" id="memory-form">
         <label class="field">${esc(t("memory.scope"))}<select name="scope" id="memory-scope">
           ${["tenant", "customer", "task", "owner", "global"].filter(scope => owner || !["owner", "global"].includes(scope)).map(scope => `<option value="${scope}">${esc(t("memory." + scope))}</option>`).join("")}
-        </select></label>
+        </select><span class="faint" id="memory-scope-desc"></span></label>
         <label class="field" data-memory-field="customer" hidden>${esc(t("memory.subject"))}<input name="subject_id" maxlength="160" dir="ltr"></label>
         <label class="field" data-memory-field="task" hidden>${esc(t("memory.conversation"))}<select name="conversation_id">${conversations.conversations.map(conversation => `<option value="${esc(conversation.id)}">${esc(conversation.title || conversation.id)}</option>`).join("")}</select></label>
         <label class="field" style="grid-column:1/-1">${esc(t("memory.content"))}<textarea name="content" maxlength="2000" required></textarea></label>
@@ -2189,9 +2954,11 @@
   function bindMemory() {
     const form = $("#memory-form");
     const scope = $("#memory-scope");
+    const scopeDesc = $("#memory-scope-desc");
     const syncFields = () => {
       const value = scope.value;
       main().querySelectorAll("[data-memory-field]").forEach(field => { field.hidden = field.dataset.memoryField !== value; });
+      if (scopeDesc) scopeDesc.textContent = t("memory.scope." + value + "Desc");
     };
     scope.addEventListener("change", syncFields);
     syncFields();
@@ -2235,13 +3002,14 @@
       const data = await api("/api/client/workspace/memory?" + params);
       state.memory = reset ? data.memories : [...(state.memory || []), ...data.memories];
       state.memoryBefore = data.next_before;
-      list.innerHTML = state.memory.length ? state.memory.map(memory => `<article class="list-item"><div class="li-head"><h3>${esc(t("memory." + memory.scope))}</h3><div class="row">${badge(memory.scope === "global" ? "available" : "neutral", memory.scope)}<button class="ws-btn" data-size="sm" data-variant="danger" type="button" data-memory-delete="${esc(memory.id)}">${esc(t("delete"))}</button></div></div><p>${esc(memory.content)}</p><p class="mono ltr">${esc(memory.id)} · ${esc(memory.kind)} · ${esc(fmtTime(memory.updated_at))}</p></article>`).join("") : emptyState(t("memory.empty"));
+      list.innerHTML = state.memory.length ? state.memory.map(memory => `<article class="list-item"><div class="li-head"><h3>${esc(t("memory." + memory.scope))}</h3><div class="row">${badge(memory.scope === "global" ? "available" : "neutral", memory.scope)}<button class="ws-btn" data-size="sm" data-variant="danger" type="button" data-memory-delete="${esc(memory.id)}">${esc(t("delete"))}</button></div></div><p>${esc(memory.content)}</p><p class="muted small">${esc(memoryClassLabel(memory.memory_class))}${memory.needs_revalidation ? ` · ${esc(t("memory.needsRevalidation"))}` : ""} · ${esc(fmtTime(memory.updated_at))}</p><p class="mono ltr">${esc(memory.id)} · ${esc(memory.kind)}</p></article>`).join("") : emptyState(t("memory.empty"));
       $("#memory-more").hidden = !state.memoryBefore;
       list.querySelectorAll("[data-memory-delete]").forEach(button => button.addEventListener("click", async () => {
         if (!confirm(t("confirmDelete"))) return;
         try {
-          await api("/api/client/workspace/memory/" + encodeURIComponent(button.dataset.memoryDelete), { method: "DELETE" });
-          toast(t("memory.deleted"), "ok");
+          const result = await api("/api/client/workspace/memory/" + encodeURIComponent(button.dataset.memoryDelete), { method: "DELETE" });
+          const receiptId = result && result.receipt && result.receipt.id;
+          toast(receiptId ? t("memory.deleted") + " · " + t("receipt") + ": " + receiptId : t("memory.deleted"), "ok");
           await loadMemory(true);
         } catch (error) { toast(error.message, "danger"); }
       }));
@@ -2372,12 +3140,25 @@
     $("#lang-toggle").addEventListener("click", () => { setLang(state.lang === "ar" ? "en" : "ar"); route(); });
     $("#theme-toggle").addEventListener("click", () => setTheme(state.theme === "light" ? "dark" : "light"));
     $("#logout").addEventListener("click", logout);
+    $("#contract-chip")?.addEventListener("click", async () => {
+      try {
+        const descriptor = await api("/api/client/workspace/contract");
+        toast(`${descriptor.contract || "mizan.workspace.v1"} · v${descriptor.version ?? 1}`, "ok");
+      } catch (error) {
+        toast(error.status === 403 ? "Contract access requires a workspace role" : "Contract unavailable", "danger");
+      }
+    });
     $("#menu-toggle").addEventListener("click", () => {
       const sidebar = $("#sidebar");
       if (sidebar?.classList.contains("open")) closeSidebar(true);
       else openSidebar();
     });
     document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && state.drawerOpen) {
+        event.preventDefault();
+        closeLedgerDrawer();
+        return;
+      }
       const sidebar = $("#sidebar");
       if (!sidebar?.classList.contains("open") || !isMobileNav()) return;
       if (event.key === "Escape") {
@@ -2403,6 +3184,15 @@
     });
     window.addEventListener("hashchange", route);
     document.addEventListener("click", event => {
+      if (event.target.closest("[data-ledger-drawer-close]")) {
+        closeLedgerDrawer();
+        return;
+      }
+      const detailRetry = event.target.closest("#ledger-drawer-root [data-ledger-detail-retry]");
+      if (detailRetry) {
+        ensureLedgerDetail(state.ledger.selectedId, true);
+        return;
+      }
       const retry = event.target.closest("[data-retry]");
       if (!retry) return;
       if (retry.dataset.retry === state.view) route();

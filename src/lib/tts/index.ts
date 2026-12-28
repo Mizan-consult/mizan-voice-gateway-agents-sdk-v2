@@ -7,9 +7,9 @@
 //
 // Selection order:
 //   1. TTS_PROVIDER              (optional env var, forces the first provider)
-//   2. otherwise Google when its key is present, else ElevenLabs
+//   2. otherwise ElevenLabs, then Google, then Gradium
 //   3. TTS_FALLBACK_PROVIDER     (optional env var, forces the second provider)
-//   4. otherwise the other provider, when its key is present
+//   4. otherwise the next provider in priority order
 //
 // A provider with no configured key is skipped, so adding GOOGLE_TTS_API_KEY as
 // a secret is enough to gain automatic failover — no config edit, no redeploy
@@ -65,23 +65,22 @@ export function isLibraryOnly(env: TtsEnv): boolean {
  * The provider order for this environment. Exported so tests and diagnostics can
  * show what would be tried without making a request.
  *
- * The default primary stays exactly what it was before Gradium existed (Google
- * when its key is present, else ElevenLabs), and Gradium joins only when it is
- * configured: after the two legacy providers, or wherever TTS_PROVIDER /
- * TTS_FALLBACK_PROVIDER puts it.
+ * Default priority is ElevenLabs, then Google, then Gradium; TTS_PROVIDER and
+ * TTS_FALLBACK_PROVIDER can move a provider to the front or second slot.
  */
 export function resolveProviderOrder(env: TtsEnv): TtsProviderId[] {
   const allowed = env.ELEVENLABS_TTS_ENABLED?.trim().toLowerCase() === "false"
     ? PROVIDERS.filter(provider => provider !== "elevenlabs")
     : PROVIDERS;
   const forced = allowed.find(provider => provider === asProvider(env.TTS_PROVIDER));
-  const primary = forced ?? (allowed.length === 1 || hasCredentials("google", env) ? "google" : "elevenlabs");
+  const primary = forced ?? allowed[0];
   const forcedFallback = allowed.find(provider => provider === asProvider(env.TTS_FALLBACK_PROVIDER));
-  const secondary =
-    forcedFallback ?? (primary === "elevenlabs" ? "google" : "elevenlabs");
+  const secondary = forcedFallback && forcedFallback !== primary
+    ? forcedFallback
+    : allowed.find(provider => provider !== primary);
 
   const ordered = [primary, secondary, ...allowed].filter(
-    (provider, index, list) => allowed.includes(provider) && list.indexOf(provider) === index
+    (provider, index, list) => Boolean(provider) && allowed.includes(provider!) && list.indexOf(provider) === index
   ) as TtsProviderId[];
 
   const usable = ordered.filter((provider) => hasCredentials(provider, env));

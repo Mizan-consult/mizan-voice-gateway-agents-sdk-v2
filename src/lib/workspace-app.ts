@@ -12,14 +12,16 @@ import type { SessionUser } from "./auth";
 import type { OwnerRole } from "./capabilities";
 import {
   WORKSPACE_LIMITS, WorkspaceError, cancelRun, createConversation, executeRun, getConversation,
-  getRun, isRunId, listConversations, listMessages, ownerRole, readRunEvents, runEventStream, sseHeaders,
+  getRun, isRunId, listConversations, listMessages, ownerRole, readRunEvents, reapStaleRuns, runEventStream, sseHeaders,
   submitMessage, updateConversation, validateAgent, type WorkspaceEnv,
 } from "./workspace-conversations";
 import { workspaceAgentAvailability } from "./workspace-catalog";
 import { retryOwnerTask, startOwnerTask } from "./owner-tasks";
 import {
-  MemoryError, createMemory, deleteMemory, listMemory, memoryTarget, shareMemoryToGlobal,
-  type MemoryScope,
+  MemoryError, MEMORY_CLASSES, MEMORY_RETENTION_CLASSES, MEMORY_STATUSES,
+  createMemory, deleteMemory, getDeletionReceipt, listDeletionReceipts, listMemory, memoryPolicy, verifyMemoryDeletion,
+  memoryTarget, purgeMemory, resolveMemory, shareMemoryToGlobal, verifyMemory,
+  type MemoryClass, type MemoryRetentionClass, type MemoryScope, type MemoryStatus,
 } from "./workspace-memory";
 import { workspaceApi } from "./workspace";
 import { generateProspectQuestions, ProspectInputError, QUESTION_PERSONAS } from "./prospect-questions";
@@ -86,7 +88,13 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
     const member = await c.env.DB.prepare(`SELECT u.role FROM portal_users u JOIN tenants t ON t.slug = u.tenant_slug
       WHERE u.id = ? AND u.tenant_slug = ? AND t.status <> 'suspended'`)
       .bind(user.id, user.tenantSlug).first<{ role: string }>();
-    if (!member) return json(c, { error: "Forbidden" }, 403);
+    if (!member) {
+      console.warn("workspace_membership_denied", { tenantSlug: user.tenantSlug });
+      return json(c, {
+        error: "Forbidden",
+        reason: "الحساب غير مفعّل في هذه المنشأة أو المنشأة غير متاحة الآن. سجّل الدخول بحساب المنشأة أو تواصل مع مسؤولها.",
+      }, 403);
+    }
     c.set("role", ownerRole(member.role));
     await next();
   });
@@ -211,6 +219,8 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
   // Owner-scoped run history for the Tasks view. Only this user's runs in this
   // tenant are returned; the cursor is keyset on (created_at, id).
   app.get("/api/client/workspace/runs", async c => {
+    // A run whose executor died never finalizes; recover it so the owner can act again.
+    await reapStaleRuns(c.env.DB);
     const params = onlyQuery(c, ["before", "limit", "state"]);
     const rawLimit = limitOf(params);
     const limit = rawLimit === undefined ? 20 : rawLimit;
@@ -385,14 +395,37 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
 
   // --- Memory --------------------------------------------------------------
 
+  app.get("/api/client/workspace/memory/policy", c => json(c, memoryPolicy()));
+
+  app.get("/api/client/workspace/memory/receipts", async c => {
+    const params = onlyQuery(c, ["limit"]);
+    return json(c, { receipts: await listDeletionReceipts(c.env.DB, user, c.get("role"), limitOf(params)) });
+  });
+
+  app.get("/api/client/workspace/memory/receipts/:id", async c => {
+    const receipt = await getDeletionReceipt(c.env.DB, user, c.get("role"), c.req.param("id"));
+    if (!receipt) return json(c, { error: "Receipt not found" }, 404);
+    return json(c, receipt);
+  });
+
+  app.get("/api/client/workspace/memory/receipts/:id/verify", async c =>
+    json(c, await verifyMemoryDeletion(c.env.DB, user, c.get("role"), c.req.param("id"))));
+
   app.get("/api/client/workspace/memory", async c => {
-    const params = onlyQuery(c, ["scope", "subject", "conversation", "before", "limit"]);
+    const params = onlyQuery(c, ["scope", "subject", "conversation", "before", "limit", "class", "key", "status"]);
     const scope = params.get("scope");
     if (scope !== null && !["global", "owner", "tenant", "customer", "task"].includes(scope)) throw new WorkspaceError("Unsupported scope", 400);
+    const memoryClass = params.get("class");
+    if (memoryClass !== null && !MEMORY_CLASSES.includes(memoryClass as MemoryClass)) throw new WorkspaceError("Unsupported memory class", 400);
+    const status = params.get("status");
+    if (status !== null && status !== "all" && !MEMORY_STATUSES.includes(status as MemoryStatus)) throw new WorkspaceError("Unsupported memory status", 400);
     return json(c, await listMemory(c.env.DB, user, c.get("role"), {
       scope: scope as MemoryScope | null,
       subjectId: params.get("subject"),
       conversationId: params.get("conversation"),
+      memoryClass: memoryClass as MemoryClass | null,
+      memoryKey: params.get("key"),
+      status: status as MemoryStatus | "all" | null,
       before: params.get("before"),
       limit: limitOf(params),
     }));
@@ -400,7 +433,7 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
 
   app.post("/api/client/workspace/memory", async c => {
     const body = await readJson(c);
-    if (Object.keys(body).some(key => !["scope", "content", "kind", "subject_id", "conversation_id", "expires_at"].includes(key))) {
+    if (Object.keys(body).some(key => !["scope", "content", "kind", "subject_id", "conversation_id", "expires_at", "memory_class", "memory_key"].includes(key))) {
       throw new WorkspaceError("Unsupported field", 400);
     }
     const scope = body.scope;
@@ -422,6 +455,7 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
     });
     return json(c, await createMemory(c.env.DB, target, {
       content: body.content, kind: body.kind, expiresAt: body.expires_at,
+      memoryClass: body.memory_class, memoryKey: body.memory_key, actorUserId: user.id,
     }), 201);
   });
 
@@ -431,10 +465,43 @@ export function createWorkspaceApp(user: SessionUser, options: WorkspaceAppOptio
     return json(c, await shareMemoryToGlobal(c.env.DB, user, c.get("role"), body.content, body.kind), 201);
   });
 
+  app.post("/api/client/workspace/memory/purge", async c => {
+    const body = await readJson(c);
+    if (Object.keys(body).some(key => !["memory_id", "user_id", "tenant_slug", "memory_class", "retention_class", "before"].includes(key))) {
+      throw new WorkspaceError("Unsupported field", 400);
+    }
+    const memoryClass = body.memory_class;
+    if (memoryClass !== undefined && memoryClass !== null && !MEMORY_CLASSES.includes(memoryClass as MemoryClass)) {
+      throw new WorkspaceError("Unsupported memory class", 400);
+    }
+    const retentionClass = body.retention_class;
+    if (retentionClass !== undefined && retentionClass !== null && !MEMORY_RETENTION_CLASSES.includes(retentionClass as MemoryRetentionClass)) {
+      throw new WorkspaceError("Unsupported retention class", 400);
+    }
+    return json(c, await purgeMemory(c.env.DB, user, c.get("role"), {
+      memory_id: body.memory_id as string | null | undefined,
+      user_id: body.user_id as string | null | undefined,
+      tenant_slug: body.tenant_slug as string | null | undefined,
+      memory_class: memoryClass as MemoryClass | null | undefined,
+      retention_class: retentionClass as MemoryRetentionClass | null | undefined,
+      before: body.before as number | null | undefined,
+    }), 201);
+  });
+
+  app.post("/api/client/workspace/memory/:id/verify", async c => {
+    return json(c, await verifyMemory(c.env.DB, user, c.get("role"), c.req.param("id")));
+  });
+
+  app.post("/api/client/workspace/memory/:id/resolve", async c => {
+    const body = await readJson(c);
+    if (Object.keys(body).some(key => key !== "resolution")) throw new WorkspaceError("Unsupported field", 400);
+    return json(c, await resolveMemory(c.env.DB, user, c.get("role"), c.req.param("id"), body.resolution));
+  });
+
   app.delete("/api/client/workspace/memory/:id", async c => {
-    const deleted = await deleteMemory(c.env.DB, user, c.get("role"), c.req.param("id"));
-    if (!deleted) return json(c, { error: "Memory not found" }, 404);
-    return json(c, { ok: true });
+    const receipt = await deleteMemory(c.env.DB, user, c.get("role"), c.req.param("id"));
+    if (!receipt) return json(c, { error: "Memory not found" }, 404);
+    return json(c, { ok: true, receipt });
   });
 
   // --- Existing contract endpoints stay on the same implementation ----------

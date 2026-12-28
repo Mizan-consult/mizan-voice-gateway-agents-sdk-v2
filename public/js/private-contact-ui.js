@@ -1,6 +1,6 @@
 /* One privacy surface shared by independent and embedded calls. No storage or analytics. */
 window.MizanPrivateContact = {
-  mount({send,pause,resume,isActive}) {
+  mount({send,pause,resume,isActive,hasMicrophone}) {
     const dialog=document.getElementById('private-contact'),form=document.getElementById('private-contact-form'),feedback=document.getElementById('contact-feedback');
     const submit=document.getElementById('contact-submit'),cancel=document.getElementById('contact-cancel');
     const status=document.getElementById('privacy-call-status'),openButton=document.getElementById('open-contact');
@@ -60,7 +60,12 @@ window.MizanPrivateContact = {
         }
         if(message.type==='contact_resumed'&&message.requestId===id&&phase==='resuming'){
           clearTimeout(retryTimer);id=null;setPhase('idle');clear();
-          const restored=isActive()&&resume();status.textContent=restored?'الميكروفون عاد لحالته السابقة. لا تنطق بياناتك الشخصية.':'الميكروفون ما زال متوقفًا. راجع حالة المكالمة.';return true;
+          const restored=isActive()&&resume();
+          const microphone = hasMicrophone ? hasMicrophone() : true;
+          status.textContent = !microphone
+            ? 'تم حفظ البيانات. تقدر تكمل المحادثة بالكتابة.'
+            : restored ? 'الميكروفون عاد لحالته السابقة. لا تنطق بياناتك الشخصية.' : 'الميكروفون ما زال متوقفًا. راجع حالة المكالمة.';
+          return true;
         }
         return false;
       },

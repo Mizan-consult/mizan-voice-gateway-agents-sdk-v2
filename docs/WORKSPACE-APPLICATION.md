@@ -111,8 +111,27 @@ server-side from the session and rechecked membership:
 Owner-private memory is never returned to a tenant. One tenant's memory is
 never returned to another. The agent prompt receives a bounded JSON block of
 only readable scopes (global, owner for the owner, tenant, task), labelled as
-data and not instructions. Sharing to global is an explicit owner action that
-stores newly supplied sanitized text only; the source row is not copied.
+data and not instructions. Customer-scope memory is never auto-injected:
+conversations have no customer subject link, so there is no authorization to
+put it in a prompt. Sharing to global is an explicit owner action that stores
+newly supplied sanitized text only; the source row is not copied.
+
+Each row also has a memory class (`conversation_state`, `task_context`,
+`preference_inferred`, `long_term`, `preference_explicit`, `tenant_knowledge`,
+`platform_policy`) that fixes its allowed scope, retention window and
+precedence rank. Contradictions resolve deterministically: platform policy
+outranks tenant knowledge, which outranks user preferences; explicit
+corrections outrank inferred ones; newer explicit instructions win at equal
+rank and scope. Equal-rank contradictions that are not explicit instructions
+are marked contested and excluded from prompts until a human resolves them.
+Every mutation appends metadata (action, actor, source, revision, content
+hash) to `workspace_memory_revisions`; content is never copied there.
+
+`POST /api/client/workspace/memory/purge` deletes by id, user, tenant, class or
+retention class and returns a receipt (`GET /memory/receipts[/:id]`) with the
+deleted ids and hashes, `deletion_status`, `propagation_status` and a separate
+`backup_expiry_at`. `GET /memory/policy` publishes the class policy, and
+`POST /memory/:id/verify` revalidates an inferred preference.
 
 ## Prospect-question pipeline
 
@@ -261,9 +280,12 @@ unavailable sources are shown as unavailable rather than as empty data.
   test organization; no live provider write was performed or claimed.
 - Customer-scope memory exists in storage/API but is not auto-injected into a
   conversation because conversations have no customer subject link yet.
-- Memory without an explicit expiry has no automatic retention window; this
-  needs an owner policy decision. Expired memory and conversation records are
-  cleaned by the existing scheduled retention job.
+- Memory retention follows the class window; tenant knowledge and platform
+  policy stay until their owner deletes them. Expired memory and conversation
+  records are cleaned by the existing scheduled retention job.
+- Memory deletion receipts cover `workspace_memory` only. Other stores (call
+  transcripts, CRM summaries, learnings, tenant knowledge entries) have their
+  own retention and no deletion-receipt endpoint.
 - Cross-repository shared contracts (`Mizan-unified`) were not imported; this
   repo's versioned contracts are reused without a new cross-repo dependency.
 - Browser E2E could not run in this environment because the Playwright Chromium

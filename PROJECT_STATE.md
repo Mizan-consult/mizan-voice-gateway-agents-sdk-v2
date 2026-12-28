@@ -4,6 +4,13 @@ This document is preserved for historical context. For current owner direction a
 
 > **CURRENT REVIEW (2026-11-21):** Review branch `work/mizan-voice-foundation-20261121` starts from `main@7efb0bf63b0d3e40b5657c4e157ec8d4911dbe3b`. It repairs canonical clip matching and variant rotation, restricts HQ recordings to `mizan-hq`, removes the unavailable `s20` entry (70 WAV files actually exist), and reads only the current deployment's assets. See [current verification](docs/FOUNDATION_REVIEW_2026-11-21.md) and [product expansion backlog](docs/PRODUCT_EXPANSION_2026-11-21.md). This is review code, not a production deployment or live voice-quality claim. The deployed Cloudflare version was not inspected.
 
+> [!WARNING]
+> **ARCHIVED HISTORICAL DOCUMENT**
+>
+> This file records the 2026-11-10 isolated sprint snapshot and NO-GO status. It is not
+> the current source of truth. Use `README.md` for the deployed architecture and `AGENTS.md`
+> for active repository instructions. Historical sections remain available as implementation evidence.
+
 > **HISTORICAL VERIFIED STATUS (2026-11-11):** The authoritative GitHub baseline at that time was `main` at `22e09c6`; the GitHub feature branch `feat/mizan-sprints-7-12` at `be78671` has unrelated Git history but identical root application code. The review branch `work/mizan-unified-review-20261111` starts from that baseline and includes voice prompt fix `6669fdf`. Historical handoff: `docs/START_HERE_MIZAN.md`. The notes below describe earlier isolated ZIP work and do not describe the current GitHub state. No production deployment is authorized by this record.
 
 # Mizan — Project Source of Truth

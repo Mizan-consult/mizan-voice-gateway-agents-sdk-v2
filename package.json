@@ -2,6 +2,7 @@
   "name": "mizan-voice-gateway",
   "version": "2.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "build": "node scripts/verify-build.mjs",
@@ -12,6 +13,7 @@
     "types": "wrangler types",
     "assets:sync": "node scripts/sync-public-pages.mjs && node scripts/sync-ui-assets.mjs",
     "assets:check": "node scripts/sync-public-pages.mjs --check && node scripts/sync-ui-assets.mjs --check",
+    "assets:budget": "node scripts/check-asset-budget.mjs",
     "openrouter:smoke": "node --env-file-if-exists=.dev.vars scripts/openrouter-smoke.mjs",
     "integrations:smoke": "node --env-file-if-exists=.dev.vars scripts/integrations-smoke.mjs",
     "staging:check": "node scripts/check-staging-config.mjs",
@@ -21,12 +23,15 @@
     "preview:company": "node scripts/company-preview.mjs",
     "db:status": "node scripts/db.mjs status --local",
     "db:inspect": "node scripts/db.mjs inspect --local",
+    "db:production-readiness": "node scripts/check-production-schema.mjs",
     "config:check": "node scripts/check-runtime-config.mjs",
     "test:gradium": "node --import ./tests/ts-register.mjs --test tests/gradium-provider.test.mjs",
     "eval:gradium:ar": "node --import ./tests/ts-register.mjs scripts/eval-gradium-arabic.mjs",
     "test:widget": "node --import ./tests/ts-register.mjs --test tests/widget-script.test.mjs",
     "test:central": "node --import ./tests/ts-register.mjs --test tests/central-auth.test.mjs",
     "test:crm": "node --import ./tests/ts-register.mjs --test tests/crm-operations.test.mjs",
+    "test:eval": "node --import ./tests/ts-register.mjs --test tests/agent-eval.test.mjs",
+    "eval:agents": "node --import ./tests/ts-register.mjs scripts/evaluation-runner.mjs",
     "test": "node --import ./tests/ts-register.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {
@@ -34,17 +39,19 @@
     "@earendil-works/pi-ai": "1.5.2",
     "@earendil-works/pi-durable": "1.5.2",
     "@langfuse/otel": "6.1.1",
+    "@modelcontextprotocol/server": "2.4.0",
     "@openrouter/sdk": "1.5.158",
     "@opentelemetry/api": "1.9.1",
     "@opentelemetry/sdk-trace-base": "2.12.1",
     "agents": "0.33.0",
     "ai": "7.0.169",
-    "hono": "5.0.3"
+    "hono": "5.0.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261110.1",
     "@playwright/test": "1.65.0",
     "typescript": "5.9.3",
-    "wrangler": "4.160.0"
+    "wrangler": "^4.177.0"
   }
 }

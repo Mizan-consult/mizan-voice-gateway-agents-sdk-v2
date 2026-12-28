@@ -36,7 +36,24 @@
     closed: 'neutral'
   };
   const NEXT_ACTION_LABELS = {
-    none: 'لا إجراء مطلوب', review: 'مراجعة', reconcile: 'تحقق من النتيجة قبل الإعادة', follow_up: 'متابعة'
+    none: 'لا إجراء مطلوب', review: 'مراجعة واعتماد أو رفض', reconcile: 'تحقق من النتيجة قبل الإعادة', follow_up: 'متابعة'
+  };
+  const NATIVE_STATE_LABELS = {
+    queued: 'قيد الانتظار', running: 'جارٍ التنفيذ', review: 'جاهزة للمراجعة', approved: 'معتمدة محليًا',
+    publishing: 'جارٍ النشر', published: 'نُشرت', check_delivery: 'التسليم غير مؤكد', blocked: 'متوقفة',
+    rejected: 'مرفوضة', failed: 'فشلت'
+  };
+  const WORKSPACE_STATUS_NOTES = {
+    queued: 'التنفيذ مسجل وينتظر بدء المنفذ.',
+    running: 'المنفذ يعمل على التنفيذ الآن.',
+    awaiting_approval: 'النتيجة جاهزة وتنتظر قرارًا بشريًا بالاعتماد أو الرفض. لا يتم التسليم قبل هذا القرار. تُراجع المهام من صفحة تشغيل الفريق بحساب الإدارة.',
+    awaiting_delivery: 'تمت الموافقة محليًا، لكن لا يوجد دليل بعد على التسليم الخارجي.',
+    succeeded: 'نجح التنفيذ مع إيصال موثق. الإيصال يثبت قبول المزوّد أو التسجيل، ولا يعني بالضرورة أن العميل استلم النتيجة.',
+    failed: 'فشل التنفيذ ولم تُسجَّل نتيجة مؤكدة.',
+    cancelled: 'أُلغي التنفيذ أو رُفض قبل الاكتمال.',
+    uncertain: 'النتيجة غير مؤكدة وتحتاج تحققًا من المزوّد قبل أي إعادة.',
+    blocked: 'التنفيذ متوقف لحين إصلاح إعداد أو إدخال مطلوب.',
+    closed: 'أُغلق التنفيذ محليًا؛ لا دليل على تسليم خارجي.'
   };
   const RECEIPT_KIND_LABELS = {
     provider_receipt: 'إيصال مزود', delivery_receipt: 'إيصال تسليم', calendar_confirmation: 'تأكيد تقويم',
@@ -241,7 +258,10 @@
   }
 
   function failureMessage(error, subject) {
-    if (error.code === 403) return 'لا تملك صلاحية عرض ' + subject + ' لهذا الحساب.';
+    if (error.code === 403) {
+      const reason = error.data && typeof error.data.reason === 'string' ? error.data.reason : '';
+      return 'لا تملك صلاحية عرض ' + subject + ' لهذا الحساب.' + (reason ? ' ' + reason : '');
+    }
     if (error.code === 404) return subject + ' غير متاح أو لا يخص منشأتك.';
     if (error.code === 400) return 'طلب غير صالح. راجع المعرّف أو الفلتر.';
     if (error.code === 503) return 'المصدر غير متاح الآن؛ لا يمكن استنتاج أي نتيجة من غيابه.';
@@ -342,14 +362,20 @@
           'السجل يعرض ما حُفظ فعلًا فقط. قد تكون مصادر أخرى غير متاحة دون أن تكون فارغة.'
         ));
       }
+      const notices = [];
       if (!reset && fresh.length === 0 && executions.length) {
         ws.exhausted = true;
-        wsAlert(alertBox('لم تُرجع الصفحة تنفيذات جديدة. استخدم معرّف التنفيذ للوصول المباشر.', 'warn'));
+        notices.push('لم تُرجع الصفحة تنفيذات جديدة. استخدم معرّف التنفيذ للوصول المباشر.');
       }
       if (data?.source_status === 'partial') {
         const missing = Object.entries(data?.sources || {}).filter(([, value]) => value === 'unavailable').map(([kind]) => WORKSPACE_KIND_LABELS[kind] || kind);
-        wsAlert(alertBox('بعض المصادر غير متاحة الآن (' + missing.join('، ') + ')؛ القائمة قد تكون ناقصة، وليست فارغة.', 'warn'));
+        notices.push('بعض المصادر غير متاحة الآن (' + missing.join('، ') + ')؛ القائمة قد تكون ناقصة، وليست فارغة.');
       }
+      const pendingApprovals = ws.items.filter(item => item.status === 'awaiting_approval').length;
+      if (pendingApprovals) {
+        notices.push('من بين التنفيذات المعروضة ' + NUMBER.format(pendingApprovals) + ' بانتظار الموافقة البشرية. تُعتمد أو تُرفض المهام من صفحة تشغيل الفريق بحساب الإدارة، ولا يتم التسليم قبل ذلك.');
+      }
+      wsAlert(notices.length ? alertBox(notices.join(' '), 'warn') : null);
       if (wsMore) {
         wsMore.hidden = !ws.nextBefore || ws.exhausted;
         wsMore.disabled = false;
@@ -358,6 +384,7 @@
         'التنفيذات المعروضة: ' + NUMBER.format(ws.items.length) +
         (ws.kind ? ' · النوع: ' + (WORKSPACE_KIND_LABELS[ws.kind] || ws.kind) : '') +
         (ws.nextBefore && !ws.exhausted ? ' · توجد تنفيذات أقدم' : ' · وصلت لأقدم تنفيذ متاح') +
+        (pendingApprovals ? ' · بانتظار الموافقة: ' + NUMBER.format(pendingApprovals) : '') +
         ' · آخر تحديث ' + nowLabel()
       );
     } catch (error) {
@@ -376,11 +403,11 @@
   }
 
   function workspaceCard(execution) {
-    const card = element('details', 'ws-op');
+    const card = element('div', 'ws-op');
     card.dataset.state = String(execution.status || '');
     card.dataset.executionId = execution.id;
 
-    const summary = document.createElement('summary');
+    const head = element('div', 'ws-op-head');
     const category = element('span', 'ws-op-cat');
     category.append(icon(execution.kind));
     const title = element('span', 'ws-op-title');
@@ -398,16 +425,36 @@
       time.append(element('time', null, dateSeconds(execution.updated_at)));
       side.append(time);
     }
-    summary.append(category, title, side);
+    head.append(category, title, side);
 
     const body = element('div', 'ws-op-body');
     body.dataset.loaded = 'false';
-    card.append(summary, body);
-    card.addEventListener('toggle', () => {
-      if (card.open && body.dataset.loaded === 'false' && body.dataset.loading !== 'true') {
-        loadWorkspaceDetail(execution, body);
+
+    const actions = element('div', 'ws-op-actions');
+    const detailBtn = element('button', 'ws-btn', 'عرض التفاصيل');
+    detailBtn.type = 'button';
+    detailBtn.dataset.variant = 'secondary';
+    detailBtn.dataset.size = 'sm';
+    detailBtn.addEventListener('click', () => {
+      if (body.dataset.loaded === 'true') {
+        body.hidden = !body.hidden;
+        detailBtn.textContent = body.hidden ? 'عرض التفاصيل' : 'إخفاء التفاصيل';
+        return;
       }
+      detailBtn.disabled = true;
+      detailBtn.textContent = 'جاري التحميل…';
+      loadWorkspaceDetail(execution, body).then(() => {
+        detailBtn.disabled = false;
+        detailBtn.textContent = body.hidden ? 'عرض التفاصيل' : 'إخفاء التفاصيل';
+        body.hidden = false;
+      }).catch(() => {
+        detailBtn.disabled = false;
+        detailBtn.textContent = 'عرض التفاصيل';
+      });
     });
+    actions.append(detailBtn);
+
+    card.append(head, body, actions);
     return card;
   }
 
@@ -415,7 +462,24 @@
     body.dataset.loading = 'true';
     body.replaceChildren(skeleton());
     try {
-      const data = await request('/api/client/workspace/executions/' + execution.id);
+      const data = await request('/api/client/workspace/executions/' + encodeURIComponent(execution.id));
+      if (!data?.execution) throw Object.assign(Error('missing'), { code: 404 });
+      body.replaceChildren(...await renderWorkspaceDetail(data));
+      body.dataset.loaded = 'true';
+    } catch (error) {
+      if (error.code === 401) return;
+      body.replaceChildren(alertBox(failureMessage(error, 'تفاصيل التنفيذ'), 'danger', () => loadWorkspaceDetail(execution, body)));
+      body.dataset.loaded = 'false';
+    } finally {
+      body.dataset.loading = 'false';
+    }
+  }
+
+  async function loadWorkspaceDetail(execution, body) {
+    body.dataset.loading = 'true';
+    body.replaceChildren(skeleton());
+    try {
+      const data = await request('/api/client/workspace/executions/' + encodeURIComponent(execution.id));
       if (!data?.execution) throw Object.assign(Error('missing'), { code: 404 });
       body.replaceChildren(...await renderWorkspaceDetail(data));
       body.dataset.loaded = 'true';
@@ -448,16 +512,9 @@
     parts.push(header);
 
     const semantics = section('ماذا تعني هذه الحالة؟', 'الحالة إسقاط موثق، وليست وعدًا بالتنفيذ');
-    semantics.append(element('p', 'ws-small', String(execution.status_semantics || 'لا يوجد شرح مسجل لهذه الحالة.')));
-    if (execution.native_status !== undefined) {
-      const raw = element('p', 'ws-meta');
-      raw.append(
-        element('span', null, 'الحالة الأصلية: '),
-        mono(String(execution.native_status)),
-        element('span', null, ' · المصدر: '),
-        mono(String(execution.status_source || 'غير متاح'))
-      );
-      semantics.append(raw);
+    semantics.append(element('p', 'ws-small', String(WORKSPACE_STATUS_NOTES[execution.status] || execution.status_semantics || 'لا يوجد شرح مسجل لهذه الحالة.')));
+    if (execution.status === 'awaiting_approval') {
+      semantics.append(element('p', 'ws-meta', 'لا يمكن اعتماد المهمة من هذه الصفحة؛ تُعتمد أو تُرفض من صفحة تشغيل الفريق بحساب الإدارة.'));
     }
     parts.push(semantics);
 
@@ -469,11 +526,24 @@
       ['مرتبط بعميل', execution.customer_linked === true ? 'نعم' : execution.customer_linked === false ? 'لا' : 'غير معروف'],
       ['التفاعل', interaction],
       ['أُنشئ', dateSeconds(execution.created_at)],
+      ['آخر تحديث', dateSeconds(execution.updated_at)],
       ['التنفيذ الأب', execution.links?.parent_execution_id ? mono(execution.links.parent_execution_id) : 'غير مرتبط'],
       ['معرّف التتبع', execution.links?.trace_id ? mono(execution.links.trace_id) : 'غير مرتبط'],
       ['معرّفات المرفقات', Array.isArray(execution.links?.artifact_ids) && execution.links.artifact_ids.length
         ? element('span', 'ws-small', execution.links.artifact_ids.join('، ')) : 'لا يوجد']
     ]));
+
+    const technical = element('details', 'ws-disclosure');
+    technical.append(element('summary', null, 'تفاصيل تقنية'));
+    const technicalBody = element('div', 'ws-disclosure-body');
+    technicalBody.append(kvGrid([
+      ['ID', mono(String(execution.id || 'غير متاح'))],
+      ['الحالة الأصلية', mono(String(execution.native_status ?? 'غير متاح'))],
+      ['مصدر الحالة', mono(String(execution.status_source || 'غير متاح'))],
+      ['شرح الحالة من الخادم', String(execution.status_semantics || 'غير متاح')]
+    ]));
+    technical.append(technicalBody);
+    parts.push(technical);
 
     const receipt = section('الإيصال الموثق', 'الإيصال يثبت ما أكده المصدر فقط');
     if (execution.receipt) {
@@ -499,8 +569,10 @@
         const status = String(event.type || '').replace(/^execution\./u, '');
         row.dataset.tone = WORKSPACE_STATUS_TONES[status] || 'info';
         row.append(element('strong', null, WORKSPACE_STATUS_LABELS[status] || String(event.type || 'حدث')));
+        const nativeLabel = event.native_state
+          ? (NATIVE_STATE_LABELS[event.native_state] || WORKSPACE_STATUS_LABELS[event.native_state] || String(event.native_state)) : null;
         row.append(element('small', null,
-          [event.native_state ? 'الحالة الأصلية: ' + event.native_state : null,
+          [nativeLabel ? 'الحالة وقت الحدث: ' + nativeLabel : null,
             ACTOR_LABELS[event.actor_scope] || 'الجهة: غير معروفة',
             dateSeconds(event.occurred_at)].filter(Boolean).join(' · ')));
         timeline.append(row);
@@ -753,7 +825,7 @@
   async function openExecutionInline(id, container) {
     container.replaceChildren(skeleton());
     try {
-      const data = await request('/api/client/workspace/executions/' + id);
+      const data = await request('/api/client/workspace/executions/' + encodeURIComponent(id));
       if (!data?.execution) throw Object.assign(Error('missing'), { code: 404 });
       const parts = await renderWorkspaceDetail(data);
       const wrap = section('تنفيذ مساحة العمل المرتبط', 'الربط: execution_id');
